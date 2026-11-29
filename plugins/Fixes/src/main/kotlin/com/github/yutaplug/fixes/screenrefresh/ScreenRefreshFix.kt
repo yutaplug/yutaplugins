@@ -40,8 +40,8 @@ import java.util.Locale
  * observer that calls `b()` (`AppActivity$c`) also relaunches the screen itself right after it, so
  * that one relaunch is skipped too, unless the theme or font scale really changed.
  *
- * It also records every screen's lifecycle to [RefreshLog], which the user can save from the Fixes
- * settings, in case the screen still reloads on some phone.
+ * It also records every screen's lifecycle to [RefreshLog], which goes into the log shared or saved from the Fixes
+ * settings' Logs tab, in case the screen still reloads on some phone.
  */
 internal class ScreenRefreshFix :
     Fix(
@@ -252,7 +252,7 @@ internal class ScreenRefreshFix :
         }
     }
 
-    /** The text saved by "Save screen refresh log": device details, then the log. */
+    /** This fix's section of the Logs tab's log: device details, then the record. */
     fun exportText(context: Context): String {
         val out = StringBuilder()
         out.append("Screen refresh log (Fixes ").append(plugin.manifest.version).append(")\n")

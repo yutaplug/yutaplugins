@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.markdown
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.RectF
+import android.graphics.drawable.Drawable
 import android.text.Layout
 import android.text.Spanned
 import android.text.TextPaint
@@ -170,6 +171,12 @@ internal class CodeBoxSpan(
     private val corner: Float,
     /** How far quotes and list items around the block push it in: line backgrounds start at the line's edge. */
     private val margin: Int,
+    /** Drawn in the box's top right corner when the block can be copied (tapping it copies), with bounds set. */
+    val copyIcon: Drawable? = null,
+    /** The icon's distance from the box's top and right edges. */
+    val iconInset: Int = 0,
+    /** What tapping the icon copies ([CodeCopyTouch]). */
+    val copyText: String? = null,
 ) : LineBackgroundSpan {
     private val area = RectF()
     private val brush = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -194,11 +201,18 @@ internal class CodeBoxSpan(
         brush.style = Paint.Style.FILL
         brush.color = fill
         drawBoxSlice(canvas, brush, area, boxLeft, top.toFloat(), right.toFloat(), bottom.toFloat(), isFirst, isLast, corner)
-        if (edgeColor ushr 24 == 0) return
-        brush.style = Paint.Style.STROKE
-        brush.color = edgeColor
-        brush.strokeWidth = edgeWidth
-        drawBoxSlice(canvas, brush, area, boxLeft, top.toFloat(), right.toFloat(), bottom.toFloat(), isFirst, isLast, corner)
+        if (edgeColor ushr 24 != 0) {
+            brush.style = Paint.Style.STROKE
+            brush.color = edgeColor
+            brush.strokeWidth = edgeWidth
+            drawBoxSlice(canvas, brush, area, boxLeft, top.toFloat(), right.toFloat(), bottom.toFloat(), isFirst, isLast, corner)
+        }
+        val icon = copyIcon ?: return
+        if (!isFirst) return
+        canvas.save()
+        canvas.translate((right - iconInset - icon.bounds.width()).toFloat(), (top + iconInset).toFloat())
+        icon.draw(canvas)
+        canvas.restore()
     }
 }
 

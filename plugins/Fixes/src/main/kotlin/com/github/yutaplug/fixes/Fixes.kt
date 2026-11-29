@@ -11,11 +11,16 @@ import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
+import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
+import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
+import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
+import com.github.yutaplug.fixes.forward.ForwardFix
 import com.github.yutaplug.fixes.forumtag.ForumTagsFix
 import com.github.yutaplug.fixes.forms.FormsFix
 import com.github.yutaplug.fixes.friend.FriendRequestsFix
+import com.github.yutaplug.fixes.fullbio.FullBioFix
 import com.github.yutaplug.fixes.gamementions.GameMentionsFix
 import com.github.yutaplug.fixes.gifdownload.GifSaving
 import com.github.yutaplug.fixes.gifpicker.GifPickerAnimationFix
@@ -35,10 +40,12 @@ import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
+import com.github.yutaplug.fixes.newemojis.NewEmojisFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
+import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
 import com.github.yutaplug.fixes.reportraid.RaidReportRow
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
@@ -51,11 +58,13 @@ import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
 import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
+import com.github.yutaplug.fixes.textpreview.TextPreviewFix
 import com.github.yutaplug.fixes.time.TimeMention
 import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
 import com.github.yutaplug.fixes.updater.UpdatePopups
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
+import com.github.yutaplug.fixes.videoresume.VideoResumeFix
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
 import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
@@ -91,6 +100,11 @@ class Fixes : Plugin() {
         IPv4FirstFix(),
         ScreenRefreshFix(),
         AppActivityFix(),
+        ReadOnlyKeyboardFix(),
+        EditUpdatesFix(),
+        CopyRawFix(),
+        EmojiNamesFix(),
+        FullBioFix(),
     )
 
     /** Features from newer Discord. On by default. */
@@ -113,6 +127,10 @@ class Fixes : Plugin() {
         VoiceSelfFix(),
         VoiceChannelSheet(),
         PasteImagesFix(),
+        VideoResumeFix(),
+        TextPreviewFix(),
+        NewEmojisFix(),
+        ForwardFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -216,7 +234,7 @@ class Fixes : Plugin() {
         val lines = ArrayList<String>()
         for ((fix, plugins) in waiting) for (name in plugins) lines.add("$name → ${fix.title}")
         UpdatePopups.show(
-            "These options will replace and automatically uninstall these plugins, tap to confirm",
+            "These options in the Fixes plugin will replace and automatically uninstall these plugins, tap to confirm",
             lines.joinToString("\n"),
             always = true,
             expanded = true,

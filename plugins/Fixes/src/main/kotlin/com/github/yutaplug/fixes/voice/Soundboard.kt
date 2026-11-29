@@ -7,6 +7,7 @@ import android.content.res.Resources
 import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -127,10 +128,15 @@ internal class Soundboard(
     private var sheet: WeakReference<SoundboardSheet>? = null
     private val buttons = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ImageView, Boolean>())
 
+    /** The blue rings and highlighted tiles of sounds playing in the call. */
+    val highlights = SoundHighlights(patcher, logger)
+
     fun start() {
         running = true
         current = this
         registerEvents()
+        highlights.onChange = { sheet?.get()?.takeIf { it.isAdded }?.redrawTiles() }
+        highlights.start()
 
         // The call controls at the bottom of the call screen (video, audio output, mute, disconnect). Its public
         // configureUI runs on every call state change; the button goes before the audio output button.
@@ -149,6 +155,8 @@ internal class Soundboard(
         running = false
         if (current === this) current = null
         unregisterEvents()
+        highlights.onChange = null
+        highlights.stop()
         for (p in players) {
             try {
                 p.release()
@@ -281,9 +289,19 @@ internal class Soundboard(
         } catch (_: Throwable) {
             false
         }
-        // Deafened, or "Mute Soundboard" in the call controls.
-        if (deafened || muted) return
-        play(e.soundId, (e.soundVolume ?: 1f).coerceIn(0f, 1f) * volumePercent / 100f)
+        // Deafened, or "Mute Soundboard" in the call controls: not heard, but still shown as playing.
+        val silent = deafened || muted
+        val volume = (e.soundVolume ?: 1f).coerceIn(0f, 1f) * volumePercent / 100f
+        Utils.threadPool.execute {
+            val file = try {
+                soundFile(e.soundId)
+            } catch (t: Throwable) {
+                logger.warn("Couldn't download soundboard sound ${e.soundId}: ${t.javaClass.simpleName}")
+                return@execute
+            }
+            highlights.played(e.userId, e.soundId, file)
+            if (!silent) playFile(e.soundId, file, volume)
+        }
     }
 
     /**
@@ -849,6 +867,11 @@ internal class SoundboardSheet : BottomSheet() {
         super.onDestroyView()
     }
 
+    /** Draws the tiles on screen again, for a sound that started or stopped playing in the call. */
+    fun redrawTiles() {
+        list?.adapter?.notifyDataSetChanged()
+    }
+
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = rows.size
 
@@ -997,6 +1020,14 @@ internal class SoundboardSheet : BottomSheet() {
         tile.addView(view, LinearLayout.LayoutParams(0, -1, 1f))
         if (sound == null) return tile
         val board = Soundboard.current
+        if (board != null && board.highlights.isPlaying(sound.id)) {
+            // Playing in the call (by anyone): outlined in Discord's blue, like newer Discord's picker.
+            tile.background = GradientDrawable().apply {
+                setColor(ColorCompat.getThemedColor(context, Utils.getResId("colorBackgroundTertiary", "attr")))
+                setStroke(DimenUtils.dpToPx(2), SoundHighlights.BLUE)
+                cornerRadius = DimenUtils.dpToPx(4).toFloat()
+            }
+        }
         val size = DimenUtils.dpToPx(20)
         val image = if (sound.emojiId != 0L) EmojiImages.get(sound.emojiId) { board?.refreshEmojis() } else null
         when {

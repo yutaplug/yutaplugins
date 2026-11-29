@@ -2,6 +2,9 @@ package com.github.yutaplug.fixes.markdown
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.drawable.Drawable
+import android.view.View
+import com.discord.utilities.drawable.DrawableCompat
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.SpannableStringBuilder
@@ -213,6 +216,7 @@ internal class CodeBoxNode(code: CodeNode<MessageRenderContext>) :
         builder.newLine()
         val from = builder.length
         renderChildren(builder, context)
+        val code = builder.substring(from).trimEnd('\n')
         if (builder.length == from) builder.append(EMPTY)
         // What follows starts below the box; Discord's renderer drops the line break at the very end.
         builder.newLine()
@@ -220,11 +224,64 @@ internal class CodeBoxNode(code: CodeNode<MessageRenderContext>) :
         val fill = if (shown) ThemeUi.color(ctx, "theme_chat_code", Color.rgb(47, 49, 54)) else context.spoilerColorRes
         val border = ThemeUi.color(ctx, "theme_chat_codeblock_border", Color.TRANSPARENT)
         val inner = ThemeUi.dp(ctx, 5)
-        builder.setSpan(CodeBoxSpan(fill, border, Math.max(1, ThemeUi.dp(ctx, 1)).toFloat(), ThemeUi.dp(ctx, 4).toFloat(), margin), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        // A hidden spoiler's tap reveals it, so only a shown block copies.
+        val copyable = shown && code.isNotEmpty()
+        val icon = if (copyable) copyIcon(ctx) else null
+        builder.setSpan(
+            CodeBoxSpan(
+                fill,
+                border,
+                Math.max(1, ThemeUi.dp(ctx, 1)).toFloat(),
+                ThemeUi.dp(ctx, 4).toFloat(),
+                margin,
+                icon,
+                ThemeUi.dp(ctx, 6),
+                if (copyable) code else null,
+            ),
+            from,
+            to,
+            Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+        )
+        if (copyable) builder.setSpan(copyTap(code), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         builder.setSpan(LeadingMarginSpan.Standard(ThemeUi.dp(ctx, 6)), from, to, blockSpanFlags(depth))
         builder.setSpan(VerticalPaddingSpan(inner, inner), from, to, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
+
+/** Discord's copy icon, in the color of its icon buttons, sized for a corner of a code block. */
+private fun copyIcon(context: Context): Drawable? {
+    val res = Utils.getResId("ic_copy_24dp", "drawable")
+    if (res == 0) return null
+    val tint = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+    val icon = DrawableCompat.getDrawable(context, res, tint) ?: return null
+    val size = ThemeUi.dp(context, 16)
+    icon.setBounds(0, 0, size, size)
+    return icon
+}
+
+/**
+ * Tapping a code block copies its code, as the copy button on newer Discord's code blocks does. Holding it still
+ * opens the message's menu: this span takes the touch from the message row, so the hold is passed on to it.
+ */
+private fun copyTap(code: String) = ClickableSpan(
+    null,
+    false,
+    { view ->
+        var parent = view.parent
+        while (parent is View) {
+            if (parent.isLongClickable) {
+                parent.performLongClick()
+                break
+            }
+            parent = parent.parent
+        }
+        kotlin.Unit.a
+    },
+    { view ->
+        b.a.d.m.c(view.context, code, 0, 4)
+        kotlin.Unit.a
+    },
+)
 
 /** A hex color code, bold in its own color on a faint background of it. */
 internal class ColorCodeNode(private val text: String, private val color: Int) : ChatNode() {

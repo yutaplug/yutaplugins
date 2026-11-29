@@ -21,15 +21,18 @@ class V2Component(@JvmField val kind: Int = 0, @JvmField val json: String = "") 
     override fun hashCode(): Int = json.hashCode()
 
     /**
-     * Saved as one of Discord's own classes: Discord passes forms to their screen with Java serialization, and Android
-     * reads that back with the app's class loader, which can't see this plugin's classes (ClassNotFoundException).
-     * [restore] turns it back.
+     * This component as one of Discord's own classes: Discord passes forms to their screen with Java serialization,
+     * and Android reads that back with the app's class loader, which can't see this plugin's classes
+     * (ClassNotFoundException). [restore] turns it back.
      */
-    @Suppress("unused")
-    private fun writeReplace(): Any {
+    fun standIn(): TextComponent {
         val stand = JSONObject().put("type", 4).put("custom_id", MARKER + kind).put("value", json)
         return GsonUtils.gsonRestApi.fromJson(stand.toString(), TextComponent::class.java)
     }
+
+    /** A second guard for any other path that serializes it; forms are swapped before they're saved. */
+    @Suppress("unused")
+    private fun writeReplace(): Any = standIn()
 
     companion object {
         private const val MARKER = "fixes.v2:"

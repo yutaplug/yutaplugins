@@ -1,7 +1,10 @@
 package com.github.yutaplug.fixes.componentsv2
 
+import com.aliucord.patcher.Hook
 import com.aliucord.patcher.InsteadHook
 import com.discord.api.botuikit.ActionRowComponent
+import com.discord.api.interaction.InteractionModalCreate
+import com.discord.widgets.botuikit.ModalComponent
 import com.github.yutaplug.fixes.Fix
 import com.google.gson.JsonParseException
 import com.google.gson.TypeAdapter
@@ -69,6 +72,39 @@ internal object RawComponents {
                 delegate.fromJsonTree(element)
             },
         )
+        // Forms go to their screen inside an Intent. Leaving a V2Component in there crashed the screen on some
+        // phones (ClassNotFoundException), even with its writeReplace, so they're swapped for Discord's own
+        // classes before the form is handed over. Forms restores them when the screen opens.
+        fix.patcher.patch(
+            ModalComponent.Options::class.java.getDeclaredConstructor(InteractionModalCreate::class.java),
+            Hook { call ->
+                try {
+                    swapInside(call.args[0] ?: return@Hook)
+                } catch (e: Throwable) {
+                    fix.logger.error("Could not prepare a form", e)
+                }
+            },
+        )
+    }
+
+    /** Replaces the [V2Component]s in [holder]'s component lists (the form's, and its rows') with their stand-ins. */
+    private fun swapInside(holder: Any) {
+        var type: Class<*>? = holder.javaClass
+        while (type != null && type != Any::class.java) {
+            for (field in type.declaredFields) {
+                if (!List::class.java.isAssignableFrom(field.type)) continue
+                field.isAccessible = true
+                val items = field.get(holder) as List<*>? ?: continue
+                if (items.none { it is V2Component || it is ActionRowComponent }) continue
+                val swapped = ArrayList<Any?>(items.size)
+                for (item in items) {
+                    if (item is ActionRowComponent) swapInside(item)
+                    swapped.add(if (item is V2Component) item.standIn() else item)
+                }
+                field.set(holder, swapped)
+            }
+            type = type.superclass
+        }
     }
 
     /** Text input (4): the last type 126.21 knows. */

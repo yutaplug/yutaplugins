@@ -16,6 +16,15 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
     private var selfUserId = 0L
     private var channelId = 0L
 
+    /** The DAVE/MLS group of a stream's connection; 0 on a call, whose group is its channel. */
+    private var streamGroupId = 0L
+
+    /** Others' video SSRCs announced on this connection (the streamer's, on a stream). */
+    private val streamVideo = LinkedHashSet<Int>()
+
+    /** Whether the session description arrived, after which the server takes Media Sink Wants. */
+    private var sessionReady = false
+
     private var keys: MediaKeys? = null
     private var relay: Relay? = null
     private var dave: DaveSession? = null
@@ -37,6 +46,11 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                     val rtc = l.a
                     channelId = rtc.P
                     selfUserId = rtc.T
+                    // A stream's own connection (type Stream(senderId)) uses a group of its own: its media session
+                    // ID, one less than the stream's rtc_server_id. Calls use the channel ID.
+                    if (rtc.X is com.discord.rtcconnection.RtcConnection.d.b) {
+                        rtc.S.toLongOrNull()?.let { streamGroupId = it - 1 }
+                    }
                 }
             }
         } catch (e: Throwable) {
@@ -79,8 +93,11 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                             val s = streams.optJSONObject(i) ?: continue
                             if (uid != 0L) keys?.mapSsrc(s.optInt("ssrc"), uid)
                             mapRtx(s.optInt("ssrc"), s.optInt("rtx_ssrc"))
+                            if (uid != selfUserId) streamVideo.add(s.optInt("ssrc"))
                         }
                     }
+                    if (uid != selfUserId) streamVideo.add(d.optInt("video_ssrc"))
+                    if (streamGroupId != 0L && sessionReady) wantStreamVideo()
                 }
                 OP_CLIENTS_CONNECT -> {
                     val ids = d?.optJSONArray("user_ids")
@@ -130,7 +147,9 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         keys?.clear()
         val k = MediaKeys(selfUserId)
         keys = k
-        dave = KeyRatchet.withSuite { DaveSession(selfUserId, channelId, k, this) { log(it) } }
+        val groupId = if (streamGroupId != 0L) streamGroupId else channelId
+        if (streamGroupId != 0L) log("stream connection, DAVE group $groupId")
+        dave = KeyRatchet.withSuite { DaveSession(selfUserId, groupId, k, this) { log(it) } }
         val r = Relay(ip, port, ssrc, k) { log(it) }
         relay = r
         // our own video streams and their RTX SSRCs
@@ -169,6 +188,21 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         keys?.encryptor?.passthrough = version == 0
         keys?.passthroughDefault = version == 0
         KeyRatchet.withSuite { dave?.onSelectProtocolAck(version) }
+        sessionReady = true
+        if (streamGroupId != 0L) wantStreamVideo()
+    }
+
+    /**
+     * Asks the stream's media server for the streamer's video (Media Sink Wants, op 15). Viewers have to ask for it now,
+     * but Discord 126.21 only does that on calls (its stream connections have no sink wants manager), so the server
+     * sent nothing and the stream kept loading. Asks for the highest quality of every video stream, like newer Discord
+     * does for a stream that's open.
+     */
+    private fun wantStreamVideo() {
+        val wants = JSONObject().put("any", 100)
+        for (ssrc in streamVideo) if (ssrc != 0) wants.put(ssrc.toString(), 100)
+        sendJson(OP_MEDIA_SINK_WANTS, wants)
+        log("asked for the stream's video: $wants")
     }
 
     @Synchronized
@@ -342,6 +376,7 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         const val OP_CLIENTS_CONNECT = 11
         const val OP_VIDEO = 12
         const val OP_CLIENT_DISCONNECT = 13
+        const val OP_MEDIA_SINK_WANTS = 15
 
         fun parseLong(v: Any?): Long? = when (v) {
             is Number -> v.toLong()
