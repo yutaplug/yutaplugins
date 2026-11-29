@@ -23,12 +23,12 @@ import com.discord.utilities.platform.Platform
 import com.discord.widgets.user.profile.UserProfileConnectionsView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
-import com.google.gson.Gson
-import com.google.gson.JsonElement
+import com.discord.api.user.UserProfile
+import com.google.gson.TypeAdapter
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
 import com.google.gson.stream.JsonReader
 import de.robv.android.xposed.XC_MethodHook
-import de.robv.android.xposed.XposedBridge
+import okhttp3.ResponseBody
 import org.json.JSONObject
 import java.io.StringReader
 import java.lang.reflect.Field
@@ -55,35 +55,38 @@ internal class ProfileConnections :
         "Shows connection details (member since, Steam games, Reddit karma, followers) and icons for newer " +
             "connection types on profiles, like newer Discord.",
     ) {
-    private val gson = Gson()
-
     /** Each connection's detail lines, by the connection Discord read. */
     private val details: MutableMap<ConnectedAccount, List<String>> = Collections.synchronizedMap(WeakHashMap())
 
-    /** Which of Gson's object readers read connections (true) or something else (false). */
-    private val readers: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
-
-    /** A reader's map of the JSON names it reads, found by type (R8 may rename it on the device). */
-    private val readerFields: Field? = ReflectiveTypeAdapterFactory.Adapter::class.java.declaredFields
-        .firstOrNull { Map::class.java.isAssignableFrom(it.type) }?.apply { isAccessible = true }
+    /** Which of Retrofit's response readers read user profiles (true) or something else (false). */
+    private val profileReaders: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
 
     override fun start(context: Context) {
-        // A connection's JSON is read here; this keeps a copy to take its details from.
+        // A profile response is read here; its connections' details (which 126.21 drops) are taken from its text.
+        // This used to be a hook on Gson's object reader, which runs for every JSON object the app reads, on every
+        // thread; on Android 7 that kept crashing the app in the garbage collector (heap corruption) at startup.
+        // Retrofit's response reader only runs once per API response.
+        val converter = Class.forName("i0.e0.a.c")
+        val convert = converter.declaredMethods.firstOrNull {
+            it.name == "convert" && it.parameterTypes.size == 1 && it.parameterTypes[0] == ResponseBody::class.java
+        } ?: converter.getDeclaredMethod("convert", Any::class.java)
+        val adapterField = converter.declaredFields.firstOrNull { TypeAdapter::class.java.isAssignableFrom(it.type) }
+            ?.apply { isAccessible = true }
         patcher.patch(
-            ReflectiveTypeAdapterFactory.Adapter::class.java.getDeclaredMethod("read", JsonReader::class.java),
+            convert,
             PreHook { call ->
-                if (!readsConnections(call.thisObject)) return@PreHook
-                val json = gson.d<JsonElement>(call.args[0] as JsonReader, JsonElement::class.java)?.toString() ?: return@PreHook
-                val read = XposedBridge.invokeOriginalMethod(call.method, call.thisObject, arrayOf(JsonReader(StringReader(json))))
-                if (read is ConnectedAccount) {
-                    try {
-                        val lines = detailLines(JSONObject(json))
-                        if (lines.isNotEmpty()) details[read] = lines
-                    } catch (e: Exception) {
-                        logger.error("Could not read a connection's details", e)
-                    }
+                val adapter = adapterField?.get(call.thisObject) as? TypeAdapter<*> ?: return@PreHook
+                if (!readsProfiles(adapter)) return@PreHook
+                val body = call.args[0] as? ResponseBody ?: return@PreHook
+                try {
+                    val text = body.d() // the whole response; this also closes it
+                    val profile = adapter.read(JsonReader(StringReader(text)))
+                    rememberDetails(profile, text)
+                    call.result = profile
+                } catch (e: Throwable) {
+                    // The body is used up: fail like Discord's own reader would, so the request reports an error.
+                    call.throwable = e
                 }
-                call.result = read
             },
         )
         // At the highest priority: it still runs when another plugin replaces how the row is filled.
@@ -119,20 +122,45 @@ internal class ProfileConnections :
 
     override fun stop(context: Context) {
         details.clear()
-        readers.clear()
+        profileReaders.clear()
     }
 
-    /** By the JSON names it reads: a connection has all of these. */
-    private fun readsConnections(reader: Any): Boolean {
-        readers[reader]?.let { return it }
-        val names = try {
-            (readerFields?.get(reader) as? Map<*, *>)?.keys
-        } catch (_: Throwable) {
+    /** By the JSON names Gson's reader for it reads: a profile has all of these. */
+    private fun readsProfiles(adapter: Any): Boolean {
+        profileReaders[adapter]?.let { return it }
+        val names = if (adapter is ReflectiveTypeAdapterFactory.Adapter<*>) {
+            try {
+                (boundFields?.get(adapter) as? Map<*, *>)?.keys
+            } catch (_: Throwable) {
+                null
+            }
+        } else {
             null
         }
-        val connections = names != null && names.containsAll(CONNECTION_NAMES)
-        readers[reader] = connections
-        return connections
+        val profile = names != null && names.containsAll(PROFILE_NAMES)
+        profileReaders[adapter] = profile
+        return profile
+    }
+
+    /** Matches each connection Discord read from [text] with its JSON, and keeps its detail lines. */
+    private fun rememberDetails(profile: Any?, text: String) {
+        val accounts = (profile as? UserProfile)?.b() ?: return
+        try {
+            val list = JSONObject(text).optJSONArray("connected_accounts") ?: return
+            val byKey = HashMap<String, JSONObject>()
+            var i = 0
+            while (i < list.length()) {
+                val json = list.optJSONObject(i++) ?: continue
+                byKey[json.optString("type") + ":" + json.optString("id")] = json
+            }
+            for (account in accounts) {
+                val json = byKey[account.g() + ":" + account.b()] ?: continue
+                val lines = detailLines(json)
+                if (lines.isNotEmpty()) details[account] = lines
+            }
+        } catch (e: Exception) {
+            logger.error("Could not read connection details", e)
+        }
     }
 
     private fun fill(row: TextView, account: ConnectedAccount) {
@@ -260,6 +288,10 @@ internal class ProfileConnections :
     private companion object {
         const val OWN_PACKAGE = "com.github.yutaplug.fixes"
         const val TYPE_ARG = "fixes_connection_type"
-        val CONNECTION_NAMES = setOf("id", "name", "type", "verified", "friend_sync", "show_activity", "integrations")
+        val PROFILE_NAMES = setOf("user", "connected_accounts", "mutual_guilds")
+
+        /** A Gson reader's map of the JSON names it reads, found by type (R8 may rename it on the device). */
+        val boundFields: Field? = ReflectiveTypeAdapterFactory.Adapter::class.java.declaredFields
+            .firstOrNull { Map::class.java.isAssignableFrom(it.type) }?.apply { isAccessible = true }
     }
 }

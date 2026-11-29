@@ -27,6 +27,7 @@ import com.github.yutaplug.fixes.gifpicker.GifPickerAnimationFix
 import com.github.yutaplug.fixes.gifpicker.GifPickerCacheFix
 import com.github.yutaplug.fixes.gifpicker.StickerPickerAnimationFix
 import com.github.yutaplug.fixes.gifsticker.GifStickerFix
+import com.github.yutaplug.fixes.forumswipe.ForumPostSwipe
 import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
@@ -61,7 +62,6 @@ import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
 import com.github.yutaplug.fixes.textpreview.TextPreviewFix
 import com.github.yutaplug.fixes.time.TimeMention
 import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
-import com.github.yutaplug.fixes.updater.UpdatePopups
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
@@ -105,6 +105,7 @@ class Fixes : Plugin() {
         CopyRawFix(),
         EmojiNamesFix(),
         FullBioFix(),
+        ForumPostSwipe(),
     )
 
     /** Features from newer Discord. On by default. */
@@ -185,6 +186,7 @@ class Fixes : Plugin() {
         running = false
         fixes.forEach { stopFix(it, context) }
         waiting.clear()
+        ReplacePluginsDialog.cancel()
         patcher.unpatchAll()
         OpenActivities.stop()
     }
@@ -229,27 +231,42 @@ class Fixes : Plugin() {
         startFix(fix, Utils.appContext)
     }
 
-    /** The popup listing each plugin about to be replaced, and by what. Tapping it replaces them. */
+    /**
+     * Asks which plugins to uninstall for the fixes waiting on them (a switch each, all off). Plugins the user
+     * already chose to keep aren't asked about again; their fixes can still replace them from the settings.
+     */
     private fun askToReplace() {
-        val lines = ArrayList<String>()
-        for ((fix, plugins) in waiting) for (name in plugins) lines.add("$name → ${fix.title}")
-        UpdatePopups.show(
-            "These options in the Fixes plugin will replace and automatically uninstall these plugins, tap to confirm",
-            lines.joinToString("\n"),
-            always = true,
-            expanded = true,
-        ) { replaceWaiting() }
+        val kept = keptPlugins()
+        val choices = ArrayList<ReplacePluginsDialog.Choice>()
+        val seen = HashSet<String>()
+        for ((fix, plugins) in waiting) {
+            for (name in plugins) {
+                if (name in kept || !seen.add(name)) continue
+                choices.add(ReplacePluginsDialog.Choice(name, fix.title))
+            }
+        }
+        if (choices.isEmpty()) return
+        ReplacePluginsDialog.ask(choices) { uninstall, keep -> replaceWaiting(uninstall, keep) }
     }
 
-    private fun replaceWaiting() {
-        if (!running) return
-        val fixes = ArrayList(waiting.keys)
-        val removed = uninstall(waiting.values.flatten().distinct())
-        waiting.clear()
-        for (fix in fixes) if (isFixActive(fix)) startFix(fix, Utils.appContext)
+    private fun replaceWaiting(plugins: Set<String>, keep: Set<String>) {
+        if (keep.isNotEmpty()) settings.setString(KEPT_PLUGINS, (keptPlugins() + keep).joinToString(","))
+        if (!running || plugins.isEmpty()) return
+        val removed = uninstall(plugins.toList())
+        val started = ArrayList<Fix>()
+        for (fix in ArrayList(waiting.keys)) {
+            if (!isFixActive(fix)) continue
+            waiting.remove(fix)
+            startFix(fix, Utils.appContext)
+            started.add(fix)
+        }
         if (removed.isNotEmpty()) Utils.showToast("Uninstalled ${removed.joinToString(", ")}", true)
-        if (fixes.any { it.requiresRestart }) Utils.promptRestart()
+        if (started.any { it.requiresRestart }) Utils.promptRestart()
     }
+
+    /** The plugins the user chose to keep when asked (case as installed). */
+    private fun keptPlugins(): Set<String> =
+        settings.getString(KEPT_PLUGINS, "").split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
     private fun uninstall(plugins: List<String>): List<String> =
         if (plugins.isEmpty()) emptyList() else LegacyPlugins.uninstall(plugins, logger)
@@ -316,5 +333,8 @@ class Fixes : Plugin() {
 
     private companion object {
         const val MARKDOWN_MIGRATED = "markdownSettingsMigrated"
+
+        /** Plugins the user chose not to uninstall when asked at startup (comma-separated). */
+        const val KEPT_PLUGINS = "replaceKeptPlugins"
     }
 }
