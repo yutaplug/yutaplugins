@@ -1,0 +1,135 @@
+package com.github.yutaplug.fixes
+
+import java.io.ByteArrayOutputStream
+
+/**
+ * A protobuf message, read only as far as needed to change a few fields of Discord's settings (`PreloadedUserSettings`)
+ * and keep every other field, known or not, exactly as it was. Loops only: Discord's stripped Kotlin runtime breaks
+ * some range helpers.
+ */
+internal class ProtoMessage private constructor(private val fields: List<Field>) {
+    /** A field: its number, wire type, value bytes, and the whole field as it was written. */
+    private class Field(val number: Int, val wireType: Int, val value: ByteArray, val whole: ByteArray)
+
+    /** The message in field [number] (the last one, as protobuf reads repeated fields), or null. */
+    fun child(number: Int): ProtoMessage? = last(number, LENGTH)?.let { read(it.value) }
+
+    /** The varint in field [number], or null. */
+    fun number(number: Int): Long? = last(number, VARINT)?.let { Cursor(it.value).varint() }
+
+    /** This message with every field [number] taken out and [field] (whole encoded fields) added at the end. */
+    fun replacing(number: Int, field: ByteArray): ProtoMessage {
+        val kept = ArrayList<Field>()
+        for (existing in fields) if (existing.number != number) kept.add(existing)
+        kept.addAll(fieldsOf(field))
+        return ProtoMessage(kept)
+    }
+
+    fun toBytes(): ByteArray {
+        val out = ByteArrayOutputStream()
+        for (field in fields) out.write(field.whole)
+        return out.toByteArray()
+    }
+
+    private fun last(number: Int, wireType: Int): Field? {
+        var found: Field? = null
+        for (field in fields) if (field.number == number && field.wireType == wireType) found = field
+        return found
+    }
+
+    /** Reads through bytes. */
+    private class Cursor(val bytes: ByteArray) {
+        var at = 0
+
+        fun varint(): Long {
+            var result = 0L
+            var shift = 0
+            while (true) {
+                if (at >= bytes.size) throw IllegalArgumentException("Protobuf ends inside a number")
+                val b = bytes[at++].toInt() and 0xFF
+                if (shift >= 63 && b > 1) throw IllegalArgumentException("Protobuf number too long")
+                result = result or ((b and 0x7F).toLong() shl shift)
+                if (b < 0x80) return result
+                shift += 7
+            }
+        }
+
+        fun skip(count: Long) {
+            if (count < 0 || count > bytes.size - at) throw IllegalArgumentException("Protobuf ends inside a field")
+            at += count.toInt()
+        }
+    }
+
+    companion object {
+        private const val VARINT = 0
+        private const val FIXED64 = 1
+        private const val LENGTH = 2
+        private const val FIXED32 = 5
+
+        val EMPTY = ProtoMessage(emptyList())
+
+        fun read(bytes: ByteArray): ProtoMessage = ProtoMessage(fieldsOf(bytes))
+
+        /** A whole varint field. */
+        fun varint(number: Int, value: Long): ByteArray = join(key(number, VARINT), encode(value))
+
+        /** A whole message (or bytes) field. */
+        fun nested(number: Int, body: ByteArray): ByteArray = join(key(number, LENGTH), encode(body.size.toLong()), body)
+
+        /** A whole `google.protobuf.BoolValue` field. */
+        fun boolWrapper(number: Int, value: Boolean): ByteArray = nested(number, varint(1, if (value) 1L else 0L))
+
+        private fun fieldsOf(bytes: ByteArray): List<Field> {
+            val out = ArrayList<Field>()
+            val cursor = Cursor(bytes)
+            while (cursor.at < bytes.size) {
+                val start = cursor.at
+                val key = cursor.varint()
+                if (key < 8 || key > 0xFFFFFFFFL) throw IllegalArgumentException("Bad protobuf field key")
+                val wireType = (key and 7).toInt()
+                val valueStart: Int
+                when (wireType) {
+                    VARINT -> {
+                        valueStart = cursor.at
+                        cursor.varint()
+                    }
+                    FIXED64 -> {
+                        valueStart = cursor.at
+                        cursor.skip(8)
+                    }
+                    FIXED32 -> {
+                        valueStart = cursor.at
+                        cursor.skip(4)
+                    }
+                    LENGTH -> {
+                        val length = cursor.varint()
+                        valueStart = cursor.at
+                        cursor.skip(length)
+                    }
+                    else -> throw IllegalArgumentException("Protobuf wire type $wireType isn't supported")
+                }
+                out.add(Field((key ushr 3).toInt(), wireType, bytes.copyOfRange(valueStart, cursor.at), bytes.copyOfRange(start, cursor.at)))
+            }
+            return out
+        }
+
+        private fun key(number: Int, wireType: Int) = encode((number.toLong() shl 3) or wireType.toLong())
+
+        private fun encode(value: Long): ByteArray {
+            val out = ByteArrayOutputStream()
+            var left = value
+            while (left and 0x7FL.inv() != 0L) {
+                out.write(((left and 0x7F) or 0x80).toInt())
+                left = left ushr 7
+            }
+            out.write(left.toInt())
+            return out.toByteArray()
+        }
+
+        private fun join(vararg parts: ByteArray): ByteArray {
+            val out = ByteArrayOutputStream()
+            for (part in parts) out.write(part)
+            return out.toByteArray()
+        }
+    }
+}

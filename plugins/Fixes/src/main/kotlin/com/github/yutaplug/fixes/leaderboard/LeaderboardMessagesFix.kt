@@ -14,7 +14,6 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.wrappers.users.globalName
 import com.discord.models.member.GuildMember
-import com.discord.models.message.Message
 import com.discord.stores.StoreGuildMemberRequester
 import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
@@ -28,8 +27,6 @@ import com.google.gson.JsonElement
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
-import de.robv.android.xposed.XC_MethodHook
-import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -44,12 +41,17 @@ internal class LeaderboardMessagesFix :
         "Leaderboard messages",
         "Shows the server gaming leaderboard's messages (a new week, a new 1st place, the weekly winner) " +
             "instead of \"Original message was deleted\".",
+        // Message adapters Gson created before the fix started don't read the field until a restart.
+        requiresRestart = true,
     ) {
     private val gson = Gson()
     private val lock = Any()
 
-    /** Parsed api messages waiting for Discord to turn them into a model message, which has the ID. */
-    private val pending = ArrayList<Pair<WeakReference<Any>, String>>()
+    /**
+     * Api messages with `guild_space_data`, kept until a row asks for it: their ID may not be parsed yet when the
+     * field is read. Only leaderboard messages have the field, so this stays small.
+     */
+    private val pending = ArrayList<Pair<com.discord.api.message.Message, String>>()
 
     /** `guild_space_data` by message ID. */
     private val byId = object : LinkedHashMap<Long, String>(16, 0.75f, true) {
@@ -95,48 +97,50 @@ internal class LeaderboardMessagesFix :
     }
 
     private fun patchParsing() {
-        // Teach every Gson adapter of api messages the guild_space_data field the first time it reads one.
+        // Teach each Gson adapter of api messages the guild_space_data field when it's constructed: once per type and
+        // Gson instance, after its fields are built. Don't hook a method Gson calls recursively (read(), or the
+        // factory's create(), which builds the adapters of every field type): each hooked level adds several
+        // reflection frames, and on Android 7 that overflowed the stack and crashed Discord on startup.
         patcher.patch(
-            ReflectiveTypeAdapterFactory.Adapter::class.java,
-            "read",
-            arrayOf(JsonReader::class.java),
-            object : XC_MethodHook() {
-                override fun beforeHookedMethod(param: MethodHookParam) {
-                    val fields = boundFields.get(param.thisObject) as? Map<*, *> ?: return
-                    if (fields is FieldMap || fields.containsKey(KEY)) return
-                    if (!MESSAGE_FIELDS.all { fields.containsKey(it) }) return
-                    synchronized(lock) {
-                        if (!running || adapters.containsKey(param.thisObject)) return
-                        @Suppress("UNCHECKED_CAST")
-                        val withField = FieldMap(fields as Map<String, ReflectiveTypeAdapterFactory.a>)
-                        withField[KEY] = GuildSpaceField()
-                        boundFields.set(param.thisObject, withField)
-                        adapters[param.thisObject] = fields
-                    }
-                }
-            },
-        )
-        patcher.patch(
-            Message::class.java.getConstructor(com.discord.api.message.Message::class.java),
+            ReflectiveTypeAdapterFactory.Adapter::class.java.declaredConstructors.single(),
             Hook { call ->
-                val api = call.args[0] ?: return@Hook
-                val message = call.thisObject as Message
-                synchronized(lock) {
-                    if (pending.isEmpty()) return@Hook
-                    val iterator = pending.iterator()
-                    while (iterator.hasNext()) {
-                        val (ref, data) = iterator.next()
-                        val parsed = ref.get()
-                        if (parsed === api) {
-                            byId[message.id] = data
-                            iterator.remove()
-                        } else if (parsed == null) {
-                            iterator.remove()
-                        }
-                    }
+                val adapter = call.thisObject as? ReflectiveTypeAdapterFactory.Adapter<*> ?: return@Hook
+                try {
+                    addField(adapter)
+                } catch (error: Throwable) {
+                    logger.error("Could not read leaderboard messages", error)
                 }
             },
         )
+    }
+
+    private fun addField(adapter: ReflectiveTypeAdapterFactory.Adapter<*>) {
+        val fields = boundFields.get(adapter) as? Map<*, *> ?: return
+        if (fields is FieldMap || fields.containsKey(KEY)) return
+        if (!MESSAGE_FIELDS.all { fields.containsKey(it) }) return
+        synchronized(lock) {
+            if (!running || adapters.containsKey(adapter)) return
+            @Suppress("UNCHECKED_CAST")
+            val withField = FieldMap(fields as Map<String, ReflectiveTypeAdapterFactory.a>)
+            withField[KEY] = GuildSpaceField()
+            boundFields.set(adapter, withField)
+            adapters[adapter] = fields
+        }
+    }
+
+    /** `guild_space_data` of [id], moving parsed messages from [pending] to [byId] now that their IDs are read. */
+    private fun dataOf(id: Long): String? = synchronized(lock) {
+        val iterator = pending.iterator()
+        while (iterator.hasNext()) {
+            val (api, data) = iterator.next()
+            val apiId = api.o()
+            // 0 while that message is still being parsed.
+            if (apiId != 0L) {
+                byId[apiId] = data
+                iterator.remove()
+            }
+        }
+        byId[id]
     }
 
     private fun patchRows() {
@@ -148,7 +152,7 @@ internal class LeaderboardMessagesFix :
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
                 val message = entry.message
                 if (message.type != MESSAGE_TYPE) return@Hook
-                val data = synchronized(lock) { byId[message.id] } ?: return@Hook
+                val data = dataOf(message.id) ?: return@Hook
                 val item = call.thisObject as WidgetChatListAdapterItemSystemMessage
                 try {
                     configure(item, LeaderboardEvent.parse(data) ?: return@Hook)
@@ -238,9 +242,10 @@ internal class LeaderboardMessagesFix :
         override fun a(reader: JsonReader, value: Any) {
             val json = gson.d<JsonElement>(reader, JsonElement::class.java)?.toString() ?: return
             if (!running || json == "null") return
+            val message = value as? com.discord.api.message.Message ?: return
             synchronized(lock) {
                 if (pending.size >= MAX_PENDING) pending.removeAt(0)
-                pending.add(Pair(WeakReference(value), json))
+                pending.add(Pair(message, json))
             }
         }
 

@@ -1,20 +1,37 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.4"
-description = "Fixes essential features of Discord 126.21. Each fix can be turned on or off in the plugin settings."
+version = "1.1.5"
+description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
     namespace = "com.github.yutaplug.fixes"
 }
 
 aliucord {
-    author("TsyQax", 0L, hyperlink = false)
-    author("secp192k1", 0L, hyperlink = false)
-    author("zt64", 0L, hyperlink = false)
-    author("pilotbellyt-spec", 0L, hyperlink = false)
-    author("js6pak", 0L, hyperlink = false)
     changelog.set(
         """
+        # 1.1.5
+        * Settings: options are now sorted into three tabs, Essential, Backports and Other, each with a short explanation. Essential and Backports options are on by default, Other options stay off until you turn them on
+        * Settings: when an option replaces a plugin you have installed, a popup lists each plugin with the option that replaces it. Tap it to switch to the options
+        * Slash commands: new backport. Type / to see and use the commands of the server's bots, of a bot in its DM, and of apps added to your account or to a group DM, like newer Discord. Aliucord's own commands keep their section. Commands also show right after starting Discord, from the last list kept on your phone
+        * Bot message layouts: new backport that shows the newer layouts bots send (Components v2): text, images and galleries, files, separators, and boxes with a colored bar, with their buttons. Link previews made the same way (like a card with buttons under a link) show too
+        * Forms: new backport that shows the forms bots open in the current format: fields with labels and descriptions, choices, radio buttons, checkboxes and text
+        * @game mentions, @time timestamps, Image descriptions, Discord links, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios and Voice channel menu: new backports
+        * Instant messages, Paste stickers and Keep channel list scroll: new options under Other. Instant messages shows the messages you send at once, with no animations
+        * GIF picker animation: the GIF picker follows "Automatically play GIFs", including the category previews, so GIFs stay still when it's off
+        * GIF picker cache: GIFs you've seen in the picker are kept on your phone and show right away next time. On by default, using up to 100MB
+        * Sticker picker animation: the sticker picker follows "Sticker animation", so stickers stay still when it's set to animate on interaction or never
+        * Media access: fixes "Media access denied" when picking a file or picture (like a new profile picture) while the camera permission is off
+        * Markdown while typing: new option that shows Markdown in the chat box as you type, like Discord on desktop: bold, italics, underline, strikethrough, code, spoilers and headings, with the formatting characters faded. Escaped characters (like \*this\*) stay plain
+        * Voice and video calls: fixed people not hearing each other in calls with end-to-end encryption, and the call buttons being cut off on small screens
+        * Soundboard: no longer freezes the app when you're in many servers. The button matches the other call buttons and sits next to End Call, and the panel has Mute Soundboard, Soundboard Volume and a Voice Changer. The voice changer has its own page: pitch, robot, radio and echo effects, a slider for each, effect strength, mic volume, and a Hear yourself switch to try an effect
+        * Screen refresh: no longer flips the app's layout to right-to-left
+        * Server settings: invites that last longer than about 24 days (like 30 days) count down properly instead of showing 00:00:00:00. Its sub-options are gone; everything it fixes is always on
+        * Leaderboard messages: fixed Discord crashing on startup on Android 7. Turning the option on now needs a restart
+        * GitHub updater: clearer description for "Show update popups"
+        * Notification settings: the badge options work without restarting Discord first
+        * Markdown: hex colors with transparency (#RRGGBBAA) show the right color, game icons stay hidden in spoilers, and the game profile keeps its name if Android reloads it. In Markdown appearance, colors are picked with Discord's color picker and sizes with sliders
+        * Many options were rewritten from scratch, fixing small bugs along the way: Markdown, Font scaling, Friend requests, Settings, Message links, Mentioned users, Search history, Server sheet, Server nickname, Server settings, QR code login, Message width, GIF downloads, Forum tags, Instant messages, Discord links, Notification settings, Profile connections, Image descriptions, @time timestamps, Voice channel menu, Keep channel list scroll, Paste stickers, Report Raid, Report menus, 300-character bios and @game mentions
         # 1.1.4
         * GitHub updater: new "Ask to restart after updating" setting. Choose a dialog, a bar at the bottom of the screen like Aliucord's own updater, or no prompt at all
 
@@ -96,9 +113,9 @@ aliucord {
         * Markdown: numbered lists (1. 2. 3.) now render, and dashes after a numbered item continue its numbering like on current Discord
 
         # 1.0.1
-        * Added Message width (from zt64's MessageWidthFix): embeds and stickers use the full chat width
-        * Added Server settings (from pilotbellyt-spec's ServerSettingsFix): the bans list and audit log load again, and invite durations read properly
-        * Added Mentioned users (from js6pak's ValidUser): mentions of users that show as invalid-user are fetched
+        * Added Message width: embeds and stickers use the full chat width
+        * Added Server settings: the bans list and audit log load again, and invite durations read properly
+        * Added Mentioned users: mentions of users that show as invalid-user are fetched
         * Added GIF sticker animation: GIF stickers follow the sticker animation setting
         * Heading 3 is now normal text size by default, like current Discord
         * MessageWidthFix, ServerSettingsFix and ValidUser are uninstalled automatically, since Fixes replaces them
@@ -118,6 +135,10 @@ dependencies {
     val bcmls = "org.bouncycastle:bcmls-jdk18on:1.87"
     compileOnly(bcmls)
     bundled(bcmls)
+
+    // Unit tests (JUnit 4), e.g. the Notifications fix's settings protobuf.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation(rootProject.libs.kotlin.stdlib)
 }
 
 // bcmls' LifeTime uses java.time (Android 8+ only). Fixes ships a Kotlin replacement of that one class

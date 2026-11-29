@@ -1,0 +1,119 @@
+package com.github.yutaplug.fixes.typingmarkdown
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.Editable
+import android.text.Spanned
+import android.text.TextWatcher
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.TypefaceSpan
+import android.text.style.UnderlineSpan
+import android.widget.EditText
+import com.aliucord.patcher.Hook
+import com.discord.widgets.chat.input.autocomplete.InputAutocomplete
+import com.discord.widgets.chat.input.autocomplete.ViewState
+import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.ThemeUi
+import java.util.WeakHashMap
+
+/**
+ * Markdown shown as you type, as Discord shows it on desktop: in the chat box, **bold** is bold, *italic* italic, code
+ * in code font on its box color, spoilers on their dark color, headings bigger, and the syntax characters faded. The
+ * message sent is the same text; only how it looks in the box changes. See [TypedMarkdown] for what's recognized.
+ */
+internal class TypingMarkdownFix :
+    Fix(
+        "TypingMarkdown",
+        "Markdown while typing",
+        "Shows Markdown in the chat box as you type, like Discord on desktop: bold, italics, underline, " +
+            "strikethrough, code, spoilers and headings, with the formatting characters faded.",
+    ) {
+    /** Every span this fix sets, so it only ever removes its own. */
+    private interface Ours
+
+    private class Bold : StyleSpan(Typeface.BOLD), Ours
+    private class Italic : StyleSpan(Typeface.ITALIC), Ours
+    private class Underline : UnderlineSpan(), Ours
+    private class Strike : StrikethroughSpan(), Ours
+    private class Mono : TypefaceSpan("monospace"), Ours
+    private class Shade(color: Int) : BackgroundColorSpan(color), Ours
+    private class Tint(color: Int) : ForegroundColorSpan(color), Ours
+    private class Size(scale: Float) : RelativeSizeSpan(scale), Ours
+
+    private val watching = WeakHashMap<EditText, TextWatcher>()
+
+    override fun start(context: Context) {
+        val editTextField = InputAutocomplete::class.java.getDeclaredField("editText").apply { isAccessible = true }
+        patcher.patch(
+            InputAutocomplete::class.java.getDeclaredMethod("configureUI", ViewState::class.java),
+            Hook { call ->
+                val box = editTextField.get(call.thisObject) as? EditText ?: return@Hook
+                if (watching.containsKey(box)) return@Hook
+                val watcher = object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+                    override fun afterTextChanged(s: Editable?) {
+                        if (s != null) restyle(box, s)
+                    }
+                }
+                box.addTextChangedListener(watcher)
+                watching[box] = watcher
+                box.text?.let { restyle(box, it) }
+            },
+        )
+    }
+
+    override fun stop(context: Context) {
+        for ((box, watcher) in ArrayList(watching.entries)) {
+            box.removeTextChangedListener(watcher)
+            box.text?.let { clear(it) }
+        }
+        watching.clear()
+    }
+
+    private fun clear(text: Editable) {
+        for (span in text.getSpans(0, text.length, Ours::class.java)) text.removeSpan(span)
+    }
+
+    /** Takes this fix's look off [text] and puts it back for what it says now. */
+    private fun restyle(box: EditText, text: Editable) {
+        clear(text)
+        val marks = try {
+            TypedMarkdown.find(text.toString())
+        } catch (e: Throwable) {
+            logger.error("Could not read the Markdown being typed", e)
+            return
+        }
+        if (marks.isEmpty()) return
+        val ctx = box.context
+        val faded = (box.currentTextColor and 0xFFFFFF) or (0x70 shl 24)
+        val codeBox = ThemeUi.color(ctx, "theme_chat_code", Color.argb(60, 128, 128, 128))
+        val spoilerBox = ThemeUi.color(ctx, "theme_chat_spoiler_bg", Color.argb(90, 0, 0, 0))
+        val muted = ThemeUi.color(ctx, "colorTextMuted", Color.GRAY)
+        for (mark in marks) {
+            if (mark.end <= mark.start) continue
+            val looks: Array<Ours> = when (mark.style) {
+                TypedMarkdown.Style.BOLD -> arrayOf(Bold())
+                TypedMarkdown.Style.ITALIC -> arrayOf(Italic())
+                TypedMarkdown.Style.UNDERLINE -> arrayOf(Underline())
+                TypedMarkdown.Style.STRIKE -> arrayOf(Strike())
+                TypedMarkdown.Style.SPOILER -> arrayOf(Shade(spoilerBox))
+                TypedMarkdown.Style.CODE -> arrayOf(Mono(), Shade(codeBox))
+                TypedMarkdown.Style.SYNTAX -> arrayOf(Tint(faded))
+                TypedMarkdown.Style.HEADING_1 -> arrayOf(Bold(), Size(1.25f))
+                TypedMarkdown.Style.HEADING_2 -> arrayOf(Bold(), Size(1.15f))
+                TypedMarkdown.Style.HEADING_3 -> arrayOf(Bold())
+                TypedMarkdown.Style.SUBTEXT -> arrayOf(Size(0.85f), Tint(muted))
+                else -> emptyArray()
+            }
+            for (look in looks) text.setSpan(look, mark.start, mark.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+    }
+}

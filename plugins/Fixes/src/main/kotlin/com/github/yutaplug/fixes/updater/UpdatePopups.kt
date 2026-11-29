@@ -24,8 +24,14 @@ import java.lang.ref.WeakReference
  */
 internal object UpdatePopups {
     private const val SHOW_FOR_MS = 15_000L
+    private const val EXPANDED_SHOW_FOR_MS = 30_000L
 
-    private class Popup(val title: String, val body: String, val onClick: (View) -> Unit) {
+    private class Popup(
+        val title: String,
+        val body: String,
+        val expanded: Boolean,
+        val onClick: (View) -> Unit,
+    ) {
         var name = ""
         var shownIn: WeakReference<Activity>? = null
         var shownAt = 0L
@@ -42,14 +48,24 @@ internal object UpdatePopups {
     private var stableFront: WeakReference<Activity>? = null
     private var stableSince = 0L
 
-    fun show(title: String, body: String, onClick: (View) -> Unit) {
-        if (!Updater.setting(Updater.SHOW_POPUPS, true)) {
+    /**
+     * Queues a popup. [always] shows it even with the updater's popups turned off (for notices that aren't about
+     * updates), and [expanded] lets its title and body wrap onto more lines than Discord allows.
+     */
+    fun show(
+        title: String,
+        body: String,
+        always: Boolean = false,
+        expanded: Boolean = false,
+        onClick: (View) -> Unit,
+    ) {
+        if (!always && !Updater.setting(Updater.SHOW_POPUPS, true)) {
             Updater.logger.info("Popup \"$title\" not shown: update popups are turned off")
             return
         }
         Updater.logger.info("Popup \"$title\" queued")
         Utils.mainThread.post {
-            popups.add(Popup(title, body, onClick))
+            popups.add(Popup(title, body, expanded, onClick))
             if (!watching) {
                 watching = true
                 watch()
@@ -77,12 +93,14 @@ internal object UpdatePopups {
         if (shownIn != null) {
             val activity = shownIn.get()
             if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
-                if (isOnScreen(activity, popup)) {
+                val title = findTitle(activity, popup)
+                if (title != null) {
                     val now = System.currentTimeMillis()
                     if (popup.appearedAt == 0L) {
                         popup.appearedAt = now
+                        if (popup.expanded) expand(title)
                         Updater.logger.info("Popup \"${popup.title}\" is on screen")
-                    } else if (now - popup.appearedAt > SHOW_FOR_MS) {
+                    } else if (now - popup.appearedAt > (if (popup.expanded) EXPANDED_SHOW_FOR_MS else SHOW_FOR_MS)) {
                         // Discord's own timer is off (see above), so close it here.
                         dismiss(popup)
                     }
@@ -126,25 +144,41 @@ internal object UpdatePopups {
         // Watched even if Discord said no, so a popup that didn't attach is retried after the grace period.
         popup.shownIn = WeakReference(front)
         popup.shownAt = System.currentTimeMillis()
+        // Discord adds it right away; expanded before its first frame where possible (else once it's seen).
+        if (popup.expanded) Utils.mainThread.post { findTitle(front, popup)?.let { expand(it) } }
     }
 
-    /** Whether [popup]'s view is in [activity]'s window, found by its title. */
-    private fun isOnScreen(activity: Activity, popup: Popup): Boolean {
-        val decor = activity.window?.decorView as? ViewGroup ?: return false
-        var found = false
+    /** [popup]'s title view, if it's in [activity]'s window. */
+    private fun findTitle(activity: Activity, popup: Popup): TextView? {
+        val decor = activity.window?.decorView as? ViewGroup ?: return null
+        var found: TextView? = null
         fun visit(view: View) {
-            if (found || view.visibility != View.VISIBLE) return
-            if (view is TextView && view.text?.toString() == popup.title) found = true
+            if (found != null || view.visibility != View.VISIBLE) return
+            if (view is TextView && view.text?.toString() == popup.title) found = view
             if (view is ViewGroup) {
-                for (i in 0 until view.childCount) visit(view.getChildAt(i))
+                var i = 0
+                while (i < view.childCount) visit(view.getChildAt(i++))
             }
         }
         // The popup is added straight to the window, beside the screen's own content, which is skipped.
-        for (i in 0 until decor.childCount) {
-            val child = decor.getChildAt(i)
+        var i = 0
+        while (i < decor.childCount) {
+            val child = decor.getChildAt(i++)
             if (child.findViewById<View>(android.R.id.content) == null) visit(child)
         }
         return found
+    }
+
+    /** Lets a popup's one-line title and three-line body wrap onto as many lines as they need. */
+    private fun expand(title: TextView) {
+        title.setSingleLine(false)
+        title.maxLines = 4
+        title.ellipsize = null
+        // The body is beside the title's row (popup_title_wrap), in the popup's layout.
+        val popup = title.parent?.parent as? View ?: return
+        val body = popup.findViewById<TextView>(Utils.getResId("popup_body", "id")) ?: return
+        body.maxLines = 20
+        body.ellipsize = null
     }
 
     /** Runs NoticePopup's own display code on [activity] directly, without Discord's notice queue. */

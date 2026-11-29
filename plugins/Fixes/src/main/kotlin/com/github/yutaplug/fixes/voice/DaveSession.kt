@@ -206,7 +206,7 @@ internal class DaveSession(
             prepareRatchets(transitionId, protocolVersion)
             if (transitionId != INIT_TRANSITION) sendReady(transitionId)
         } catch (e: Throwable) {
-            fail("commit failed: $e")
+            fail("commit failed: $e${where(e)}")
             sendInvalid(transitionId)
             init(protocolVersion)
             sendKeyPackage()
@@ -240,7 +240,7 @@ internal class DaveSession(
             prepareRatchets(transitionId, protocolVersion)
             if (transitionId != INIT_TRANSITION) sendReady(transitionId)
         } catch (e: Throwable) {
-            fail("welcome failed: $e")
+            fail("welcome failed: $e${where(e)}")
             sendInvalid(transitionId)
             sendKeyPackage()
         }
@@ -395,6 +395,19 @@ internal class DaveSession(
     private fun fail(msg: String) {
         lastError = msg
         log(msg)
+    }
+
+    /** " (at Class.method:line)" of the first frames that threw [e], for /davevoice's "Last error". */
+    private fun where(e: Throwable): String {
+        val frames = e.stackTrace
+        if (frames.isEmpty()) return ""
+        val shown = ArrayList<String>()
+        var i = 0
+        while (i < frames.size && shown.size < 3) {
+            val f = frames[i++]
+            shown.add(f.className.substringAfterLast('.') + "." + f.methodName + ":" + f.lineNumber)
+        }
+        return " (at " + shown.joinToString(" < ") + ")"
     }
 
     private fun randomBytes(n: Int) = ByteArray(n).also { random.nextBytes(it) }

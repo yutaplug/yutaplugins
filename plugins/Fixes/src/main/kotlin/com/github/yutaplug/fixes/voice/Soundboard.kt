@@ -2,7 +2,9 @@ package com.github.yutaplug.fixes.voice
 
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.res.ColorStateList
 import android.content.res.Resources
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.media.AudioAttributes
@@ -26,15 +28,20 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.api.GatewayAPI
+import com.aliucord.api.SettingsAPI
+import com.aliucord.fragments.SelectDialog
 import com.aliucord.patcher.Hook
 import com.aliucord.utils.DimenUtils
 import com.aliucord.utils.SerializedName
@@ -42,6 +49,7 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.api.channel.ChannelUtils
 import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
+import com.discord.views.calls.VolumeSliderView
 import com.discord.api.premium.PremiumTier
 import com.discord.models.user.MeUser
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
@@ -65,6 +73,7 @@ internal class Soundboard(
     private val patcher: FixPatcher,
     private val logger: Logger,
     private val pluginResources: Resources?,
+    private val settings: SettingsAPI,
 ) {
     // Gson models for the gateway events (snowflakes arrive as strings, which Gson reads into Long)
     class EffectSend(
@@ -149,7 +158,15 @@ internal class Soundboard(
         players.clear()
         sheet?.get()?.dismissAllowingStateLoss()
         for (b in ArrayList(buttons)) (b.parent as? ViewGroup)?.removeView(b)
+        for (o in ArrayList(options)) (o.parent as? ViewGroup)?.removeView(o)
+        options.clear()
         buttons.clear()
+        // Back to Discord's own gaps and sizes (running is false, so fitRow restores them).
+        for (row in ArrayList(rows)) {
+            row.removeOnLayoutChangeListener(rowFitter)
+            fitRow(row)
+        }
+        rows.clear()
         guildSounds.clear()
         requestedGuilds.clear()
     }
@@ -264,8 +281,9 @@ internal class Soundboard(
         } catch (_: Throwable) {
             false
         }
-        if (deafened) return
-        play(e.soundId, (e.soundVolume ?: 1f).coerceIn(0f, 1f))
+        // Deafened, or "Mute Soundboard" in the call controls.
+        if (deafened || muted) return
+        play(e.soundId, (e.soundVolume ?: 1f).coerceIn(0f, 1f) * volumePercent / 100f)
     }
 
     /**
@@ -475,17 +493,165 @@ internal class Soundboard(
         var button = row.findViewWithTag<ImageView>(BUTTON_TAG)
         if (button == null) {
             button = makeButton(view.context) ?: return
-            val output = view.findViewById<View>(Utils.getResId("audio_output_container", "id"))
-            val index = row.indexOfChild(output ?: mute)
+            // Right before the disconnect button.
+            val disconnect = view.findViewById<View>(Utils.getResId("disconnect_button", "id"))
+            val index = row.indexOfChild(disconnect)
             row.addView(button, if (index >= 0) index else row.childCount)
             buttons.add(button)
         }
+        // Discord's colors for a call button that isn't on (like the camera when it's off).
+        button.backgroundTintList = ColorStateList.valueOf(ColorCompat.getColor(view.context, Utils.getResId("white_alpha_24", "color")))
+        button.imageTintList = ColorStateList.valueOf(Color.WHITE)
         val channel = call.channel
         val usable = running && call.isConnected && channel.i() != 0L && !ChannelUtils.D(channel) &&
             has(channel.k(), USE_SOUNDBOARD)
         button.visibility = if (usable) View.VISIBLE else View.GONE
         button.setOnClickListener { v -> openSheet(v.context, channel.k(), channel.i()) }
+        configureOptions(view, usable)
+        if (rows.add(row)) row.addOnLayoutChangeListener(rowFitter)
+        row.post { fitRow(row) }
     }
+
+    /** The call control rows the button was added to, kept fitting the screen while the soundboard runs. */
+    private val rows = java.util.Collections.newSetFromMap(java.util.WeakHashMap<ViewGroup, Boolean>())
+
+    private val rowFitter = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> fitRow(v as ViewGroup) }
+
+    /**
+     * The row's 60dp buttons are 12dp apart, so with the soundboard button, five of them (video, screen share,
+     * soundboard, mute, disconnect) already need 420dp, wider than most phones, and the outer ones were cut off. When
+     * the row doesn't fit, its gaps get smaller (down to 4dp), then its buttons (down to 44dp).
+     */
+    private fun fitRow(row: ViewGroup) {
+        val parent = row.parent as? View ?: return
+        val available = parent.width - parent.paddingLeft - parent.paddingRight
+        if (available <= 0) return
+        val density = row.resources.displayMetrics.density
+        val normalGap = (12 * density).toInt()
+        val tightestGap = (4 * density).toInt()
+        val normalSize = (60 * density).toInt()
+        val smallestSize = (44 * density).toInt()
+        var count = 0
+        var i = 0
+        while (i < row.childCount) if (row.getChildAt(i++).visibility != View.GONE) count++
+        if (count == 0) return
+        // Every button is 60dp (UiKit_Calls_ButtonCircle), so the row's width follows from the count.
+        var gap = normalGap
+        var size = normalSize
+        if (running && count * (normalSize + 2 * normalGap) > available) {
+            gap = Math.max(tightestGap, (available - count * normalSize) / (2 * count))
+            if (count * (normalSize + 2 * gap) > available) {
+                size = Math.max(smallestSize, available / count - 2 * gap)
+            }
+        }
+        i = 0
+        while (i < row.childCount) {
+            val child = row.getChildAt(i++)
+            val params = child.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+            if (params.leftMargin != gap || params.rightMargin != gap) {
+                params.leftMargin = gap
+                params.rightMargin = gap
+                child.layoutParams = params
+            }
+            resizeButton(child, size, normalSize)
+        }
+    }
+
+    /** Sets the size of [view]'s round button: [view] itself, or the button inside its container (audio output). */
+    private fun resizeButton(view: View, size: Int, normalSize: Int) {
+        val button = if (view is ImageView) {
+            view
+        } else {
+            val group = view as? ViewGroup ?: return
+            var found: View? = null
+            var i = 0
+            while (i < group.childCount && found == null) {
+                val child = group.getChildAt(i++)
+                val w = child.layoutParams?.width ?: 0
+                // The button is the one sized like a button; not the small arrow or badge beside it.
+                if (child is ImageView && w > normalSize / 2) found = child
+            }
+            found ?: return
+        }
+        val params = button.layoutParams ?: return
+        if (params.width <= 0 || (params.width == size && params.height == size)) return
+        params.width = size
+        params.height = size
+        button.layoutParams = params
+    }
+
+    // region options: "Mute Soundboard" and "Soundboard Volume", in the call controls' expanded list
+
+    private val muted get() = settings.getBool(MUTED_KEY, false)
+    private val volumePercent get() = Math.max(0, Math.min(100, settings.getInt(VOLUME_KEY, 100)))
+
+    /**
+     * Adds the soundboard's options under Deafen in the controls' expanded list, as copies of that list's own rows:
+     * a "Mute Soundboard" row like Deafen, and a "Soundboard Volume" label and slider like the stream volume ones.
+     */
+    private fun configureOptions(view: VoiceControlsSheetView, usable: Boolean) {
+        val deafen = view.findViewById<View>(Utils.getResId("deafen_secondary_button", "id")) ?: return
+        val list = deafen.parent as? ViewGroup ?: return
+        var muteRow = list.findViewWithTag<TextView>(MUTE_TAG)
+        var volumeLabel = list.findViewWithTag<TextView>(VOLUME_LABEL_TAG)
+        var slider = list.findViewWithTag<View>(VOLUME_SLIDER_TAG)
+        var voiceRow = list.findViewWithTag<TextView>(VOICE_TAG)
+        if (muteRow == null || volumeLabel == null || slider == null || voiceRow == null) {
+            for (old in listOfNotNull<View>(muteRow, volumeLabel, slider, voiceRow)) list.removeView(old)
+            val holder = FrameLayout(view.context)
+            LayoutInflater.from(view.context).inflate(Utils.getResId("voice_controls_sheet_view", "layout"), holder, true)
+            muteRow = holder.findViewById(Utils.getResId("deafen_secondary_button", "id")) ?: return
+            volumeLabel = holder.findViewById(Utils.getResId("stream_volume_label", "id")) ?: return
+            slider = holder.findViewById(Utils.getResId("stream_volume_slider", "id")) ?: return
+            // A second copy of the Deafen row, from another inflation.
+            val holder2 = FrameLayout(view.context)
+            LayoutInflater.from(view.context).inflate(Utils.getResId("voice_controls_sheet_view", "layout"), holder2, true)
+            voiceRow = holder2.findViewById(Utils.getResId("deafen_secondary_button", "id")) ?: return
+            var at = list.indexOfChild(deafen) + 1
+            for ((copy, tag) in listOf(voiceRow to VOICE_TAG, muteRow to MUTE_TAG, volumeLabel to VOLUME_LABEL_TAG, slider to VOLUME_SLIDER_TAG)) {
+                (copy.parent as ViewGroup).removeView(copy)
+                copy.id = View.generateViewId()
+                copy.tag = tag
+                list.addView(copy, at++)
+                options.add(copy)
+            }
+            volumeLabel.text = "Soundboard Volume"
+            soundboardIcon(view.context)?.let { muteRow.setCompoundDrawablesRelativeWithIntrinsicBounds(it, null, null, null) }
+            val seek = slider.findViewById<SeekBar>(Utils.getResId("volume_slider_seek_bar", "id"))
+            seek?.max = 100
+            seek?.progress = volumePercent
+            (slider as? VolumeSliderView)?.setOnVolumeChange { value: Float, _: Boolean ->
+                settings.setInt(VOLUME_KEY, Math.round(value))
+            }
+        }
+        muteRow.text = if (muted) "Unmute Soundboard" else "Mute Soundboard"
+        muteRow.setOnClickListener {
+            settings.setBool(MUTED_KEY, !muted)
+            muteRow.text = if (muted) "Unmute Soundboard" else "Mute Soundboard"
+        }
+        configureVoiceChanger(voiceRow)
+        val visibility = if (usable) View.VISIBLE else View.GONE
+        muteRow.visibility = visibility
+        volumeLabel.visibility = visibility
+        slider.visibility = visibility
+    }
+
+    /** "Voice Changer: <effect>": picks the effect of [VoiceChanger], which applies right away, also mid-call. */
+    private fun configureVoiceChanger(row: TextView) {
+        VoiceChanger.load(settings)
+        row.text = "Voice Changer: " + VoiceChanger.tuning.title()
+        val icon = Utils.getResId("ic_mic_white_24dp", "drawable")
+        if (icon != 0) row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
+        row.visibility = View.VISIBLE
+        row.setOnClickListener { v ->
+            Utils.openPageWithProxy(v.context, VoiceChangerPage(settings) { row.text = "Voice Changer: " + VoiceChanger.tuning.title() })
+        }
+    }
+
+    /** The option rows added, to take out again when the fix stops. */
+    private val options = java.util.Collections.newSetFromMap(java.util.WeakHashMap<View, Boolean>())
+
+    // endregion
 
     /** A copy of the call controls' own invite button (a circle button), with the soundboard icon. */
     private fun makeButton(context: Context): ImageView? {
@@ -542,8 +708,19 @@ internal class Soundboard(
 
     // region sending
 
+    @Volatile private var refreshQueued = false
+
+    /**
+     * Refreshes the open sheet once for a burst of changes: opening it asks for every server's sounds, and each
+     * server's list (and each emoji image) arrives on its own.
+     */
     private fun refreshSheet() {
-        Utils.mainThread.post { sheet?.get()?.takeIf { it.isAdded }?.build() }
+        if (refreshQueued) return
+        refreshQueued = true
+        Utils.mainThread.postDelayed({
+            refreshQueued = false
+            sheet?.get()?.takeIf { it.isAdded }?.build()
+        }, REFRESH_DELAY_MS)
     }
 
     fun send(sound: Sound, channelId: Long, guildId: Long) {
@@ -596,7 +773,7 @@ internal class Soundboard(
 
     /** Plays the sound just for you, without sending it to the call. */
     fun preview(sound: Sound) {
-        if (running) play(sound.id, sound.volume)
+        if (running) play(sound.id, sound.volume * volumePercent / 100f)
     }
 
     fun refreshEmojis() = refreshSheet()
@@ -615,6 +792,13 @@ internal class Soundboard(
         private const val BUTTON_TAG = "yutaplug.soundboard"
         private const val MAX_CACHED_SOUNDS = 100
         private const val MAX_PCM_BYTES = 8 * 1024 * 1024
+        private const val REFRESH_DELAY_MS = 250L
+        private const val MUTED_KEY = "soundboard.muted"
+        private const val VOLUME_KEY = "soundboard.volume"
+        private const val MUTE_TAG = "yutaplug.soundboard.mute"
+        private const val VOLUME_LABEL_TAG = "yutaplug.soundboard.volumeLabel"
+        private const val VOLUME_SLIDER_TAG = "yutaplug.soundboard.volume"
+        private const val VOICE_TAG = "yutaplug.voiceChanger"
     }
 }
 
@@ -629,7 +813,13 @@ internal class SoundboardSheet : BottomSheet() {
     var externalAllowed = false
 
     private var query = ""
-    private var content: LinearLayout? = null
+
+    /** The list: a RecyclerView, so only the rows on screen are built (every server's sounds can be thousands). */
+    private var list: RecyclerView? = null
+    private val rows = ArrayList<Row>()
+
+    /** A header, a "Loading…" tile, or a row of up to [COLUMNS] sounds. */
+    private class Row(val header: String? = null, val loading: Boolean = false, val sounds: List<Soundboard.Sound> = emptyList())
 
     override fun onViewCreated(view: View, bundle: Bundle?) {
         super.onViewCreated(view, bundle)
@@ -640,18 +830,69 @@ internal class SoundboardSheet : BottomSheet() {
         val context = view.context
         linearLayout.setBackgroundColor(ColorCompat.getThemedColor(context, Utils.getResId("colorBackgroundSecondary", "attr")))
         searchBar(context)?.let { addView(it) }
-        content = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            val side = DimenUtils.dpToPx(12)
-            setPadding(side, 0, side, DimenUtils.dpToPx(12))
-        }
-        addView(content!!)
+        val recycler = RecyclerView(context)
+        recycler.layoutManager = LinearLayoutManager(context)
+        recycler.adapter = Adapter()
+        val side = DimenUtils.dpToPx(12)
+        recycler.setPadding(side, 0, side, DimenUtils.dpToPx(12))
+        recycler.clipToPadding = false
+        // A fixed height, so it scrolls (and recycles) by itself inside the sheet.
+        val height = (context.resources.displayMetrics.heightPixels * 0.6f).toInt()
+        recycler.layoutParams = LinearLayout.LayoutParams(-1, height)
+        list = recycler
+        addView(recycler)
         build()
     }
 
     override fun onDestroyView() {
-        content = null
+        list = null
         super.onDestroyView()
+    }
+
+    private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = rows.size
+
+        override fun getItemViewType(position: Int) = when {
+            rows[position].header != null -> 0
+            else -> 1
+        }
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val view: View = if (viewType == 0) {
+                header(parent.context, "")
+            } else {
+                LinearLayout(parent.context).apply { orientation = LinearLayout.HORIZONTAL }
+            }
+            view.layoutParams = RecyclerView.LayoutParams(-1, -2)
+            return object : RecyclerView.ViewHolder(view) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val row = rows[position]
+            val view = holder.itemView
+            if (row.header != null) {
+                (view as TextView).text = row.header
+                return
+            }
+            val line = view as LinearLayout
+            line.removeAllViews()
+            val context = line.context
+            if (row.loading) {
+                line.addView(tile(context, null, "Loading…"), LinearLayout.LayoutParams(0, DimenUtils.dpToPx(44), 1f).apply { margins(this) })
+                return
+            }
+            var i = 0
+            while (i < COLUMNS) {
+                val sound = row.sounds.getOrNull(i++)
+                val cell: View = if (sound == null) View(context) else tile(context, sound, sound.name)
+                line.addView(cell, LinearLayout.LayoutParams(0, DimenUtils.dpToPx(44), 1f).apply { margins(this) })
+            }
+        }
+
+        private fun margins(params: LinearLayout.LayoutParams) {
+            val m = DimenUtils.dpToPx(4)
+            params.setMargins(m, m, m, m)
+        }
     }
 
     /** The emoji picker's own search bar, taken out of its layout, searching sound names. */
@@ -678,45 +919,37 @@ internal class SoundboardSheet : BottomSheet() {
         null
     }
 
+    /** Rebuilds the list's rows (just data: the RecyclerView makes views for the ones on screen). */
     fun build() {
         val board = Soundboard.current ?: return
-        val box = content ?: return
-        val context = box.context
-        box.removeAllViews()
+        val recycler = list ?: return
+        rows.clear()
         var shown = 0
         for ((title, all) in board.sections(guildId)) {
             val sounds = all?.filter { query.isEmpty() || it.name.toLowerCase(Locale.ROOT).contains(query) }
             if (sounds != null && sounds.isEmpty()) continue
             if (sounds == null && query.isNotEmpty()) continue
-            box.addView(header(context, title))
+            rows.add(Row(header = title))
             if (sounds == null) {
-                box.addView(tile(context, null, "Loading…"), LinearLayout.LayoutParams(-1, DimenUtils.dpToPx(44)))
+                rows.add(Row(loading = true))
                 continue
             }
             // A plain loop: `step` would build an IntProgression, which Discord's stripped stdlib copy breaks.
             var start = 0
             while (start < sounds.size) {
-                val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-                for (i in 0 until COLUMNS) {
-                    val sound = sounds.getOrNull(start + i)
-                    val cell: View = if (sound == null) View(context) else tile(context, sound, sound.name)
-                    row.addView(cell, LinearLayout.LayoutParams(0, DimenUtils.dpToPx(44), 1f).apply {
-                        val m = DimenUtils.dpToPx(4)
-                        setMargins(m, m, m, m)
-                    })
-                }
-                box.addView(row, LinearLayout.LayoutParams(-1, -2))
+                rows.add(Row(sounds = sounds.subList(start, Math.min(sounds.size, start + COLUMNS))))
                 shown++
                 start += COLUMNS
             }
         }
-        if (shown == 0 && query.isNotEmpty()) box.addView(header(context, "No sounds found"))
+        if (shown == 0 && query.isNotEmpty()) rows.add(Row(header = "No sounds found"))
+        recycler.adapter?.notifyDataSetChanged()
     }
 
     /** The emoji picker's section header (bold, small caps, secondary header color). */
     private fun header(context: Context, title: String): View {
         val view = LayoutInflater.from(context)
-            .inflate(Utils.getResId("expression_picker_header_item", "layout"), content, false) as TextView
+            .inflate(Utils.getResId("expression_picker_header_item", "layout"), list, false) as TextView
         view.text = title
         view.setPadding(view.paddingLeft, DimenUtils.dpToPx(12), view.paddingRight, DimenUtils.dpToPx(4))
         return view
@@ -751,7 +984,7 @@ internal class SoundboardSheet : BottomSheet() {
                 tile.foreground = ContextCompat.getDrawable(context, ripple.resourceId)
             }
         }
-        val chip = LayoutInflater.from(context).inflate(Utils.getResId("view_chip", "layout"), content, false) as ViewGroup
+        val chip = LayoutInflater.from(context).inflate(Utils.getResId("view_chip", "layout"), list, false) as ViewGroup
         val view = chip.findViewById<TextView>(Utils.getResId("chip_text", "id"))
         chip.removeView(view)
         view.id = View.NO_ID

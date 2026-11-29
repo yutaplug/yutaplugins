@@ -8,81 +8,139 @@ import com.aliucord.api.SettingsAPI
 import com.aliucord.entities.Plugin
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
+import com.github.yutaplug.fixes.biolength.BioLengthFix
+import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
+import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
-import com.github.yutaplug.fixes.fontscale.FontScaleFix
-import com.github.yutaplug.fixes.forumtag.ForumTagFix
-import com.github.yutaplug.fixes.friend.FriendFix
-import com.github.yutaplug.fixes.friendrequest.FriendRequestFix
-import com.github.yutaplug.fixes.gifdownload.GifDownloadFix
+import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
+import com.github.yutaplug.fixes.forumtag.ForumTagsFix
+import com.github.yutaplug.fixes.forms.FormsFix
+import com.github.yutaplug.fixes.friend.FriendRequestsFix
+import com.github.yutaplug.fixes.gamementions.GameMentionsFix
+import com.github.yutaplug.fixes.gifdownload.GifSaving
+import com.github.yutaplug.fixes.gifpicker.GifPickerAnimationFix
+import com.github.yutaplug.fixes.gifpicker.GifPickerCacheFix
+import com.github.yutaplug.fixes.gifpicker.StickerPickerAnimationFix
 import com.github.yutaplug.fixes.gifsticker.GifStickerFix
+import com.github.yutaplug.fixes.imagedescriptions.AltText
+import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
+import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
-import com.github.yutaplug.fixes.markdown.MarkdownAppearance
-import com.github.yutaplug.fixes.markdown.MarkdownFix
+import com.github.yutaplug.fixes.markdown.MarkdownLook
+import com.github.yutaplug.fixes.markdown.ModernMarkdown
+import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
-import com.github.yutaplug.fixes.messagelink.MessageLinkFix
-import com.github.yutaplug.fixes.messagewidth.MessageWidthFix
+import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
+import com.github.yutaplug.fixes.messagelink.InAppLinks
+import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
+import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
+import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
-import com.github.yutaplug.fixes.qrlogin.QRCodeLogin
-import com.github.yutaplug.fixes.searchhistory.SearchHistoryFix
-import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
+import com.github.yutaplug.fixes.qrlogin.QrLoginFix
+import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
+import com.github.yutaplug.fixes.reportraid.RaidReportRow
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
+import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
+import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
-import com.github.yutaplug.fixes.servernickname.ServerNicknameFix
-import com.github.yutaplug.fixes.serversettings.ServerSettingsFix
-import com.github.yutaplug.fixes.serversheet.ServerSheetFix
-import com.github.yutaplug.fixes.settings.SettingsFix
+import com.github.yutaplug.fixes.servernickname.NicknameWithoutNitro
+import com.github.yutaplug.fixes.serversettings.ServerSettingsLists
+import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
+import com.github.yutaplug.fixes.settings.SavedSettings
+import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
+import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
+import com.github.yutaplug.fixes.time.TimeMention
+import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
+import com.github.yutaplug.fixes.updater.UpdatePopups
 import com.github.yutaplug.fixes.updater.UpdaterFix
-import com.github.yutaplug.fixes.validuser.ValidUserFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
-import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
 import com.github.yutaplug.fixes.voice.VoiceFix
+import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
+import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
 
 @AliucordPlugin(requiresRestart = true)
 class Fixes : Plugin() {
-    internal val fixes: List<Fix> = listOf(
-        FontScaleFix(),
-        FriendFix(),
-        FriendRequestFix(),
-        GifDownloadFix(),
-        GifStickerFix(),
-        MarkdownFix(),
-        MessageLinkFix(),
-        SearchHistoryFix(),
-        ServerSheetFix(),
-        SettingsFix(),
+    /** Fixes for what's broken in Discord 126.21. On by default. */
+    private val essential: List<Fix> = listOf(
         UpdaterFix(),
-        ForumTagFix(),
-        ServerNicknameFix(),
-        QRCodeLogin(),
-        MessageWidthFix(),
-        ServerSettingsFix(),
-        ValidUserFix(),
-        AppActivityFix(),
-        SearchMessageMenuFix(),
-        ServerHoldFix(),
-        ScreenRefreshFix(),
-        IPv4FirstFix(),
-        PasteImagesFix(),
-        NewBadgesFix(),
-        AttachmentPreviewFix(),
         VoiceFix(),
-        VideoDecoderFix(),
-        VoiceSelfFix(),
+        TextSizeFromAppearance(),
+        FriendRequestsFix(),
+        SavedSettings(),
+        InAppLinks(),
+        MentionedUsersFix(),
+        ClearedSearchHistory(),
+        ServerSheetLayout(),
+        NicknameWithoutNitro(),
+        ServerSettingsLists(),
         DeleteServerFix(),
-        LeaderboardMessagesFix(),
-        MediaDimFix(),
+        ServerHoldFix(),
+        QrLoginFix(),
+        FullWidthRows(),
+        GifSaving(),
+        GifStickerFix(),
+        TypingMarkdownFix(),
+        GifPickerAnimationFix(),
+        GifPickerCacheFix(),
+        StickerPickerAnimationFix(),
+        MediaPermissionFix(),
+        AttachmentPreviewFix(),
+        VideoDecoderFix(),
+        IPv4FirstFix(),
+        ScreenRefreshFix(),
+        AppActivityFix(),
     )
 
-    internal val markdown: MarkdownFix get() = fixes.first { it is MarkdownFix } as MarkdownFix
+    /** Features from newer Discord. On by default. */
+    private val backports: List<Fix> = listOf(
+        ModernMarkdown(),
+        DiscordLinkMentions(),
+        SlashCommandsFix(),
+        ComponentsV2Fix(),
+        FormsFix(),
+        GameMentionsFix(),
+        TimeMention(),
+        AltText(),
+        ForumTagsFix(),
+        NotificationSettings(),
+        ReportMenusBackport(),
+        RaidReportRow(),
+        ProfileConnections(),
+        BioLengthFix(),
+        LeaderboardMessagesFix(),
+        VoiceSelfFix(),
+        VoiceChannelSheet(),
+        PasteImagesFix(),
+    )
+
+    /** Optional changes. Off until turned on. */
+    private val other: List<Fix> = listOf(
+        InstantSend(),
+        StickerInChatBox(),
+        SearchMessageMenuFix(),
+        MediaDimFix(),
+        ChannelListScroll(),
+        NewBadgesFix(),
+    )
+
+    internal val fixes: List<Fix> = essential + backports + other
+
+    internal val markdown: ModernMarkdown get() = fixes.first { it is ModernMarkdown } as ModernMarkdown
 
     /** The plugin's slash commands, for fixes that add one (Plugin.commands is protected). */
     internal val commandsApi: CommandsAPI get() = commands
 
     @Volatile private var running = false
 
+    /** Turned-on fixes still waiting for the plugins they replace to be uninstalled, with those plugins. */
+    private val waiting = LinkedHashMap<Fix, List<String>>()
+
     init {
+        for (fix in essential) fix.category = Category.ESSENTIAL
+        for (fix in backports) fix.category = Category.BACKPORTS
+        for (fix in other) fix.category = Category.OTHER
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 
@@ -91,30 +149,24 @@ class Fixes : Plugin() {
         OpenActivities.start()
         fixes.forEach { it.attach(this, patcher) }
         migrateMarkdownSettings()
+        importLegacySettings()
 
-        // A fix is skipped while the plugin it replaces is still installed, so the two never
-        // patch the same methods at once. Uninstall after every plugin has started: unloading
-        // during Aliucord's start loop would modify the plugin map while it is iterated.
-        val legacy = LegacyPlugins.installed(fixes.map { it.id })
+        // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
+        // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).
+        val installed = LegacyPlugins.installed(fixes.flatMap { it.replaces })
+        waiting.clear()
         for (fix in fixes) {
-            if (fix.id !in legacy && isFixEnabled(fix)) startFix(fix, context)
+            if (!isFixEnabled(fix)) continue
+            val plugins = fix.replaces.filter { it in installed }
+            if (plugins.isEmpty()) startFix(fix, context) else waiting[fix] = plugins
         }
-        if (legacy.isEmpty()) return
-        Utils.mainThread.post {
-            val removed = LegacyPlugins.uninstall(legacy, logger)
-            if (removed.isNotEmpty()) {
-                Utils.showToast("Fixes replaced and uninstalled: ${removed.joinToString(", ")}", true)
-            }
-            if (!running) return@post
-            for (fix in fixes) {
-                if (isFixEnabled(fix)) startFix(fix, Utils.appContext)
-            }
-        }
+        if (waiting.isNotEmpty()) askToReplace()
     }
 
     override fun stop(context: Context) {
         running = false
         fixes.forEach { stopFix(it, context) }
+        waiting.clear()
         patcher.unpatchAll()
         OpenActivities.stop()
     }
@@ -122,10 +174,26 @@ class Fixes : Plugin() {
     internal fun isFixEnabled(fix: Fix): Boolean =
         fix.disabledReason == null && settings.getBool(enabledKey(fix), fix.enabledByDefault)
 
+    /** Whether [fix] is on and running, or about to: on, and not waiting for a plugin to be replaced. */
+    internal fun isFixActive(fix: Fix): Boolean = isFixEnabled(fix) && installedReplaced(fix).isEmpty()
+
+    /** The installed plugins [fix] replaces, which are uninstalled when it's turned on. */
+    internal fun installedReplaced(fix: Fix): List<String> {
+        val installed = LegacyPlugins.installed(fix.replaces)
+        return fix.replaces.filter { it in installed }
+    }
+
+    /** Turns [fix] on or off. Turning it on uninstalls the plugins it replaces, so confirm that first. */
     internal fun setFixEnabled(fix: Fix, enabled: Boolean) {
         settings.setBool(enabledKey(fix), enabled)
+        waiting.remove(fix)
         if (running) {
-            if (enabled) startFix(fix, Utils.appContext) else stopFix(fix, Utils.appContext)
+            if (enabled) {
+                uninstall(installedReplaced(fix))
+                startFix(fix, Utils.appContext)
+            } else {
+                stopFix(fix, Utils.appContext)
+            }
             try {
                 fix.onToggled()
             } catch (error: Throwable) {
@@ -142,6 +210,31 @@ class Fixes : Plugin() {
         stopFix(fix, Utils.appContext)
         startFix(fix, Utils.appContext)
     }
+
+    /** The popup listing each plugin about to be replaced, and by what. Tapping it replaces them. */
+    private fun askToReplace() {
+        val lines = ArrayList<String>()
+        for ((fix, plugins) in waiting) for (name in plugins) lines.add("$name → ${fix.title}")
+        UpdatePopups.show(
+            "These options will replace and automatically uninstall these plugins, tap to confirm",
+            lines.joinToString("\n"),
+            always = true,
+            expanded = true,
+        ) { replaceWaiting() }
+    }
+
+    private fun replaceWaiting() {
+        if (!running) return
+        val fixes = ArrayList(waiting.keys)
+        val removed = uninstall(waiting.values.flatten().distinct())
+        waiting.clear()
+        for (fix in fixes) if (isFixActive(fix)) startFix(fix, Utils.appContext)
+        if (removed.isNotEmpty()) Utils.showToast("Uninstalled ${removed.joinToString(", ")}", true)
+        if (fixes.any { it.requiresRestart }) Utils.promptRestart()
+    }
+
+    private fun uninstall(plugins: List<String>): List<String> =
+        if (plugins.isEmpty()) emptyList() else LegacyPlugins.uninstall(plugins, logger)
 
     private fun startFix(fix: Fix, context: Context) {
         if (fix.started) return
@@ -175,16 +268,30 @@ class Fixes : Plugin() {
         if (settings.getBool(MARKDOWN_MIGRATED, false)) return
         try {
             val old = SettingsAPI("MarkdownFix")
-            val keys = MarkdownAppearance.sizes.map { it.key } + MarkdownAppearance.BULLET_COLOR
+            val keys = MarkdownLook.sizes.map { it.key } + MarkdownLook.bullets.hexKey
             for (key in keys) {
                 if (old.exists(key) && !settings.exists(key)) settings.setString(key, old.getString(key, ""))
             }
-            val custom = MarkdownAppearance.CUSTOM_BULLET_COLOR
+            val custom = MarkdownLook.bullets.switchKey
             if (old.exists(custom) && !settings.exists(custom)) settings.setBool(custom, old.getBool(custom, false))
         } catch (error: Throwable) {
             logger.error("Could not import MarkdownFix settings", error)
         }
         settings.setBool(MARKDOWN_MIGRATED, true)
+    }
+
+    /** Carries over each replaced plugin's own settings once (its settings file outlives the plugin). */
+    private fun importLegacySettings() {
+        for (fix in fixes) {
+            val key = "legacySettingsImported_${fix.id}"
+            if (settings.getBool(key, false)) continue
+            try {
+                fix.importLegacySettings(SettingsAPI(fix.id))
+            } catch (error: Throwable) {
+                logger.error("Could not import the ${fix.id} settings", error)
+            }
+            settings.setBool(key, true)
+        }
     }
 
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"

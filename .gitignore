@@ -2,6 +2,7 @@
 /local.properties
 /.kotlin/
 /.gradle/
+/.javatmp/
 **/build/
 **/.cxx/
 **/.externalNativeBuild/
@@ -16,4 +17,5 @@
 Thumbs.db
 AGENTS.md
 CLAUDE.md
+PLAN.md
 /discord-jadx
