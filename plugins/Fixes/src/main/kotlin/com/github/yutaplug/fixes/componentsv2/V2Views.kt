@@ -16,6 +16,8 @@ import com.aliucord.utils.GsonUtils.fromJson
 import com.discord.api.botuikit.ActionRowComponent
 import com.discord.api.botuikit.Component
 import com.discord.api.botuikit.SelectItem
+import com.discord.api.message.embed.EmbedType
+import com.discord.embed.RenderableEmbedMedia
 import com.discord.api.message.attachment.MessageAttachment
 import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
@@ -31,6 +33,7 @@ import com.discord.widgets.botuikit.ComponentChatListState
 import com.discord.widgets.botuikit.ComponentExperiments
 import com.discord.widgets.botuikit.ComponentStateMapper
 import com.discord.widgets.botuikit.views.ComponentActionListener
+import com.discord.widgets.chat.list.InlineMediaView
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.media.WidgetMedia
 import com.facebook.drawee.view.SimpleDraweeView
@@ -128,19 +131,32 @@ internal class V2Views(
             while (k < perRow && index < count) {
                 val item = items.optJSONObject(index++) ?: continue
                 val media = item.optJSONObject("media") ?: continue
-                val image = image(media, item.optString("description"))
-                val params = if (perRow == 1) {
-                    // Its own shape, so nothing is cropped.
-                    val aspect = aspectOf(media)
-                    image.setAspectRatio(aspect)
-                    val w = Math.min(width, (dp(MAX_MEDIA_HEIGHT_DP) * aspect).toInt())
-                    LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+                val description = item.optString("description")
+                // A single item keeps its own shape, so nothing is cropped; several share the row as squares.
+                val aspect = if (perRow == 1) aspectOf(media) else 1f
+                val tileWidth = if (perRow == 1) {
+                    Math.min(width, (dp(MAX_MEDIA_HEIGHT_DP) * aspect).toInt())
                 } else {
-                    image.setAspectRatio(1f)
-                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    (width - (perRow - 1) * dp(4)) / perRow
+                }
+                val video = inlineVideo(media, description, tileWidth, (tileWidth / aspect).toInt())
+                val tile: View
+                val params: LinearLayout.LayoutParams
+                if (video != null) {
+                    tile = video
+                    params = video.layoutParams as LinearLayout.LayoutParams
+                } else {
+                    val image = image(media, description)
+                    image.setAspectRatio(aspect)
+                    tile = withPlayButton(image, media)
+                    params = if (perRow == 1) {
+                        LinearLayout.LayoutParams(tileWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
+                    } else {
+                        LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                    }
                 }
                 if (k > 0) params.marginStart = dp(4)
-                line.addView(withPlayButton(image, media), params)
+                line.addView(tile, params)
                 k++
             }
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -309,6 +325,39 @@ internal class V2Views(
     /** A still of the video from Discord's media proxy, as Discord's own video previews load them. */
     private fun videoFrame(url: String): String = url + (if (url.contains('?')) "&" else "?") + "format=webp"
 
+    /**
+     * A video that plays right in the chat, in Discord's own inline player (the one video attachments use): its play
+     * button plays it in place, and tapping anywhere else opens it in the media viewer. Null when [media] isn't a
+     * video, or the user turned off showing attachments inline (it's then a picture that opens the viewer).
+     */
+    private fun inlineVideo(media: JSONObject, description: String, width: Int, height: Int): View? {
+        val url = urlOf(media) ?: return null
+        if (!isVideo(media, url) || !StoreStream.getUserSettings().getIsAttachmentMediaInline()) return null
+        val holder = FrameLayout(context)
+        inflater.inflate(Utils.getResId("widget_chat_list_adapter_item_attachment", "layout"), holder, true)
+        val player = holder.findViewById<InlineMediaView>(Utils.getResId("chat_list_item_attachment_inline_media", "id"))
+            ?: return null
+        detach(player)
+        player.visibility = View.VISIBLE
+        player.radius = dp(4).toFloat()
+        // Set before the player sizes itself: it resizes the params it already has.
+        player.layoutParams = LinearLayout.LayoutParams(width, height)
+        // No preview is handed to the player: it would add its size parameters after the link's own query (signed
+        // links have one) and break it. The media proxy's still frame goes in its preview view instead, and stays.
+        player.findViewById<SimpleDraweeView>(Utils.getResId("inline_media_image_preview", "id"))?.let { preview ->
+            MGImages.setImage(preview, videoFrame(url))
+            if (description.isNotEmpty() && description != "null") preview.contentDescription = description
+        }
+        try {
+            playerTag.set(player, PLAYER_TAG)
+            showInPlayer.invoke(player, null, url, EmbedType.VIDEO, width, height, PLAYER_TAG, false)
+        } catch (e: Throwable) {
+            return null
+        }
+        player.setOnClickListener { v -> openMedia(v.context, media) }
+        return player
+    }
+
     /** [image], with Discord's video play button over it when it's a video (the one inline videos show). */
     private fun withPlayButton(image: SimpleDraweeView, media: JSONObject): View {
         val url = urlOf(media) ?: return image
@@ -445,6 +494,28 @@ internal class V2Views(
 
         private val experimentsCompanion by lazy {
             BotComponentExperiments::class.java.getField("Companion").get(null) as BotComponentExperiments.Companion
+        }
+
+        /** What Discord's player logs its videos as (it names attachments' the same way). */
+        private const val PLAYER_TAG = "InlineMediaView: attachment"
+
+        /** InlineMediaView's own entry (what `updateUIWithAttachment` calls), which can be given no preview. */
+        private val showInPlayer by lazy {
+            InlineMediaView::class.java.getDeclaredMethod(
+                "diffViewParamsAndUpdateEmbed",
+                RenderableEmbedMedia::class.java,
+                String::class.java,
+                EmbedType::class.java,
+                Int::class.javaObjectType,
+                Int::class.javaObjectType,
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).apply { isAccessible = true }
+        }
+
+        /** The tag the player reuses when it redraws itself (on scroll back, resume, or the video's end). */
+        private val playerTag by lazy {
+            InlineMediaView::class.java.getDeclaredField("featureTag").apply { isAccessible = true }
         }
 
         private val mediaCompanion by lazy { WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion }

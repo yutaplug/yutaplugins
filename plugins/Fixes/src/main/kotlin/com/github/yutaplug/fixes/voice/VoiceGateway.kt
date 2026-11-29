@@ -99,6 +99,19 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                     if (uid != selfUserId) streamVideo.add(d.optInt("video_ssrc"))
                     if (streamGroupId != 0L && sessionReady) wantStreamVideo()
                 }
+                // The app reads this as a map of numbers, but servers now add objects to it (`pixelCounts`). Gson
+                // then throws on the media engine's thread, which kills that thread (or the app): after that every
+                // media call runs on the wrong thread ("oops! not called on the MediaEngineExecutor"), so streams
+                // never load and the call breaks. Keep only the numbers.
+                OP_MEDIA_SINK_WANTS -> if (d != null) {
+                    val notNumbers = ArrayList<String>()
+                    val names = d.keys()
+                    while (names.hasNext()) {
+                        val name = names.next()
+                        if (d.opt(name) !is Number) notNumbers.add(name)
+                    }
+                    for (name in notNumbers) d.remove(name)
+                }
                 OP_CLIENTS_CONNECT -> {
                     val ids = d?.optJSONArray("user_ids")
                     val list = ArrayList<Long>()

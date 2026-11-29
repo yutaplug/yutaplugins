@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.6"
+version = "1.1.7"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,13 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.7
+        * Swiping out of forum posts: new option. Posts opened from their forum swipe to the channel list like posts opened from the channel list
+        * Bot message layouts: videos in galleries play right in the chat. Tap the play button to play one, or anywhere else to open it fullscreen
+        * Voice and video calls: fixed streams not loading and calls breaking or closing the app when watching a stream
+        * Profile connections: fixed the app not starting on Android 7
+        * Plugins replaced by Fixes options are now chosen in a dialog with a switch for each plugin, all off. Plugins you keep aren't asked about again, and their options stay off while they're installed
+
         # 1.1.6
         * Settings: new Logs tab, to share or save the app's log (with your phone, versions, options and plugins at the top) when something doesn't work. The screen refresh log is part of it now
         * Copy text: new option. "Copy Text" copies messages as they were written, with their Markdown, mentions and emojis
