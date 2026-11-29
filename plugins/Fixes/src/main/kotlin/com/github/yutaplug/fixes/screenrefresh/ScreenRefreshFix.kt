@@ -10,12 +10,15 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.TextUtils
 import android.util.TypedValue
+import android.view.View
 import androidx.appcompat.app.AppCompatActivity
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.app.AppActivity
+import com.discord.models.domain.ModelUserSettings
 import com.discord.stores.StoreStream
 import com.discord.utilities.font.FontUtils
 import com.github.yutaplug.fixes.Fix
@@ -70,6 +73,7 @@ internal class ScreenRefreshFix :
                         "${currentLocale(activity)}, putting $locale back",
                 )
                 call.args[1] = false
+                keepLayoutDirection(activity, locale)
                 // The settings observer (AppActivity$c) that called b() still relaunches the screen
                 // itself right after b() returns, so skip that relaunch too. Cleared on the next
                 // main-thread message, so it only covers this one call.
@@ -176,6 +180,34 @@ internal class ScreenRefreshFix :
     override fun stop(context: Context) {
         keptActivity = null
     }
+
+    /**
+     * When Android resets the screen to the phone's language, it also gives the window that language's layout
+     * direction, so with a right-to-left phone language (Arabic, Hebrew, Persian, ...) and Discord in a
+     * left-to-right one, the whole app was mirrored: server list on the right, chat turned around. b() only puts
+     * the language back, not the direction of views that are already laid out (relaunching rebuilt them, which this
+     * fix skips), so the window gets the direction of Discord's language back too.
+     */
+    private fun keepLayoutDirection(activity: AppActivity, locale: String) {
+        val decor = activity.window?.decorView ?: return
+        val direction = try {
+            TextUtils.getLayoutDirectionFromLocale(ModelUserSettings.getLocaleObject(locale))
+        } catch (_: Throwable) {
+            return
+        }
+        val apply = Runnable {
+            if (decor.layoutDirection != direction) {
+                note("${name(activity)}: layout direction was ${describeDirection(decor.layoutDirection)}, putting ${describeDirection(direction)} back")
+                decor.layoutDirection = direction
+                decor.requestLayout()
+            }
+        }
+        apply.run()
+        // Android may apply its configuration (and direction) to the window again right after.
+        mainHandler.post(apply)
+    }
+
+    private fun describeDirection(direction: Int) = if (direction == View.LAYOUT_DIRECTION_RTL) "right-to-left" else "left-to-right"
 
     /** The screen whose language b() just put back, so its observer's follow-up relaunch is skipped. */
     private var keptActivity: AppActivity? = null

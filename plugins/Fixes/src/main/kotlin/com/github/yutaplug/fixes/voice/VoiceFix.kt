@@ -101,8 +101,11 @@ internal class VoiceFix :
             CommandsAPI.CommandResult("```\n$text\n```", null, false)
         }
 
+        VoiceChanger.load(settings)
+        VoiceChanger.patch(patcher, logger)
+
         channelStatus = ChannelStatus(patcher, logger).also { it.start() }
-        soundboard = Soundboard(patcher, logger, resources).also { it.start() }
+        soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
     }
 
     override fun stop(context: Context) {

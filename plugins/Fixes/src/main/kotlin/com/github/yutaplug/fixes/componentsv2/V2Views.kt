@@ -1,0 +1,437 @@
+package com.github.yutaplug.fixes.componentsv2
+
+import android.content.Context
+import android.text.format.Formatter
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.aliucord.Utils
+import com.aliucord.utils.GsonUtils
+import com.aliucord.utils.GsonUtils.fromJson
+import com.discord.api.botuikit.ActionRowComponent
+import com.discord.api.botuikit.Component
+import com.discord.api.botuikit.SelectItem
+import com.discord.api.message.attachment.MessageAttachment
+import com.discord.stores.StoreStream
+import com.discord.utilities.color.ColorCompat
+import com.discord.utilities.embed.EmbedResourceUtils
+import com.discord.utilities.images.MGImages
+import com.discord.utilities.textprocessing.DiscordParser
+import com.discord.utilities.textprocessing.MessagePreprocessor
+import com.discord.utilities.textprocessing.MessageRenderContext
+import com.discord.utilities.uri.UriHandler
+import com.discord.utilities.view.text.SimpleDraweeSpanTextView
+import com.discord.widgets.botuikit.BotComponentExperiments
+import com.discord.widgets.botuikit.ComponentChatListState
+import com.discord.widgets.botuikit.ComponentExperiments
+import com.discord.widgets.botuikit.ComponentStateMapper
+import com.discord.widgets.botuikit.views.ComponentActionListener
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
+import com.discord.widgets.media.WidgetMedia
+import com.facebook.drawee.view.SimpleDraweeView
+import org.json.JSONArray
+import org.json.JSONObject
+
+/** Builds the views of a message's Components v2, from 126.21's own layouts (embed card, message text, file card). */
+internal class V2Views(
+    private val adapter: WidgetChatListAdapter,
+    // Where button and select taps go (link buttons open their link themselves).
+    private val clicks: ComponentActionListener,
+    private val guildId: Long,
+    private val attachments: List<MessageAttachment>?,
+    private val context: Context,
+) {
+    private val inflater = LayoutInflater.from(context)
+
+    /** Buttons in sections and containers get indexes of their own, after the message's top-level ones. */
+    private var nextIndex = 1000
+
+    fun dp(value: Int): Int = (value * context.resources.displayMetrics.density + 0.5f).toInt()
+
+    fun build(json: JSONObject): View? {
+        val view = when (json.optInt("type")) {
+            ACTION_ROW -> actionRow(json)
+            SECTION -> section(json)
+            TEXT_DISPLAY -> text(json.optString("content"))
+            THUMBNAIL -> thumbnail(json)
+            MEDIA_GALLERY -> gallery(json)
+            FILE -> file(json)
+            SEPARATOR -> separator(json)
+            CONTAINER -> container(json)
+            BUTTON -> button(json)
+            else -> null // the newer selects: not drawn yet
+        }
+        view?.tag = view?.tag ?: OURS
+        return view
+    }
+
+    // region components
+
+    /** Markdown, as in a message: the message text view, filled by Discord's own message parser. */
+    private fun text(content: String): View? {
+        val holder = FrameLayout(context)
+        inflater.inflate(Utils.getResId("widget_chat_list_adapter_item_text", "layout"), holder, true)
+        val view = holder.findViewById<SimpleDraweeSpanTextView>(Utils.getResId("chat_list_adapter_item_text", "id")) ?: return null
+        detach(view)
+        view.visibility = View.VISIBLE
+        view.setPadding(0, 0, 0, 0)
+        view.setDraweeSpanStringBuilder(parse(content))
+        view.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        return view
+    }
+
+    /** Up to three texts, with a thumbnail or a button beside them. */
+    private fun section(json: JSONObject): View {
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        val texts = column()
+        addAll(texts, json.optJSONArray("components"), gap = 4)
+        row.addView(texts, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        json.optJSONObject("accessory")?.let { build(it) }?.let { accessory ->
+            detach(accessory)
+            // A thumbnail keeps its size; a button wraps its content.
+            val params = accessory.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            params.marginStart = dp(12)
+            params.gravity = Gravity.TOP
+            row.addView(accessory, params)
+        }
+        return row
+    }
+
+    private fun thumbnail(json: JSONObject): View? {
+        val media = json.optJSONObject("media") ?: return null
+        val image = image(media, json.optString("description"))
+        image.layoutParams = LinearLayout.LayoutParams(dp(THUMBNAIL_DP), dp(THUMBNAIL_DP))
+        image.setAspectRatio(1f)
+        return image
+    }
+
+    /** 1 to 10 pictures or videos, in rows of up to three. */
+    private fun gallery(json: JSONObject): View? {
+        val items = json.optJSONArray("items") ?: return null
+        val count = items.length()
+        if (count == 0) return null
+        val grid = column()
+        // Like an attachment: no wider than MAX_MEDIA_DP, and a single picture no taller than MAX_MEDIA_HEIGHT_DP.
+        val width = Math.min(availableWidth(), dp(MAX_MEDIA_DP))
+        grid.layoutParams = LinearLayout.LayoutParams(width, ViewGroup.LayoutParams.WRAP_CONTENT)
+        var index = 0
+        for (perRow in rowSizes(count)) {
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            var k = 0
+            while (k < perRow && index < count) {
+                val item = items.optJSONObject(index++) ?: continue
+                val media = item.optJSONObject("media") ?: continue
+                val image = image(media, item.optString("description"))
+                val params = if (perRow == 1) {
+                    // Its own shape, so nothing is cropped.
+                    val aspect = aspectOf(media)
+                    image.setAspectRatio(aspect)
+                    val w = Math.min(width, (dp(MAX_MEDIA_HEIGHT_DP) * aspect).toInt())
+                    LinearLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT)
+                } else {
+                    image.setAspectRatio(1f)
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                if (k > 0) params.marginStart = dp(4)
+                line.addView(image, params)
+                k++
+            }
+            val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            if (grid.childCount > 0) params.topMargin = dp(4)
+            grid.addView(line, params)
+        }
+        return grid
+    }
+
+    /** An attached file, as Discord's own attachment card. */
+    private fun file(json: JSONObject): View? {
+        val media = json.optJSONObject("file") ?: return null
+        val attachment = attachmentFor(media.optString("url"))
+        val name = json.optString("name").ifEmpty { attachment?.let { field<String>(it, "filename") } ?: "file" }
+        val size = json.optLong("size", attachment?.let { field<Long>(it, "size") } ?: 0L)
+        val url = urlOf(media)
+
+        val holder = FrameLayout(context)
+        inflater.inflate(Utils.getResId("widget_chat_list_adapter_item_attachment", "layout"), holder, true)
+        val card = holder.findViewById<View>(Utils.getResId("chat_list_item_attachment_card", "id")) ?: return null
+        detach(card)
+        card.visibility = View.VISIBLE
+        card.findViewById<ImageView>(Utils.getResId("chat_list_item_attachment_icon", "id"))
+            ?.setImageResource(EmbedResourceUtils.INSTANCE.getFileDrawable(name))
+        card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_name", "id"))?.text = name
+        card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_description", "id"))?.text =
+            if (size > 0) Formatter.formatShortFileSize(context, size) else ""
+        val open = View.OnClickListener { v -> if (url != null) UriHandler.INSTANCE.handle(v.context, url, false, false, null) }
+        card.setOnClickListener(open)
+        card.findViewById<View>(Utils.getResId("chat_list_item_attachment_download", "id"))?.setOnClickListener(open)
+        card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        return card
+    }
+
+    /** Space between components: 8 or 16dp around a line, or twice that without it (as the docs describe). */
+    private fun separator(json: JSONObject): View {
+        val gap = dp(if (json.optInt("spacing", 1) == 2) 16 else 8)
+        val line = View(context)
+        if (json.optBoolean("divider", true)) {
+            line.setBackgroundColor(ColorCompat.getThemedColor(context, Utils.getResId("colorBackgroundModifierAccent", "attr")))
+            line.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
+                topMargin = gap / 2
+                bottomMargin = gap / 2
+            }
+        } else {
+            line.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, gap * 2)
+        }
+        line.tag = SEPARATOR_TAG
+        return line
+    }
+
+    /** A box around components with an optional colored bar: Discord's embed card and its side bar. */
+    private fun container(json: JSONObject): View? {
+        val holder = FrameLayout(context)
+        inflater.inflate(Utils.getResId("widget_chat_list_adapter_item_embed", "layout"), holder, true)
+        val card = holder.findViewById<ViewGroup>(Utils.getResId("chat_list_item_embed_container_card", "id")) ?: return null
+        val bar = holder.findViewById<View>(Utils.getResId("chat_list_item_embed_divider", "id"))
+        detach(card)
+        card.removeAllViews()
+        bar?.let { detach(it) }
+
+        val inside = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        if (bar != null) {
+            if (json.has("accent_color") && !json.isNull("accent_color")) {
+                bar.setBackgroundColor(0xFF000000.toInt() or json.optInt("accent_color"))
+                inside.addView(bar, LinearLayout.LayoutParams(dp(3), ViewGroup.LayoutParams.MATCH_PARENT))
+            }
+        }
+        val content = column()
+        content.setPadding(dp(12), dp(12), dp(12), dp(12))
+        containers++
+        try {
+            addAll(content, json.optJSONArray("components"), gap = 8)
+        } finally {
+            containers--
+        }
+        inside.addView(content, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        card.addView(inside, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            val end = Utils.getResId("chat_cell_horizontal_spacing_padding", "dimen")
+            marginEnd = if (end != 0) context.resources.getDimensionPixelSize(end) else dp(16)
+        }
+        return card
+    }
+
+    /** A row of buttons and selects inside a container: Discord's own action row view. */
+    private fun actionRow(json: JSONObject): View? {
+        val component = GsonUtils.gsonRestApi.fromJson(json.toString(), Component::class.java) as? ActionRowComponent ?: return null
+        return discordView(component)
+    }
+
+    /** A button beside a section's text: Discord's own button. */
+    private fun button(json: JSONObject): View? {
+        val row = JSONObject().put("type", ACTION_ROW).put("components", JSONArray().put(json))
+        return actionRow(row)
+    }
+
+    private fun discordView(component: Component): View? {
+        val storeState = ComponentChatListState.ComponentStoreState(null, null, true)
+        val mapped = ComponentStateMapper.INSTANCE.processComponentsToMessageComponents(listOf(component), storeState, experiments(), true)
+        val messageComponent = mapped.firstOrNull() ?: return null
+        val provider = adapter.botUiComponentProvider
+        val offset = nextIndex
+        nextIndex += 100
+        val view = provider.getConfiguredComponentView(Offset(clicks, offset), messageComponent, FrameLayout(context), 0) as? View
+        view?.tag = OURS
+        return view
+    }
+
+    // endregion
+
+    // region helpers
+
+    /** How many containers the views being built are in (each takes its bar and padding off the width). */
+    private var containers = 0
+
+    /** The width the views being built can use: the chat row's, minus the containers they're in. */
+    private fun availableWidth(): Int {
+        val res = context.resources
+        fun dimen(name: String): Int {
+            val id = Utils.getResId(name, "dimen")
+            return if (id != 0) res.getDimensionPixelSize(id) else 0
+        }
+        val row = res.displayMetrics.widthPixels - dimen("uikit_guideline_chat") - dimen("chat_cell_horizontal_spacing_padding")
+        return Math.max(dp(100), row - containers * dp(3 + 24))
+    }
+
+    private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+
+    private fun addAll(parent: LinearLayout, list: JSONArray?, gap: Int) {
+        list ?: return
+        var i = 0
+        while (i < list.length()) {
+            val json = list.optJSONObject(i++) ?: continue
+            val view = build(json) ?: continue
+            detach(view)
+            val params = view.layoutParams as? LinearLayout.LayoutParams
+                ?: LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val previous = if (parent.childCount > 0) parent.getChildAt(parent.childCount - 1) else null
+            // Separators bring their own spacing.
+            if (previous != null && view.tag != SEPARATOR_TAG && previous.tag != SEPARATOR_TAG) params.topMargin = dp(gap)
+            parent.addView(view, params)
+        }
+    }
+
+    private fun image(media: JSONObject, description: String): SimpleDraweeView {
+        val image = SimpleDraweeView(context)
+        val url = urlOf(media)
+        if (url != null) MGImages.setImage(image, url)
+        MGImages.setRoundingParams(image, dp(4).toFloat(), false, null, null, null)
+        if (description.isNotEmpty() && description != "null") image.contentDescription = description
+        image.setOnClickListener { v -> openMedia(v.context, media) }
+        return image
+    }
+
+    /** Opens a picture or video in Discord's media viewer, as an attachment of the message. */
+    private fun openMedia(context: Context, media: JSONObject) {
+        val url = urlOf(media) ?: return
+        try {
+            val existing = attachmentFor(media.optString("url"))
+            val attachment = existing ?: run {
+                var name = url.substringBefore('?').substringAfterLast('/')
+                if (!name.contains('.')) name += if (media.optString("content_type").startsWith("video")) ".mp4" else ".png"
+                val json = JSONObject()
+                    .put("id", media.optString("id", "0").ifEmpty { "0" })
+                    .put("filename", name)
+                    .put("url", media.optString("url"))
+                    .put("proxy_url", url)
+                    .put("size", 0)
+                if (media.has("width")) json.put("width", media.optInt("width"))
+                if (media.has("height")) json.put("height", media.optInt("height"))
+                GsonUtils.gsonRestApi.fromJson(json.toString(), MessageAttachment::class.java)
+            }
+            mediaCompanion.launch(context, attachment)
+        } catch (e: Throwable) {
+            UriHandler.INSTANCE.handle(context, url, false, false, null)
+        }
+    }
+
+    /** The media's URL to load: Discord's proxy, or the attachment it points to (`attachment://name`). */
+    private fun urlOf(media: JSONObject): String? {
+        val raw = media.optString("url")
+        attachmentFor(raw)?.let { a -> return field<String>(a, "proxyUrl") ?: field<String>(a, "url") }
+        val proxy = media.optString("proxy_url")
+        return when {
+            proxy.isNotEmpty() && proxy != "null" -> proxy
+            raw.startsWith("http") -> raw
+            else -> null
+        }
+    }
+
+    private fun attachmentFor(url: String): MessageAttachment? {
+        if (!url.startsWith("attachment://")) return null
+        val name = url.removePrefix("attachment://")
+        return attachments?.firstOrNull { field<String>(it, "filename") == name }
+    }
+
+    private fun aspectOf(media: JSONObject): Float {
+        val w = media.optInt("width", 0)
+        val h = media.optInt("height", 0)
+        if (w <= 0 || h <= 0) return 16f / 9f
+        return Math.max(0.25f, Math.min(4f, w.toFloat() / h))
+    }
+
+    /** How many items go in each row: rows of up to three, a single wide one first when it doesn't divide evenly. */
+    private fun rowSizes(count: Int): List<Int> = when (count) {
+        1 -> listOf(1)
+        2 -> listOf(2)
+        3 -> listOf(1, 2)
+        4 -> listOf(2, 2)
+        5 -> listOf(2, 3)
+        6 -> listOf(3, 3)
+        7 -> listOf(1, 3, 3)
+        8 -> listOf(2, 3, 3)
+        9 -> listOf(3, 3, 3)
+        else -> listOf(1, 3, 3, 3)
+    }
+
+    private fun parse(content: String) = markdown(context, content, guildId)
+
+    private fun detach(view: View) {
+        (view.parent as? ViewGroup)?.removeView(view)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun <T> field(target: Any, name: String): T? = try {
+        target.javaClass.getDeclaredField(name).apply { isAccessible = true }.get(target) as T?
+    } catch (_: Throwable) {
+        null
+    }
+
+    // endregion
+
+    /** Sends clicks on to the row (which sends the interaction), with this view's own indexes. */
+    private class Offset(private val row: ComponentActionListener, private val offset: Int) : ComponentActionListener {
+        override fun onButtonComponentClick(i: Int, str: String) = row.onButtonComponentClick(offset + i, str)
+
+        override fun onSelectComponentClick(
+            i: Int,
+            str: String,
+            str2: String?,
+            list: List<SelectItem>,
+            list2: List<SelectItem>,
+            i2: Int,
+            i3: Int,
+            z2: Boolean,
+        ) = row.onSelectComponentClick(offset + i, str, str2, list, list2, i2, i3, z2)
+    }
+
+    companion object {
+        /** Tags views built here (spacing between them is added by the row). */
+        const val OURS = "fixes.componentsV2"
+        private const val SEPARATOR_TAG = "fixes.componentsV2.separator"
+        private const val THUMBNAIL_DP = 80
+        private const val MAX_MEDIA_DP = 400
+        private const val MAX_MEDIA_HEIGHT_DP = 300
+
+        const val ACTION_ROW = 1
+        const val BUTTON = 2
+        const val SECTION = 9
+        const val TEXT_DISPLAY = 10
+        const val THUMBNAIL = 11
+        const val MEDIA_GALLERY = 12
+        const val FILE = 13
+        const val SEPARATOR = 14
+        const val CONTAINER = 17
+
+        private val experimentsCompanion by lazy {
+            BotComponentExperiments::class.java.getField("Companion").get(null) as BotComponentExperiments.Companion
+        }
+
+        private val mediaCompanion by lazy { WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion }
+
+        fun experiments(): ComponentExperiments = experimentsCompanion.get(StoreStream.getExperiments())
+
+        /** Markdown as in a message (mentions, emoji, links), through Discord's own message parser. */
+        fun markdown(context: Context, content: String, guildId: Long): com.facebook.drawee.span.DraweeSpanStringBuilder {
+            val me = StoreStream.getUsers().me?.id ?: 0L
+            val roles = StoreStream.getGuilds().roles[guildId] ?: emptyMap()
+            val render = MessageRenderContext(
+                context,
+                me,
+                true,
+                HashMap(),
+                StoreStream.getChannels().channelNames,
+                roles,
+                Utils.getResId("colorTextLink", "attr"),
+                { c: Context, url: String, _: String? -> UriHandler.INSTANCE.handle(c, url, false, false, null) },
+            )
+            val preprocessor = MessagePreprocessor(me, emptyList(), emptyList(), false, null)
+            return DiscordParser.parseChannelMessage(context, content, render, preprocessor, DiscordParser.ParserOptions.ALLOW_MASKED_LINKS, false)
+        }
+    }
+}

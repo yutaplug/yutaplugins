@@ -604,8 +604,8 @@ class UpdaterPage : SettingsPage() {
         switch(
             context,
             "Show update popups",
-            "Shows a popup at the top of the app when updates are found on startup, and after updating. " +
-                "Swipe it away to dismiss it.",
+            "Shows a popup at the top of the app when updates are found on startup. Swipe it away to dismiss it. " +
+                "Turning this off also hides the popup after updating.",
             Updater.setting(Updater.SHOW_POPUPS, true),
         ) { Updater.settings?.setBool(Updater.SHOW_POPUPS, it) }
         switch(

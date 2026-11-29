@@ -86,24 +86,24 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                     val ids = d?.optJSONArray("user_ids")
                     val list = ArrayList<Long>()
                     if (ids != null) for (i in 0 until ids.length()) parseLong(ids.opt(i))?.let { list.add(it) }
-                    dave?.onClientsConnect(list)
+                    KeyRatchet.withSuite { dave?.onClientsConnect(list) }
                     return null
                 }
                 OP_CLIENT_DISCONNECT -> if (d != null) {
                     val uid = jLong(d, "user_id")
-                    dave?.onClientDisconnect(uid)
+                    KeyRatchet.withSuite { dave?.onClientDisconnect(uid) }
                     keys?.removeUser(uid)
                 }
                 DaveSession.OP_PREPARE_TRANSITION -> {
-                    if (d != null) dave?.onPrepareTransition(d.optInt("transition_id"), d.optInt("protocol_version"))
+                    if (d != null) KeyRatchet.withSuite { dave?.onPrepareTransition(d.optInt("transition_id"), d.optInt("protocol_version")) }
                     return null
                 }
                 DaveSession.OP_EXECUTE_TRANSITION -> {
-                    if (d != null) dave?.onExecuteTransition(d.optInt("transition_id"))
+                    if (d != null) KeyRatchet.withSuite { dave?.onExecuteTransition(d.optInt("transition_id")) }
                     return null
                 }
                 DaveSession.OP_PREPARE_EPOCH -> {
-                    if (d != null) dave?.onPrepareEpoch(d.optLong("epoch"), d.optInt("protocol_version"))
+                    if (d != null) KeyRatchet.withSuite { dave?.onPrepareEpoch(d.optLong("epoch"), d.optInt("protocol_version")) }
                     return null
                 }
                 else -> if (op >= 16) return null // v8-only events the app doesn't know
@@ -130,7 +130,7 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         keys?.clear()
         val k = MediaKeys(selfUserId)
         keys = k
-        dave = DaveSession(selfUserId, channelId, k, this) { log(it) }
+        dave = KeyRatchet.withSuite { DaveSession(selfUserId, channelId, k, this) { log(it) } }
         val r = Relay(ip, port, ssrc, k) { log(it) }
         relay = r
         // our own video streams and their RTX SSRCs
@@ -168,7 +168,7 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         d.put("secret_key", local)
         keys?.encryptor?.passthrough = version == 0
         keys?.passthroughDefault = version == 0
-        dave?.onSelectProtocolAck(version)
+        KeyRatchet.withSuite { dave?.onSelectProtocolAck(version) }
     }
 
     @Synchronized
@@ -179,13 +179,16 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         val payload = bytes.copyOfRange(3, bytes.size)
         val s = dave ?: return
         try {
-            when (op) {
-                DaveSession.OP_MLS_EXTERNAL_SENDER -> s.onExternalSender(payload)
-                DaveSession.OP_MLS_PROPOSALS -> s.onProposals(payload)
-                DaveSession.OP_MLS_ANNOUNCE_COMMIT ->
-                    s.onAnnounceCommit(Bytes.u16(payload, 0), payload.copyOfRange(2, payload.size))
-                DaveSession.OP_MLS_WELCOME -> s.onWelcome(Bytes.u16(payload, 0), payload.copyOfRange(2, payload.size))
-                else -> log("unknown binary op $op")
+            // The MLS suite's hashing isn't thread safe; see KeyRatchet.withSuite.
+            KeyRatchet.withSuite {
+                when (op) {
+                    DaveSession.OP_MLS_EXTERNAL_SENDER -> s.onExternalSender(payload)
+                    DaveSession.OP_MLS_PROPOSALS -> s.onProposals(payload)
+                    DaveSession.OP_MLS_ANNOUNCE_COMMIT ->
+                        s.onAnnounceCommit(Bytes.u16(payload, 0), payload.copyOfRange(2, payload.size))
+                    DaveSession.OP_MLS_WELCOME -> s.onWelcome(Bytes.u16(payload, 0), payload.copyOfRange(2, payload.size))
+                    else -> log("unknown binary op $op")
+                }
             }
         } catch (e: Throwable) {
             log("binary op $op failed: $e")

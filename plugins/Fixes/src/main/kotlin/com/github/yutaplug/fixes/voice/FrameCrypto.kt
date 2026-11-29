@@ -25,11 +25,13 @@ internal class KeyRatchet(private val baseSecret: ByteArray) {
     fun key(generation: Int): ByteArray? {
         keys[generation]?.let { return it }
         if (generation < nextGeneration || generation > nextGeneration + MAX_GENERATION_GAP) return null
-        while (nextGeneration <= generation) {
-            val secret = Secret(nextSecret)
-            keys[nextGeneration] = secret.deriveTreeSecret(SUITE, "key", nextGeneration, KEY_BYTES).value()
-            nextSecret = secret.deriveTreeSecret(SUITE, "secret", nextGeneration, 32).value()
-            nextGeneration++
+        withSuite {
+            while (nextGeneration <= generation) {
+                val secret = Secret(nextSecret)
+                keys[nextGeneration] = secret.deriveTreeSecret(SUITE, "key", nextGeneration, KEY_BYTES).value()
+                nextSecret = secret.deriveTreeSecret(SUITE, "secret", nextGeneration, 32).value()
+                nextGeneration++
+            }
         }
         return keys[generation]
     }
@@ -38,6 +40,16 @@ internal class KeyRatchet(private val baseSecret: ByteArray) {
         const val KEY_BYTES = 16
         const val MAX_GENERATION_GAP = 250
         val SUITE: MlsCipherSuite = MlsCipherSuite.getSuite(MlsCipherSuite.MLS_128_DHKEMP256_AES128GCM_SHA256_P256)
+
+        /**
+         * Runs [block] holding the lock on [SUITE]. bcmls hands out one shared instance per cipher suite, and its key
+         * derivation keeps a single SHA-256/HMAC state (its AEAD a single cipher). Audio and video threads derive
+         * frame keys while each voice connection's gateway thread (calls, streams) processes MLS messages; used at
+         * the same time they corrupted each other: wrong keys (frames failing to decrypt) or a crash, like
+         * "welcome failed: ArrayIndexOutOfBoundsException: length=16; index=16" (SHA-256's 16-word block).
+         * Every use of the suite goes through here.
+         */
+        inline fun <T> withSuite(block: () -> T): T = synchronized(SUITE) { block() }
     }
 }
 
