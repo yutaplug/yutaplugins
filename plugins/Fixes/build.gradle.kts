@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.5"
+version = "1.1.6"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,24 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.6
+        * Settings: new Logs tab, to share or save the app's log (with your phone, versions, options and plugins at the top) when something doesn't work. The screen refresh log is part of it now
+        * Copy text: new option. "Copy Text" copies messages as they were written, with their Markdown, mentions and emojis
+        * Emojis with the same name: new option that fixes typed emojis like :Cat: being sent as text when another emoji has the same name with other capitals, or the same name as a built-in emoji
+        * Full bios: new option that shows the whole About Me in profiles and the profile editor instead of cutting it off after six lines
+        * Edited messages: new option that shows edits right away, including in channels opened at an older message (like a pinned message)
+        * Keyboard in read-only channels: new option that stops the keyboard from opening in channels you can't send messages in
+        * Forward messages: new backport. Forward in the message menu sends a message on to one or more DMs and channels at once, with an optional message. Star DMs and channels to keep them at the top
+        * Newer emojis: new backport that adds the emojis from Emoji 13.1 to 17.0, with skin tones
+        * Text file previews: new backport that shows the first lines of text files sent in chat. Tap a preview to see more and scroll it
+        * Fullscreen videos: new backport. Videos opened in fullscreen carry on from where they were playing in the chat, or where you left them last time
+        * Markdown: code blocks have a copy button, tap one to copy its code
+        * Bot message layouts: videos in galleries show a frame with a play button instead of an empty box, and forwarded bot messages show their layouts and buttons
+        * Forms: fixed forms with newer fields closing the app on some phones
+        * Voice and video calls: fixed streams loading forever
+        * Soundboard: while someone plays a sound, their avatar in the call has a blue ring and the sound is highlighted in the picker, like newer Discord
+        * The popup about options replacing plugins now says the options are in Fixes
+
         # 1.1.5
         * Settings: options are now sorted into three tabs, Essential, Backports and Other, each with a short explanation. Essential and Backports options are on by default, Other options stay off until you turn them on
         * Settings: when an option replaces a plugin you have installed, a popup lists each plugin with the option that replaces it. Tap it to switch to the options

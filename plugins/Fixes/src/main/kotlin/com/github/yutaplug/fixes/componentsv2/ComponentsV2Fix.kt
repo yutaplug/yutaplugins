@@ -20,6 +20,7 @@ import org.json.JSONObject
  * - Drawing: a message's component row is rebuilt in the message's own order, with Discord's views for its action
  *   rows and [V2Views] (built from 126.21's own layouts) for the rest.
  * - Link previews made of components (embeds of type `components`): drawn the same way ([LinkEmbeds]).
+ * - Forwarded messages: the original message's components are copied into the forward ([ForwardedComponents]).
  */
 internal class ComponentsV2Fix :
     Fix(
@@ -39,6 +40,7 @@ internal class ComponentsV2Fix :
         RawComponents.use(this)
         patchRows()
         linkEmbeds.start()
+        ForwardedComponents(this).start()
     }
 
     override fun stop(context: Context) {

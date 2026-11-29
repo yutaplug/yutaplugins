@@ -4,6 +4,7 @@ import android.content.Context
 import android.text.SpannableStringBuilder
 import android.widget.TextView
 import com.aliucord.patcher.PreHook
+import com.discord.utilities.view.text.LinkifiedTextView
 import com.discord.simpleast.code.CodeNode
 import com.discord.simpleast.core.parser.Parser
 import com.discord.utilities.textprocessing.AstRenderer
@@ -25,15 +26,18 @@ import com.facebook.drawee.span.SimpleDraweeSpanTextView as FrescoTextView
 /**
  * Current Discord Markdown in messages, replies, forum posts and embeds: [ChatMarkdown] parses them instead of
  * Discord's parser, and Discord's renderer draws the result. Masked links, `ansi`/`diff` code blocks and game mentions
- * are drawn by this fix too.
+ * are drawn by this fix too. Code blocks have newer Discord's copy button: tapping one copies its code.
  */
 internal class ModernMarkdown :
     Fix(
         "MarkdownFix",
         "Markdown",
         "Adds current Discord Markdown such as #, ##, ### headings, -# subtext, bulleted and numbered lists and " +
-            "[masked links](https://example.com), and fixes code blocks and broken forum posts.",
+            "[masked links](https://example.com), and fixes code blocks and broken forum posts. Tap a code block " +
+            "to copy its code.",
     ) {
+    override val alsoReplaces get() = listOf("CopyCodeBlocks")
+
     private var games: GameMentions? = null
 
     /** The text views showing Markdown, so new sizes and colors and loaded game mentions show at once. */
@@ -50,6 +54,23 @@ internal class ModernMarkdown :
         val markdown = ChatMarkdown(settings, mentions)
         patchMessages(markdown)
         patchEmbeds(markdown)
+        // Code blocks' copy icon, before Discord's message text sees the tap ([CodeCopyTouch]).
+        patcher.patch(
+            LinkifiedTextView.ClickableSpanOnTouchListener::class.java.getDeclaredMethod(
+                "onTouch",
+                android.view.View::class.java,
+                android.view.MotionEvent::class.java,
+            ),
+            PreHook { call ->
+                try {
+                    if (CodeCopyTouch.handle(call.args[0] as android.view.View, call.args[1] as android.view.MotionEvent)) {
+                        call.result = true
+                    }
+                } catch (e: Throwable) {
+                    logger.error("Could not handle a code block's copy button", e)
+                }
+            },
+        )
         patchMaskedLinks(markdown)
         patchCodeColors()
         patchTextViews(mentions)

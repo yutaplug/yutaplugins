@@ -17,15 +17,14 @@ import com.discord.views.segmentedcontrol.CardSegment
 import com.discord.views.segmentedcontrol.SegmentedControlContainer
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.markdown.MarkdownPage
-import com.github.yutaplug.fixes.screenrefresh.RefreshLog
-import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
+import com.github.yutaplug.fixes.logs.AppLog
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.voice.VoiceChanger
 import com.github.yutaplug.fixes.voice.VoiceChangerPage
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.lytefast.flexinput.R
 
-/** The plugin settings: a tab per [Category], each with its explanation and its fixes' switches. */
+/** The plugin settings: a tab per [Category], each with its explanation and its fixes' switches, then Logs. */
 class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** Where the open tab's content goes, below the tabs. */
     private lateinit var content: LinearLayout
@@ -39,39 +38,49 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
 
         val categories = Category.values()
+        // A tab per category, then Logs.
+        val titles = categories.map { it.title } + LOGS_TITLE
         val saved = plugin.settings.getInt(OPEN_TAB, 0)
-        val open = if (saved >= 0 && saved < categories.size) saved else 0
-        tabs(categories)?.let { tabs ->
-            tabs.setOnSegmentSelectedChangeListener { index ->
-                tabs.setSelectedIndex(index)
+        val tabs = tabs(titles)
+        // Without the tabs only the first category can be shown.
+        val open = if (tabs != null && saved >= 0 && saved < titles.size) saved else 0
+        tabs?.let {
+            it.setOnSegmentSelectedChangeListener { index ->
+                it.setSelectedIndex(index)
                 plugin.settings.setInt(OPEN_TAB, index)
-                showCategory(categories[index])
+                showTab(index)
             }
-            tabs.a(open)
-            addView(tabs)
+            it.a(open)
+            addView(it)
         }
         content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(content)
-        showCategory(categories[open])
+        showTab(open)
+    }
+
+    private fun showTab(index: Int) {
+        val categories = Category.values()
+        if (index < categories.size) showCategory(categories[index]) else showLogs()
     }
 
     /**
-     * Discord's own tabs (a segmented control), taken from the emoji picker, which has exactly three: one per
-     * category. Null if Discord's layout couldn't be used, and then only the first category is shown.
+     * Discord's own tabs (a segmented control), taken from the emoji picker. It has three; more are the picker's
+     * last tab taken from another copy, so they look the same. Null if Discord's layout couldn't be used.
      */
-    private fun tabs(categories: Array<Category>): SegmentedControlContainer? =
+    private fun tabs(titles: List<String>): SegmentedControlContainer? =
         try {
-            val tray = LayoutInflater.from(requireContext())
-                .inflate(Utils.getResId("widget_expression_tray", "layout"), null, false)
-            val tabs = tray.findViewById<SegmentedControlContainer>(
-                Utils.getResId("expression_tray_segmented_control", "id"),
-            )
-            (tabs.parent as ViewGroup).removeView(tabs)
+            val tabs = trayTabs()
+            while (tabs.childCount < titles.size) {
+                val extra = trayTabs()
+                val segment = extra.getChildAt(extra.childCount - 1)
+                extra.removeView(segment)
+                tabs.addView(segment)
+            }
             var i = 0
-            while (i < tabs.childCount && i < categories.size) {
+            while (i < tabs.childCount && i < titles.size) {
                 val segment = tabs.getChildAt(i) as CardSegment
-                segment.setText(categories[i].title)
-                segment.contentDescription = categories[i].title
+                segment.setText(titles[i])
+                segment.contentDescription = titles[i]
                 i++
             }
             tabs
@@ -79,6 +88,67 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             com.aliucord.Logger("Fixes").error("Could not make the category tabs", e)
             null
         }
+
+    /** The emoji picker's segmented control, out of its layout. */
+    private fun trayTabs(): SegmentedControlContainer {
+        val tray = LayoutInflater.from(requireContext())
+            .inflate(Utils.getResId("widget_expression_tray", "layout"), null, false)
+        val tabs = tray.findViewById<SegmentedControlContainer>(Utils.getResId("expression_tray_segmented_control", "id"))
+        (tabs.parent as ViewGroup).removeView(tabs)
+        return tabs
+    }
+
+    /** The Logs tab: the app's log, to share or save. */
+    private fun showLogs() {
+        content.removeAllViews()
+        subtext(
+            "The app's log: what Fixes, your other plugins and Discord write while it runs, including just before " +
+                "a crash. It starts with your phone and Android version, the app's and Fixes' versions, which fixes " +
+                "are on, and your plugins. Send it when something doesn't work.",
+        )
+        row("Share log", "ic_share_24dp") {
+            // The screen this page is in, taken now: the share sheet is opened from it once the log is ready.
+            val screen = requireActivity()
+            withLog({ text -> AppLog.shareIntent(screen, text) }) { intent ->
+                logsLogger.info("Opening the share sheet")
+                screen.startActivity(intent)
+            }
+        }
+        row("Save log to Downloads", "ic_file_download_white_24dp") {
+            val context = requireContext().applicationContext
+            withLog({ text -> AppLog.save(context, text) }) { name -> Utils.showToast("Saved to Downloads/$name", true) }
+        }
+    }
+
+    /**
+     * Collects the log and runs [background] with it off the main thread, then [then] with its result on the main
+     * thread. Failures are logged and shown.
+     */
+    private fun <T> withLog(background: (String) -> T, then: (T) -> Unit) {
+        val context = requireContext().applicationContext
+        Utils.showToast("Collecting the log...")
+        Utils.threadPool.execute {
+            var result: T? = null
+            var failed: Throwable? = null
+            try {
+                result = background(AppLog.collect(context, plugin))
+            } catch (e: Throwable) {
+                failed = e
+            }
+            Utils.mainThread.post {
+                try {
+                    failed?.let { throw it }
+                    @Suppress("UNCHECKED_CAST")
+                    then(result as T)
+                } catch (e: Throwable) {
+                    logsLogger.error("Could not share or save the log", e)
+                    Utils.showToast("Could not get the log: ${e.message ?: e.javaClass.simpleName}", true)
+                }
+            }
+        }
+    }
+
+    private val logsLogger = com.aliucord.Logger("Fixes/Logs")
 
     private fun showCategory(category: Category) {
         content.removeAllViews()
@@ -159,7 +229,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             is ModernMarkdown -> row("Markdown appearance", "ic_theme_24dp") {
                 Utils.openPageWithProxy(requireContext(), MarkdownPage(plugin.settings, plugin.markdown))
             }
-            is ScreenRefreshFix -> row("Save screen refresh log", "ic_file_download_white_24dp") { saveRefreshLog(fix) }
             is UpdaterFix -> row("Open updater", "ic_file_download_white_24dp") { UpdaterFix.openUpdater(requireContext()) }
             is VoiceFix -> {
                 lateinit var label: TextView
@@ -176,19 +245,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** [VoiceChanger]'s settings page; the row shows the effect picked there. */
     private fun pickVoiceChanger(label: TextView) {
         Utils.openPageWithProxy(requireContext(), VoiceChangerPage(plugin.settings) { label.text = voiceChangerTitle() })
-    }
-
-    /** Saves [ScreenRefreshFix]'s diagnostics log to Downloads as a .txt file. */
-    private fun saveRefreshLog(fix: ScreenRefreshFix) {
-        val context = requireContext().applicationContext
-        Utils.threadPool.execute {
-            val result = try {
-                "Saved to Downloads/" + RefreshLog.saveToDownloads(context, fix.exportText(context))
-            } catch (e: Throwable) {
-                "Could not save the log: ${e.message ?: e.javaClass.simpleName}"
-            }
-            Utils.mainThread.post { Utils.showToast(result, true) }
-        }
     }
 
     /** Text in the style of Discord's settings descriptions. */
@@ -230,5 +286,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     private companion object {
         const val OPEN_TAB = "settingsOpenTab"
+        const val LOGS_TITLE = "Logs"
     }
 }

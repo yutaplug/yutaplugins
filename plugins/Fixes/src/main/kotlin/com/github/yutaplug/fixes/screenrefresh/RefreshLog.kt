@@ -59,8 +59,8 @@ internal object RefreshLog {
     }
 
     /** Writes [text] to Downloads and returns the file name it got. */
-    fun saveToDownloads(context: Context, text: String): String {
-        val name = "screen-refresh-log-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
+    fun saveToDownloads(context: Context, text: String, prefix: String = "screen-refresh-log"): String {
+        val name = "$prefix-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver

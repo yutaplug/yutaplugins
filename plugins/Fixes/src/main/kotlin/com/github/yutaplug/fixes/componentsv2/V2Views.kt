@@ -106,9 +106,10 @@ internal class V2Views(
     private fun thumbnail(json: JSONObject): View? {
         val media = json.optJSONObject("media") ?: return null
         val image = image(media, json.optString("description"))
-        image.layoutParams = LinearLayout.LayoutParams(dp(THUMBNAIL_DP), dp(THUMBNAIL_DP))
         image.setAspectRatio(1f)
-        return image
+        val view = withPlayButton(image, media)
+        view.layoutParams = LinearLayout.LayoutParams(dp(THUMBNAIL_DP), dp(THUMBNAIL_DP))
+        return view
     }
 
     /** 1 to 10 pictures or videos, in rows of up to three. */
@@ -139,7 +140,7 @@ internal class V2Views(
                     LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 }
                 if (k > 0) params.marginStart = dp(4)
-                line.addView(image, params)
+                line.addView(withPlayButton(image, media), params)
                 k++
             }
             val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -289,11 +290,44 @@ internal class V2Views(
     private fun image(media: JSONObject, description: String): SimpleDraweeView {
         val image = SimpleDraweeView(context)
         val url = urlOf(media)
-        if (url != null) MGImages.setImage(image, url)
+        // A video can't be drawn as a picture (the box stayed empty); Discord's media proxy gives a frame of it instead.
+        if (url != null) MGImages.setImage(image, if (isVideo(media, url)) videoFrame(url) else url)
         MGImages.setRoundingParams(image, dp(4).toFloat(), false, null, null, null)
         if (description.isNotEmpty() && description != "null") image.contentDescription = description
         image.setOnClickListener { v -> openMedia(v.context, media) }
         return image
+    }
+
+    private fun isVideo(media: JSONObject, url: String): Boolean {
+        val type = media.optString("content_type")
+        if (type.startsWith("video")) return true
+        if (type.startsWith("image")) return false
+        val name = url.substringBefore('?').substringAfterLast('/').lowercase()
+        return VIDEO_EXTENSIONS.any { name.endsWith(it) }
+    }
+
+    /** A still of the video from Discord's media proxy, as Discord's own video previews load them. */
+    private fun videoFrame(url: String): String = url + (if (url.contains('?')) "&" else "?") + "format=webp"
+
+    /** [image], with Discord's video play button over it when it's a video (the one inline videos show). */
+    private fun withPlayButton(image: SimpleDraweeView, media: JSONObject): View {
+        val url = urlOf(media) ?: return image
+        if (!isVideo(media, url)) return image
+        val frame = FrameLayout(context)
+        frame.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val sizeId = Utils.getResId("embed_play_button_width", "dimen")
+        val size = if (sizeId != 0) context.resources.getDimensionPixelSize(sizeId) else dp(40)
+        // Not clickable, so taps go through to the picture, which opens the video.
+        val play = ImageView(context).apply {
+            setBackgroundResource(Utils.getResId("drawable_circle_primary_900", "drawable"))
+            setImageResource(Utils.getResId("ic_play_arrow_24dp", "drawable"))
+            setColorFilter(0xFFFFFFFF.toInt())
+            scaleType = ImageView.ScaleType.FIT_XY
+            alpha = 0.6f
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+        }
+        frame.addView(play, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+        return frame
     }
 
     /** Opens a picture or video in Discord's media viewer, as an attachment of the message. */
@@ -397,6 +431,7 @@ internal class V2Views(
         private const val THUMBNAIL_DP = 80
         private const val MAX_MEDIA_DP = 400
         private const val MAX_MEDIA_HEIGHT_DP = 300
+        private val VIDEO_EXTENSIONS = listOf(".mp4", ".mov", ".webm", ".m4v", ".mkv")
 
         const val ACTION_ROW = 1
         const val BUTTON = 2
