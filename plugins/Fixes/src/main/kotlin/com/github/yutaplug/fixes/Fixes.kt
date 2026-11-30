@@ -167,7 +167,7 @@ class Fixes : Plugin() {
 
     @Volatile private var running = false
 
-    /** Turned-on fixes still waiting for the plugins they replace to be uninstalled, with those plugins. */
+    /** Turned-on fixes still waiting for the plugins they replace to be disabled, with those plugins. */
     private val waiting = LinkedHashMap<Fix, List<String>>()
 
     init {
@@ -186,11 +186,11 @@ class Fixes : Plugin() {
 
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
         // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).
-        val installed = LegacyPlugins.installed(fixes.flatMap { it.replaces })
+        val enabled = LegacyPlugins.enabled(fixes.flatMap { it.replaces })
         waiting.clear()
         for (fix in fixes) {
             if (!isFixEnabled(fix)) continue
-            val plugins = fix.replaces.filter { it in installed }
+            val plugins = fix.replaces.filter { it in enabled }
             if (plugins.isEmpty()) startFix(fix, context) else waiting[fix] = plugins
         }
         if (waiting.isNotEmpty()) askToReplace()
@@ -209,21 +209,21 @@ class Fixes : Plugin() {
         fix.disabledReason == null && settings.getBool(enabledKey(fix), fix.enabledByDefault)
 
     /** Whether [fix] is on and running, or about to: on, and not waiting for a plugin to be replaced. */
-    internal fun isFixActive(fix: Fix): Boolean = isFixEnabled(fix) && installedReplaced(fix).isEmpty()
+    internal fun isFixActive(fix: Fix): Boolean = isFixEnabled(fix) && enabledReplaced(fix).isEmpty()
 
-    /** The installed plugins [fix] replaces, which are uninstalled when it's turned on. */
-    internal fun installedReplaced(fix: Fix): List<String> {
-        val installed = LegacyPlugins.installed(fix.replaces)
-        return fix.replaces.filter { it in installed }
+    /** The enabled plugins [fix] replaces, which are disabled when it's turned on. */
+    internal fun enabledReplaced(fix: Fix): List<String> {
+        val enabled = LegacyPlugins.enabled(fix.replaces)
+        return fix.replaces.filter { it in enabled }
     }
 
-    /** Turns [fix] on or off. Turning it on uninstalls the plugins it replaces, so confirm that first. */
+    /** Turns [fix] on or off. Turning it on disables the plugins it replaces, so confirm that first. */
     internal fun setFixEnabled(fix: Fix, enabled: Boolean) {
         settings.setBool(enabledKey(fix), enabled)
         waiting.remove(fix)
         if (running) {
             if (enabled) {
-                uninstall(installedReplaced(fix))
+                disable(enabledReplaced(fix))
                 startFix(fix, Utils.appContext)
             } else {
                 stopFix(fix, Utils.appContext)
@@ -246,7 +246,7 @@ class Fixes : Plugin() {
     }
 
     /**
-     * Asks which plugins to uninstall for the fixes waiting on them (a switch each, all off). Plugins the user
+     * Asks which plugins to disable for the fixes waiting on them (a switch each, all off). Plugins the user
      * already chose to keep aren't asked about again; their fixes can still replace them from the settings.
      */
     private fun askToReplace() {
@@ -260,13 +260,13 @@ class Fixes : Plugin() {
             }
         }
         if (choices.isEmpty()) return
-        ReplacePluginsDialog.ask(choices) { uninstall, keep -> replaceWaiting(uninstall, keep) }
+        ReplacePluginsDialog.ask(choices) { disable, keep -> replaceWaiting(disable, keep) }
     }
 
     private fun replaceWaiting(plugins: Set<String>, keep: Set<String>) {
         if (keep.isNotEmpty()) settings.setString(KEPT_PLUGINS, (keptPlugins() + keep).joinToString(","))
         if (!running || plugins.isEmpty()) return
-        val removed = uninstall(plugins.toList())
+        val disabled = disable(plugins.toList())
         val started = ArrayList<Fix>()
         for (fix in ArrayList(waiting.keys)) {
             if (!isFixActive(fix)) continue
@@ -274,16 +274,16 @@ class Fixes : Plugin() {
             startFix(fix, Utils.appContext)
             started.add(fix)
         }
-        if (removed.isNotEmpty()) Utils.showToast("Uninstalled ${removed.joinToString(", ")}", true)
+        if (disabled.isNotEmpty()) Utils.showToast("Disabled ${disabled.joinToString(", ")}", true)
         if (started.any { it.requiresRestart }) Utils.promptRestart()
     }
 
-    /** The plugins the user chose to keep when asked (case as installed). */
+    /** The plugins the user chose to keep when asked (case as in the plugin list). */
     private fun keptPlugins(): Set<String> =
         settings.getString(KEPT_PLUGINS, "").split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
 
-    private fun uninstall(plugins: List<String>): List<String> =
-        if (plugins.isEmpty()) emptyList() else LegacyPlugins.uninstall(plugins, logger)
+    private fun disable(plugins: List<String>): List<String> =
+        if (plugins.isEmpty()) emptyList() else LegacyPlugins.disable(plugins, logger)
 
     private fun startFix(fix: Fix, context: Context) {
         if (fix.started) return
@@ -348,7 +348,7 @@ class Fixes : Plugin() {
     private companion object {
         const val MARKDOWN_MIGRATED = "markdownSettingsMigrated"
 
-        /** Plugins the user chose not to uninstall when asked at startup (comma-separated). */
+        /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"
     }
 }

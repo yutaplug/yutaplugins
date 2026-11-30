@@ -25,7 +25,7 @@ internal enum class Category(val title: String, val explanation: String) {
 
 /**
  * One independently toggleable fix. [id] is also the name of the standalone plugin it replaces, which is
- * uninstalled once the fix takes its place (see [Fixes]), and the key of its on/off setting.
+ * disabled once the fix takes its place (see [Fixes]), and the key of its on/off setting.
  */
 internal abstract class Fix(
     val id: String,

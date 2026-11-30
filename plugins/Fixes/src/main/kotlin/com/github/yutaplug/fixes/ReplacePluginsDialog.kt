@@ -14,8 +14,8 @@ import com.discord.views.CheckedSetting
 import java.lang.ref.WeakReference
 
 /**
- * At startup, asks which installed plugins to uninstall so the Fixes options replacing them can run: Discord's
- * confirm dialog with a switch per plugin, all off. The options whose plugins stay installed stay off.
+ * At startup, asks which enabled plugins to disable so the Fixes options replacing them can run: Discord's
+ * confirm dialog with a switch per plugin, all off. The options whose plugins stay enabled stay off.
  *
  * It waits until a screen has stayed in front for a moment, since Discord relaunches its first screen soon after
  * startup (a dialog on it would be lost), and asks again if its screen closes before it was answered.
@@ -24,7 +24,7 @@ internal object ReplacePluginsDialog {
     /** A plugin to ask about, and the option that replaces it. */
     class Choice(val plugin: String, val replacedBy: String)
 
-    private class Request(val choices: List<Choice>, val onAnswer: (uninstall: Set<String>, kept: Set<String>) -> Unit) {
+    private class Request(val choices: List<Choice>, val onAnswer: (disable: Set<String>, kept: Set<String>) -> Unit) {
         var dialog: ConfirmDialog? = null
         var host: WeakReference<Activity>? = null
         var candidate: WeakReference<Activity>? = null
@@ -36,8 +36,8 @@ internal object ReplacePluginsDialog {
     private var request: Request? = null
     private val tick = Runnable { check() }
 
-    /** Asks about [choices]; [onAnswer] gets the plugins to uninstall and the ones the user kept. */
-    fun ask(choices: List<Choice>, onAnswer: (uninstall: Set<String>, kept: Set<String>) -> Unit) {
+    /** Asks about [choices]; [onAnswer] gets the plugins to disable and the ones the user kept. */
+    fun ask(choices: List<Choice>, onAnswer: (disable: Set<String>, kept: Set<String>) -> Unit) {
         handler.post {
             request = Request(choices, onAnswer)
             handler.removeCallbacks(tick)
@@ -83,19 +83,19 @@ internal object ReplacePluginsDialog {
     private fun show(activity: FragmentActivity, req: Request) {
         val chosen = LinkedHashSet<String>()
         val dialog = ConfirmDialog()
-        fun answer(uninstall: Set<String>) {
+        fun answer(disable: Set<String>) {
             if (req.answered) return
             req.answered = true
             dialog.dismiss()
-            val kept = req.choices.map { it.plugin }.filter { it !in uninstall }.toSet()
-            req.onAnswer(uninstall, kept)
+            val kept = req.choices.map { it.plugin }.filter { it !in disable }.toSet()
+            req.onAnswer(disable, kept)
         }
         dialog
             .setTitle("Replace plugins with Fixes")
             .setDescription(
-                "These plugins are now options in Fixes. Choose which ones to uninstall so their options can " +
-                    "replace them.\n\n⚠ Options whose plugin isn't uninstalled won't work: they stay off while " +
-                    "the plugin is installed.",
+                "These plugins are now options in Fixes. Choose which ones to disable so their options can " +
+                    "replace them.\n\n⚠ Options whose plugin isn't disabled won't work: they stay off while " +
+                    "the plugin is enabled. Disabled plugins stay installed; you can turn them back on in Plugins.",
             )
             .setOnOkListener { answer(LinkedHashSet(chosen)) }
             .setOnCancelListener { answer(emptySet()) }
@@ -104,11 +104,11 @@ internal object ReplacePluginsDialog {
             dialog.show(manager, "FixesReplacePlugins")
             // Its views are made now, so the switches can go in before it's drawn.
             manager.executePendingTransactions()
-            val uninstall = dialog.okButton
-            uninstall.setText("Uninstall")
+            val disable = dialog.okButton
+            disable.setText("Disable")
             // Discord's own disabled look (faded, not tappable) until a plugin is switched on.
-            uninstall.isEnabled = false
-            addSwitches(dialog, req.choices, chosen) { uninstall.isEnabled = chosen.isNotEmpty() }
+            disable.isEnabled = false
+            addSwitches(dialog, req.choices, chosen) { disable.isEnabled = chosen.isNotEmpty() }
             req.dialog = dialog
             req.host = WeakReference(activity)
         } catch (error: Throwable) {
