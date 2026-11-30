@@ -1,16 +1,16 @@
 package com.github.yutaplug.fixes.componentsv2
 
 import com.aliucord.patcher.Hook
-import com.aliucord.patcher.InsteadHook
+import com.aliucord.patcher.PreHook
 import com.discord.api.botuikit.ActionRowComponent
 import com.discord.api.interaction.InteractionModalCreate
 import com.discord.widgets.botuikit.ModalComponent
 import com.github.yutaplug.fixes.Fix
-import com.google.gson.JsonParseException
+import com.google.gson.JsonElement
 import com.google.gson.TypeAdapter
 import com.google.gson.internal.bind.TypeAdapters
 import com.google.gson.stream.JsonReader
-import de.robv.android.xposed.XposedBridge
+import com.google.gson.stream.JsonWriter
 import org.json.JSONObject
 
 /**
@@ -42,34 +42,20 @@ internal object RawComponents {
 
     private fun install(fix: Fix) {
         owner = fix
+        // Discord's polymorphic reader is built once per type (and Gson) with its adapters by type label and by class.
+        // For components (the class map has ActionRowComponent), it's given a label map that also answers the types
+        // 126.21 doesn't know, with an adapter keeping their JSON. No hook on read: it runs for every component (and
+        // every other polymorphic object), and hooking such hot methods crashed Android 7 (see CLAUDE.md).
         val adapter = Class.forName("com.discord.gsonutils.RuntimeTypeAdapterFactory\$1")
-        // Found by type: R8 renamed them on the device.
-        val fields = adapter.declaredFields.onEach { it.isAccessible = true }
-        val fallback = fields.first { TypeAdapter::class.java.isAssignableFrom(it.type) }
-        val maps = fields.filter { Map::class.java.isAssignableFrom(it.type) }
         fix.patcher.patch(
-            adapter.getDeclaredMethod("read", JsonReader::class.java),
-            InsteadHook { call ->
-                // Its two maps: the adapters by type label, and by class. The class one says which reader this is.
-                val values = maps.map { it.get(call.thisObject) as Map<*, *> }
-                val byClass = values.firstOrNull { map -> map.keys.any { it is Class<*> } }
-                if (byClass == null || !byClass.containsKey(ActionRowComponent::class.java)) {
-                    return@InsteadHook XposedBridge.invokeOriginalMethod(call.method, call.thisObject, call.args)
-                }
-                val byLabel = values.firstOrNull { map -> map.keys.any { it is String } }
-                // As Discord's reader does, but the types it doesn't know keep their JSON.
-                val element = TypeAdapters.X.read(call.args[0] as JsonReader)
-                val json = element.toString()
-                val type = try {
-                    JSONObject(json).optInt("type", 0)
-                } catch (_: Exception) {
-                    0
-                }
-                if (type > LAST_KNOWN) return@InsteadHook V2Component(type, json)
-                val delegate = byLabel?.get(type.toString()) as TypeAdapter<*>?
-                    ?: fallback.get(call.thisObject) as TypeAdapter<*>?
-                    ?: throw JsonParseException("Unknown component type $type")
-                delegate.fromJsonTree(element)
+            adapter.declaredConstructors.single(),
+            PreHook { call ->
+                val maps = call.args.withIndex().filter { it.value is Map<*, *> }
+                val byClass = maps.firstOrNull { (_, map) -> (map as Map<*, *>).keys.any { it is Class<*> } }?.value as Map<*, *>?
+                if (byClass == null || !byClass.containsKey(ActionRowComponent::class.java)) return@PreHook
+                val byLabel = maps.firstOrNull { (_, map) -> (map as Map<*, *>).keys.any { it is String } } ?: return@PreHook
+                @Suppress("UNCHECKED_CAST")
+                call.args[byLabel.index] = WithUnknownTypes(byLabel.value as Map<String, TypeAdapter<*>>)
             },
         )
         // Forms go to their screen inside an Intent. Leaving a V2Component in there crashed the screen on some
@@ -106,6 +92,31 @@ internal object RawComponents {
             type = type.superclass
         }
     }
+
+    /** Discord's component adapters by type label, and for a type it doesn't know, one keeping its JSON. */
+    private class WithUnknownTypes(known: Map<String, TypeAdapter<*>>) : LinkedHashMap<String, TypeAdapter<*>>(known) {
+        override fun get(key: String): TypeAdapter<*>? {
+            super.get(key)?.let { return it }
+            val type = key.toIntOrNull() ?: return null
+            return if (type > LAST_KNOWN) RawAdapter(type) else null
+        }
+    }
+
+    /** Reads a component as a [V2Component] with its JSON (Discord's reader took `type` out of it first). */
+    private class RawAdapter(private val type: Int) : TypeAdapter<V2Component>() {
+        override fun read(reader: JsonReader): V2Component {
+            val json = JSONObject(TypeAdapters.X.read(reader).toString())
+            if (!json.has("type")) json.put("type", type)
+            return V2Component(type, json.toString())
+        }
+
+        override fun write(writer: JsonWriter, value: V2Component?) {
+            // f() is Gson.fromJson(String, Class) in Discord's renamed Gson.
+            TypeAdapters.X.write(writer, PARSER.f(value?.json ?: "null", JsonElement::class.java))
+        }
+    }
+
+    private val PARSER = com.google.gson.Gson()
 
     /** Text input (4): the last type 126.21 knows. */
     private const val LAST_KNOWN = 4

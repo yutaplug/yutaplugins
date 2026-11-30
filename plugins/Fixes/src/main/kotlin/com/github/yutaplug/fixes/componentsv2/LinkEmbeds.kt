@@ -6,7 +6,6 @@ import android.widget.LinearLayout
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
-import com.aliucord.patcher.PreHook
 import com.discord.api.botuikit.SelectItem
 import com.discord.api.message.embed.MessageEmbed
 import com.discord.widgets.botuikit.views.ComponentActionListener
@@ -14,17 +13,14 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.GsonFields
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
-import de.robv.android.xposed.XposedBridge
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.StringReader
-import java.io.StringWriter
-import java.lang.reflect.Field
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -39,70 +35,48 @@ internal class LinkEmbeds(private val fix: Fix) {
     /** Each embed's components, by the embed 126.21 read. */
     private val components: MutableMap<MessageEmbed, JSONArray> = Collections.synchronizedMap(WeakHashMap())
 
-    /** Which of Gson's object readers read embeds (true) or something else (false). */
-    private val readers: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
-
-    /** A reader's map of the JSON names it reads, found by type (R8 may rename it on the device). */
-    private val readerNames: Field? = ReflectiveTypeAdapterFactory.Adapter::class.java.declaredFields
-        .firstOrNull { Map::class.java.isAssignableFrom(it.type) }?.apply { isAccessible = true }
+    /**
+     * Teaches Gson's embed adapter the `components` field 126.21 doesn't have (see [GsonFields]). Made on first use:
+     * this class is created with its fix, before Fixes gives the fix its logger.
+     */
+    private val json by lazy {
+        GsonFields(fix.logger, { names -> names.containsAll(EMBED_NAMES) }) { fields ->
+            fields["components"] = ComponentsField()
+        }
+    }
 
     private val drawnTag = "fixes.linkEmbed"
 
     fun start() {
-        patchJson()
+        json.start(fix.patcher)
         patchEmbeds()
     }
 
     fun stop() {
+        json.stop()
         components.clear()
-        readers.clear()
     }
 
-    private fun readsEmbeds(reader: Any): Boolean {
-        readers[reader]?.let { return it }
-        val names = try {
-            (readerNames?.get(reader) as? Map<*, *>)?.keys
-        } catch (_: Throwable) {
-            null
+    /** An embed's `components`, kept for [draw]; also written back, since Discord's message cache on disk uses it. */
+    private inner class ComponentsField : ReflectiveTypeAdapterFactory.a("components", true, true) {
+        override fun a(reader: JsonReader, value: Any) {
+            // Read as JSON text: Discord's Gson has JsonElement's accessors renamed.
+            val raw = gson.d<JsonElement>(reader, JsonElement::class.java)?.toString() ?: return
+            val embed = value as? MessageEmbed ?: return
+            if (!raw.startsWith("[")) return
+            try {
+                JSONArray(raw).takeIf { it.length() > 0 }?.let { components[embed] = numbered(it) }
+            } catch (e: Exception) {
+                fix.logger.error("Could not read a link preview's components", e)
+            }
         }
-        val embeds = names != null && names.containsAll(EMBED_NAMES)
-        readers[reader] = embeds
-        return embeds
-    }
 
-    private fun patchJson() {
-        val adapter = ReflectiveTypeAdapterFactory.Adapter::class.java
-        fix.patcher.patch(
-            adapter.getDeclaredMethod("read", JsonReader::class.java),
-            PreHook { call ->
-                if (!readsEmbeds(call.thisObject)) return@PreHook
-                val json = gson.d<JsonElement>(call.args[0] as JsonReader, JsonElement::class.java)?.toString() ?: return@PreHook
-                val read = XposedBridge.invokeOriginalMethod(call.method, call.thisObject, arrayOf(JsonReader(StringReader(json))))
-                if (read is MessageEmbed) {
-                    try {
-                        JSONObject(json).optJSONArray("components")?.takeIf { it.length() > 0 }?.let { components[read] = numbered(it) }
-                    } catch (e: Exception) {
-                        fix.logger.error("Could not read a link preview's components", e)
-                    }
-                }
-                call.result = read
-            },
-        )
-        // Discord's message cache on disk is written with the same adapter: the components go in too.
-        fix.patcher.patch(
-            adapter.getDeclaredMethod("write", JsonWriter::class.java, Any::class.java),
-            PreHook { call ->
-                val embed = call.args[1] as? MessageEmbed ?: return@PreHook
-                val parts = components[embed] ?: return@PreHook
-                val out = StringWriter()
-                val writer = JsonWriter(out)
-                XposedBridge.invokeOriginalMethod(call.method, call.thisObject, arrayOf(writer, embed))
-                writer.flush()
-                val json = JSONObject(out.toString()).put("components", parts)
-                gson.n(gson.f(json.toString(), JsonElement::class.java), call.args[0] as JsonWriter)
-                call.result = null
-            },
-        )
+        override fun b(writer: JsonWriter, value: Any) {
+            val parts = components[value as? MessageEmbed ?: return] ?: return
+            gson.n(gson.f(parts.toString(), JsonElement::class.java), writer)
+        }
+
+        override fun c(value: Any) = (value as? MessageEmbed)?.let { components[it] } != null
     }
 
     private fun patchEmbeds() {

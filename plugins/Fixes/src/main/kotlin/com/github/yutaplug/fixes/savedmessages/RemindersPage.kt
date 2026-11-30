@@ -1,30 +1,31 @@
-package com.github.yutaplug.messagereminders
+package com.github.yutaplug.fixes.savedmessages
 
+import android.text.TextUtils
 import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aliucord.Utils
 import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.DimenUtils
 import com.lytefast.flexinput.R
 
-/** Your reminders, soonest first. Tapping one opens its Remind Me sheet. */
-class RemindersPage(private val plugin: MessageReminders) : SettingsPage() {
-    // Aliucord attaches the proxy fragment, so this page's isAdded stays false; track the view ourselves.
+/** Your reminders, overdue then upcoming, soonest first. Tapping one opens its Remind Me sheet. */
+internal class RemindersPage(private val fix: RemindersFix) : SettingsPage() {
+    // Aliucord attaches a proxy fragment, so this page's isAdded stays false; whether its view exists is kept here.
     private var alive = false
     private var loading = true
 
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle("Reminders")
-        setActionBarSubtitle("MessageReminders")
         alive = true
-        plugin.register(this)
-        loading = !plugin.store.loaded
+        fix.register(this)
+        loading = !SavedMessages.loaded
         render()
-        plugin.refreshInBackground { ok ->
+        SavedMessages.refreshInBackground { ok ->
             loading = false
-            if (!ok && alive) com.aliucord.Utils.showToast("Couldn't load your reminders")
+            if (!ok && alive) Utils.showToast("Couldn't load your reminders")
             render()
         }
     }
@@ -36,22 +37,16 @@ class RemindersPage(private val plugin: MessageReminders) : SettingsPage() {
 
     internal fun render() {
         if (!alive) return
-        val context = context ?: return
+        if (context == null) return
         linearLayout.removeAllViews()
-        val reminders = plugin.store.all()
-        val now = System.currentTimeMillis()
+        val reminders = SavedMessages.reminders()
         if (reminders.isEmpty()) {
             linearLayout.addView(
-                note(
-                    if (loading) {
-                        "Loading your reminders…"
-                    } else {
-                        "No reminders. Long-press a message and pick Create Reminder to get reminded about it later."
-                    },
-                ),
+                note(if (loading) "Loading your reminders…" else "No reminders. Long-press a message and pick Create Reminder to get reminded about it later."),
             )
             return
         }
+        val now = System.currentTimeMillis()
         val overdue = reminders.filter { it.dueAt <= now }
         val upcoming = reminders.filter { it.dueAt > now }
         if (overdue.isNotEmpty()) section("Overdue", overdue)
@@ -59,29 +54,27 @@ class RemindersPage(private val plugin: MessageReminders) : SettingsPage() {
         linearLayout.addView(note("Tap a reminder to jump to its message, move it or mark it complete."))
     }
 
-    private fun section(title: String, reminders: List<Reminder>) {
+    private fun section(title: String, reminders: List<SavedMessage>) {
         linearLayout.addView(TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = title })
-        reminders.forEach(::row)
+        reminders.forEach { row(it) }
     }
 
-    /** Message on top, then when it's due and where, like Discord's reminder list. */
-    private fun row(reminder: Reminder) {
+    /** The message, then when it's due and where. */
+    private fun row(reminder: SavedMessage) {
         val context = requireContext()
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             isClickable = true
             isFocusable = true
             val value = TypedValue()
-            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)) {
-                setBackgroundResource(value.resourceId)
-            }
-            setOnClickListener { RemindMeSheet.show(plugin, reminder, jump = true, manager = parentFragmentManager) }
+            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, value, true)) setBackgroundResource(value.resourceId)
+            setOnClickListener { RemindMeSheet.show(fix, reminder, true, parentFragmentManager) }
         }
         row.addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
-                text = plugin.describe(reminder)
+                text = SavedUi.describe(reminder)
                 maxLines = 2
-                ellipsize = android.text.TextUtils.TruncateAt.END
+                ellipsize = TextUtils.TruncateAt.END
                 background = null
                 setPaddingRelative(paddingStart, DimenUtils.dpToPx(10), paddingEnd, 0)
                 minHeight = 0
@@ -89,10 +82,11 @@ class RemindersPage(private val plugin: MessageReminders) : SettingsPage() {
             },
             LinearLayout.LayoutParams(-1, -2),
         )
-        val place = plugin.placeOf(reminder)
+        val place = SavedUi.placeOf(reminder)
+        val due = RemindMeSheet.dueText(reminder.dueAt)
         row.addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply {
-                text = if (place != null) "${RemindMeSheet.dueText(reminder.dueAt)} · $place" else RemindMeSheet.dueText(reminder.dueAt)
+                text = if (place != null) "$due · $place" else due
                 background = null
                 setPaddingRelative(paddingStart, DimenUtils.dpToPx(2), paddingEnd, DimenUtils.dpToPx(10))
             },

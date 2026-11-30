@@ -26,6 +26,9 @@ import com.discord.utilities.rest.SendUtils
 import com.discord.widgets.chat.input.attachments.AttachmentBottomSheet
 import com.discord.widgets.chat.list.InlineMediaView
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemAttachment
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
+import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.github.yutaplug.fixes.Fix
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -34,6 +37,8 @@ import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
 import com.lytefast.flexinput.model.Attachment
 import de.robv.android.xposed.XposedBridge
+import com.github.yutaplug.fixes.GsonFields
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.StringReader
 import java.io.StringWriter
@@ -69,74 +74,141 @@ internal class AltText :
     /** Each message being sent: its files' descriptions in upload order, by nonce (kept for retries). */
     private val outgoing: MutableMap<String, List<String?>> = Collections.synchronizedMap(LinkedHashMap())
 
-    /** Which of Gson's object readers read attachments (true) or something else (false). */
-    private val readers: MutableMap<Any, Boolean> = Collections.synchronizedMap(WeakHashMap())
-
-    /** A reader's map of the JSON names it reads, found by type (R8 may rename it on the device). */
-    private val readerNames: Field? = ReflectiveTypeAdapterFactory.Adapter::class.java.declaredFields
-        .firstOrNull { Map::class.java.isAssignableFrom(it.type) }?.apply { isAccessible = true }
+    /** Teaches Gson's attachment adapter the `description` field 126.21 doesn't have (see [GsonFields]). */
+    private val json by lazy {
+        GsonFields(logger, { names -> names.contains("filename") && names.contains("url") && names.contains("proxy_url") }) { fields ->
+            fields["description"] = DescriptionField()
+        }
+    }
 
     private val tagId = View.generateViewId()
 
     override fun start(context: Context) {
-        keepDescriptionField()
+        json.start(patcher)
         patchSending()
         addMenuRow()
         patchChat()
+        patchEmbeds()
     }
 
     override fun stop(context: Context) {
+        json.stop()
         descriptions.clear()
         drafts.clear()
         outgoing.clear()
-        readers.clear()
     }
 
     // region received images
 
-    private fun readsAttachments(reader: Any): Boolean {
-        readers[reader]?.let { return it }
-        val names = try {
-            (readerNames?.get(reader) as? Map<*, *>)?.keys
-        } catch (_: Throwable) {
-            null
-        }
-        val attachments = names != null && names.contains("filename") && names.contains("url") && names.contains("proxy_url")
-        readers[reader] = attachments
-        return attachments
+    // region embed images
+
+    /**
+     * An embed image's or thumbnail's alt text. Aliucord's installer adds a public `description` field to both
+     * classes, so Gson fills it in by itself (and keeps it in Discord's message cache); it's read from there.
+     */
+    private fun embedDescription(media: Any?): String? {
+        media ?: return null
+        val field = embedDescriptionFields.getOrPut(media.javaClass) {
+            try {
+                media.javaClass.getField("description")
+            } catch (_: Throwable) {
+                null
+            }
+        } ?: return null
+        return (field.get(media) as? String)?.takeIf { it.trim().isNotEmpty() }
     }
 
-    private fun keepDescriptionField() {
-        val adapter = ReflectiveTypeAdapterFactory.Adapter::class.java
+    private val embedDescriptionFields = HashMap<Class<*>, java.lang.reflect.Field?>()
+
+    private val embedImageTagId = View.generateViewId()
+    private val embedMediaTagId = View.generateViewId()
+    private val embedThumbnailTagId = View.generateViewId()
+
+    /** The ALT tag on an embed's picture: its large image, its inline media (image and GIF embeds) or its thumbnail. */
+    private fun patchEmbeds() {
+        val imageBoxId = Utils.getResId("embed_image_container", "id")
+        val mediaId = Utils.getResId("embed_inline_media", "id")
+        val thumbnailId = Utils.getResId("chat_list_item_embed_image_thumbnail", "id")
+        val spoilerId = Utils.getResId("chat_list_item_embed_spoiler", "id")
         patcher.patch(
-            adapter.getDeclaredMethod("read", JsonReader::class.java),
-            PreHook { call ->
-                if (!readsAttachments(call.thisObject)) return@PreHook
-                val json = gson.d<JsonElement>(call.args[0] as JsonReader, JsonElement::class.java)?.toString() ?: return@PreHook
-                val read = XposedBridge.invokeOriginalMethod(call.method, call.thisObject, arrayOf(JsonReader(StringReader(json))))
-                if (read is MessageAttachment) {
-                    val obj = JSONObject(json)
-                    val text = if (obj.isNull("description")) "" else obj.optString("description")
-                    if (text.trim().isNotEmpty()) descriptions[read] = text
+            WidgetChatListAdapterItemEmbed::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val item = (call.thisObject as WidgetChatListAdapterItemEmbed).itemView
+                val embed = (call.args[1] as? EmbedEntry)?.embed
+                val image = embedDescription(embed?.f())
+                val thumbnail = embedDescription(embed?.h())
+                val hidden = item.findViewById<View>(spoilerId)?.visibility == View.VISIBLE
+
+                // The large image, in its rounded box: Discord's "preview image" there is the embed's image or, for
+                // some embed types, its thumbnail.
+                val box = item.findViewById<ViewGroup>(imageBoxId)
+                showTag(box, embedImageTagId, (image ?: thumbnail).takeIf { !hidden && box?.visibility == View.VISIBLE }) { boxTag(it) }
+
+                // Image and GIF embeds show their picture as inline media (from the image, or the thumbnail).
+                val media = item.findViewById<View>(mediaId)
+                val mediaFrame = media?.parent as? ConstraintLayout
+                showTag(mediaFrame, embedMediaTagId, (image ?: thumbnail).takeIf { !hidden && media?.visibility == View.VISIBLE }) {
+                    altTag(it as ConstraintLayout, media!!, embedMediaTagId)
                 }
-                call.result = read
+
+                // The small thumbnail beside the text.
+                val small = item.findViewById<View>(thumbnailId)
+                val smallFrame = small?.parent as? ConstraintLayout
+                showTag(smallFrame, embedThumbnailTagId, thumbnail.takeIf { !hidden && small?.visibility == View.VISIBLE }) {
+                    altTag(it as ConstraintLayout, small!!, embedThumbnailTagId)
+                }
             },
         )
-        // Discord's message cache on disk is written with the same adapter: the description goes in too.
-        patcher.patch(
-            adapter.getDeclaredMethod("write", JsonWriter::class.java, Any::class.java),
-            PreHook { call ->
-                val file = call.args[1] as? MessageAttachment
-                val said = file?.let { descriptions[it] } ?: return@PreHook
-                val out = StringWriter()
-                val plain = JsonWriter(out)
-                XposedBridge.invokeOriginalMethod(call.method, call.thisObject, arrayOf(plain, file))
-                plain.flush()
-                val json = JSONObject(out.toString()).put("description", said)
-                gson.n(gson.f(json.toString(), JsonElement::class.java), call.args[0] as JsonWriter)
-                call.result = null
-            },
-        )
+    }
+
+    /** Shows the ALT tag [id] in [parent] for [said] (made with [make] the first time), or hides it. */
+    private fun showTag(parent: ViewGroup?, id: Int, said: String?, make: (ViewGroup) -> TextView) {
+        parent ?: return
+        val existing = parent.findViewById<TextView>(id)
+        if (said == null) {
+            existing?.visibility = View.GONE
+            return
+        }
+        val tag = existing ?: make(parent)
+        tag.visibility = View.VISIBLE
+        tag.bringToFront()
+        tag.setOnClickListener { read(it.context, said) }
+    }
+
+    /** The ALT tag in the bottom corner of the embed's large image box (a card, so it sits above the image). */
+    private fun boxTag(box: ViewGroup): TextView {
+        val tag = menuView(box.context, "attachment_duration")
+        val margins = tag.layoutParams as? ViewGroup.MarginLayoutParams
+        tag.id = embedImageTagId
+        tag.text = "ALT"
+        tag.contentDescription = "Image description"
+        tag.isFocusable = true
+        val at = android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        at.gravity = android.view.Gravity.BOTTOM or android.view.Gravity.START
+        if (margins != null) at.setMargins(margins.leftMargin, margins.topMargin, margins.rightMargin, margins.bottomMargin)
+        box.addView(tag, at)
+        return tag
+    }
+
+    // endregion
+
+    /** A received attachment's `description`; also written back, since Discord's message cache on disk uses it. */
+    private inner class DescriptionField : ReflectiveTypeAdapterFactory.a("description", true, true) {
+        override fun a(reader: JsonReader, value: Any) {
+            // Read as JSON text: Discord's Gson has JsonElement's accessors renamed.
+            val raw = gson.d<JsonElement>(reader, JsonElement::class.java)?.toString() ?: return
+            val file = value as? MessageAttachment ?: return
+            if (raw == "null" || !raw.startsWith("\"")) return
+            val text = JSONArray("[$raw]").optString(0)
+            if (text.trim().isNotEmpty()) descriptions[file] = text
+        }
+
+        override fun b(writer: JsonWriter, value: Any) {
+            // H() is JsonWriter.value(String) in Discord's renamed Gson.
+            writer.H(descriptions[value as? MessageAttachment ?: return] ?: return)
+        }
+
+        override fun c(value: Any) = (value as? MessageAttachment)?.let { descriptions[it] } != null
     }
 
     // endregion
@@ -335,10 +407,10 @@ internal class AltText :
     }
 
     /** The "ALT" tag, in the corner of the image: the look of the length tag on videos in the chat box. */
-    private fun altTag(frame: ConstraintLayout, media: View): TextView {
+    private fun altTag(frame: ConstraintLayout, media: View, id: Int = tagId): TextView {
         val tag = menuView(media.context, "attachment_duration")
         val margins = tag.layoutParams as? ViewGroup.MarginLayoutParams
-        tag.id = tagId
+        tag.id = id
         tag.text = "ALT"
         tag.contentDescription = "Image description"
         tag.isFocusable = true
@@ -380,6 +452,5 @@ internal class AltText :
 
     private companion object {
         /** Newer Discord's limit. */
-        const val MAX_LENGTH = 1024
-    }
+        const val MAX_LENGTH = 1024    }
 }

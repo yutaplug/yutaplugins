@@ -27,7 +27,12 @@ import com.github.yutaplug.fixes.gifpicker.GifPickerAnimationFix
 import com.github.yutaplug.fixes.gifpicker.GifPickerCacheFix
 import com.github.yutaplug.fixes.gifpicker.StickerPickerAnimationFix
 import com.github.yutaplug.fixes.gifsticker.GifStickerFix
+import com.github.yutaplug.fixes.accounts.AccountSwitcherFix
+import com.github.yutaplug.fixes.channellist.CloseDmFix
+import com.github.yutaplug.fixes.channellist.DmPinsFix
+import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
 import com.github.yutaplug.fixes.forumswipe.ForumPostSwipe
+import com.github.yutaplug.fixes.friendnicknames.FriendNicknamesFix
 import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
@@ -49,6 +54,8 @@ import com.github.yutaplug.fixes.qrlogin.QrLoginFix
 import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
 import com.github.yutaplug.fixes.reportraid.RaidReportRow
+import com.github.yutaplug.fixes.savedmessages.BookmarksFix
+import com.github.yutaplug.fixes.savedmessages.RemindersFix
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
 import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
@@ -132,6 +139,13 @@ class Fixes : Plugin() {
         TextPreviewFix(),
         NewEmojisFix(),
         ForwardFix(),
+        BookmarksFix(),
+        RemindersFix(),
+        CloseDmFix(),
+        DmPinsFix(),
+        FavoriteChannelsFix(),
+        FriendNicknamesFix(),
+        AccountSwitcherFix(),
     )
 
     /** Optional changes. Off until turned on. */

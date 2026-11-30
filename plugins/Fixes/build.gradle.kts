@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.7"
+version = "1.1.8"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,17 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.8
+        * Message bookmarks: new backport. Bookmark messages from their long-press menu and see them from the bookmark button in Recent Mentions. Saved to your account, like on newer Discord
+        * Message reminders: new backport (replaces the MessageReminders plugin). Get reminded about a message later, with a notification when it's due
+        * Close DMs: new backport. Close DM (and Leave Group) in the sheet that opens when you hold a DM
+        * Pinned DMs: new backport. Pin DMs to the top of the DM list, saved to your account
+        * Favorite channels: new backport. Favorite channels to show them in a Favorites category at the top of the server, saved to your account
+        * Friend nicknames: new backport. Give friends a nickname only you see, from the ⋮ menu on their profile, saved to your account
+        * Account switcher: new backport. Switch between your accounts from the button in the settings' top bar. Accounts you log in to are added by themselves, and switching never logs you out of the others
+        * Image descriptions: now also on the images of embeds and link previews
+        * Fixed the app crashing on start on Android 7 with some options on
+
         # 1.1.7
         * Swiping out of forum posts: new option. Posts opened from their forum swipe to the channel list like posts opened from the channel list
         * Bot message layouts: videos in galleries play right in the chat. Tap the play button to play one, or anywhere else to open it fullscreen
