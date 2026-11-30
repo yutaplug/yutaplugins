@@ -14,6 +14,9 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
     /** The message in field [number] (the last one, as protobuf reads repeated fields), or null. */
     fun child(number: Int): ProtoMessage? = last(number, LENGTH)?.let { read(it.value) }
 
+    /** The string in field [number] (UTF-8), or null. */
+    fun text(number: Int): String? = last(number, LENGTH)?.let { String(it.value, Charsets.UTF_8) }
+
     /** The varint in field [number], or null. */
     fun number(number: Int): Long? = last(number, VARINT)?.let { Cursor(it.value).varint() }
 
@@ -75,6 +78,9 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
 
         /** A whole message (or bytes) field. */
         fun nested(number: Int, body: ByteArray): ByteArray = join(key(number, LENGTH), encode(body.size.toLong()), body)
+
+        /** A whole string field (UTF-8). */
+        fun text(number: Int, value: String): ByteArray = nested(number, value.toByteArray(Charsets.UTF_8))
 
         /** A whole `google.protobuf.BoolValue` field. */
         fun boolWrapper(number: Int, value: Boolean): ByteArray = nested(number, varint(1, if (value) 1L else 0L))

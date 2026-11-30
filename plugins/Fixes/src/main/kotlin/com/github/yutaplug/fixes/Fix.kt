@@ -85,6 +85,22 @@ internal abstract class Fix(
 
     fun isOptionOn(option: FixOption): Boolean = settings.getBool(option.key, option.default)
 
+    /** Pick-from-a-list options, shown on the options page after [fixOptions]. */
+    open val fixChoices: List<FixChoice> get() = emptyList()
+
+    /** Buttons shown last on the options page. */
+    open val fixActions: List<FixAction> get() = emptyList()
+
+    /** Whether the fix has an options page at all. */
+    val hasOptionsPage: Boolean get() = fixOptions.isNotEmpty() || fixChoices.isNotEmpty() || fixActions.isNotEmpty()
+
+    fun choiceOf(choice: FixChoice): String = settings.getString(choice.key, choice.default)
+
+    /** Called after one of [fixChoices] changed. Restarts the fix unless it applies the change itself. */
+    open fun onChoiceChanged(choice: FixChoice) {
+        plugin.restartFix(this)
+    }
+
     /** Called after one of [fixOptions] changed. Restarts the fix unless it applies the change itself. */
     open fun onOptionChanged(option: FixOption) {
         plugin.restartFix(this)
@@ -99,3 +115,20 @@ internal abstract class Fix(
 
 /** One on/off option of a fix, stored in the Fixes settings under [key]. */
 internal class FixOption(val key: String, val title: String, val description: String, val default: Boolean)
+
+/**
+ * One pick-from-a-list option of a fix, stored in the Fixes settings under [key] as the picked entry's value.
+ * [choices] are (label, value) pairs, in the order shown.
+ */
+internal class FixChoice(
+    val key: String,
+    val title: String,
+    val description: String,
+    val choices: List<Pair<String, String>>,
+    val default: String,
+) {
+    fun labelOf(value: String): String = choices.firstOrNull { it.second == value }?.first ?: value
+}
+
+/** A button on a fix's options page, like "Clear cache". [run] gets the page's context; it reports back itself. */
+internal class FixAction(val title: String, val description: String, val run: (android.content.Context) -> Unit)

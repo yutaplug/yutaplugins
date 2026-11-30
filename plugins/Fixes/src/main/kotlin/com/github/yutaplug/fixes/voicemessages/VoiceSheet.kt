@@ -1,0 +1,371 @@
+package com.github.yutaplug.fixes.voicemessages
+
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.RectF
+import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
+import com.aliucord.Utils
+import com.aliucord.widgets.BottomSheet
+import com.discord.views.CheckedSetting
+import com.discord.views.LoadingButton
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.ThemeUi
+import com.lytefast.flexinput.R
+import java.io.File
+
+/**
+ * The voice message sheet: pick Record or Upload Audio File, then record (with a live level meter and timer) or have
+ * the file converted, check it (length and waveform), and send. Closing the sheet throws away what isn't sent.
+ */
+internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channelId: Long) : BottomSheet() {
+    private val main = Handler(Looper.getMainLooper())
+    private var recorder: VoiceRecorder? = null
+    private var ready: VoiceClip? = null
+    private var busy = false
+    private var gone = false
+
+    override fun onViewCreated(view: View, bundle: Bundle?) {
+        super.onViewCreated(view, bundle)
+        // Rebuilt by Android after the screen was recreated: what it was doing is gone.
+        if (bundle != null) {
+            dismissAllowingStateLoss()
+            return
+        }
+        showChoices()
+    }
+
+    override fun onDestroyView() {
+        gone = true
+        main.removeCallbacksAndMessages(null)
+        recorder?.let { active -> Utils.threadPool.execute { active.cancel() } }
+        recorder = null
+        if (!busy) ready?.file?.delete()
+        ready = null
+        super.onDestroyView()
+    }
+
+    // region states
+
+    private fun showChoices() {
+        val context = requireContext()
+        clear()
+        header(context, "Voice Message")
+        row(context, "Record Voice Message", "ic_mic_grey_24dp") { startRecording() }
+        row(context, "Upload Audio File", "ic_file_upload_24dp") {
+            val activity = activity ?: return@row
+            fix.pickAudio(activity) { uri -> if (!gone) convert(uri) }
+        }
+        addView(View(context, null, 0, R.i.UiKit_Settings_Divider).apply { layoutParams = LinearLayout.LayoutParams(-1, 1) })
+        // The button's options, also on the fix's options page. With the button hidden, /voice opens this sheet.
+        val inside = toggle(context, fix.insideOption)
+        val hidden = toggle(context, fix.hiddenOption)
+        inside.isEnabled = !hidden.isChecked
+        hidden.setOnCheckedListener { on ->
+            fix.setOption(fix.hiddenOption, on)
+            inside.isEnabled = !on
+        }
+    }
+
+    /** Discord's switch row for one of the fix's options, saved as soon as it's flipped. */
+    private fun toggle(context: Context, option: FixOption): CheckedSetting {
+        val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, option.title, option.description)
+        row.isChecked = fix.isOptionOn(option)
+        row.setOnCheckedListener { on -> fix.setOption(option, on) }
+        addView(row)
+        return row
+    }
+
+    private fun startRecording() {
+        val activity = activity ?: return
+        fix.withMicrophone(activity) { granted ->
+            if (gone) return@withMicrophone
+            if (!granted) {
+                Utils.showToast("Discord needs the microphone permission to record")
+                return@withMicrophone
+            }
+            val active = VoiceRecorder(tempFile())
+            try {
+                active.start()
+            } catch (e: Throwable) {
+                Utils.showToast(e.message ?: "Couldn't start recording")
+                return@withMicrophone
+            }
+            recorder = active
+            showRecording(active)
+        }
+    }
+
+    private fun showRecording(active: VoiceRecorder) {
+        val context = requireContext()
+        clear()
+        header(context, "Recording")
+        val time = bigText(context, "0:00")
+        val meter = LevelMeter(context)
+        addView(meter, ThemeUi.dp(context, 56))
+        buttons(context, "Send", { stopRecording(active, send = false, cancelled = true) }) {
+            stopRecording(active, send = true, cancelled = false)
+        }
+        val tick = object : Runnable {
+            override fun run() {
+                if (gone || recorder !== active) return
+                time.text = clock(active.seconds)
+                meter.push(active.level)
+                // The length limit (or a microphone error) stopped it: it's kept to check before sending.
+                if (active.stoppedEarly) {
+                    stopRecording(active, send = false, cancelled = false)
+                    return
+                }
+                main.postDelayed(this, 100L)
+            }
+        }
+        main.post(tick)
+    }
+
+    private fun stopRecording(active: VoiceRecorder, send: Boolean, cancelled: Boolean) {
+        if (recorder !== active) return
+        recorder = null
+        if (cancelled) {
+            Utils.threadPool.execute { active.cancel() }
+            showChoices()
+            return
+        }
+        showWorking(if (send) "Sending…" else "Finishing…")
+        Utils.threadPool.execute {
+            val result = runCatching { active.finish() }
+            main.post {
+                if (gone) {
+                    result.getOrNull()?.file?.delete()
+                    return@post
+                }
+                result.onSuccess { clip -> if (send) send(clip) else showReady(clip) }
+                    .onFailure { error ->
+                        Utils.showToast(error.message ?: "Recording failed")
+                        showChoices()
+                    }
+            }
+        }
+    }
+
+    private fun convert(uri: Uri) {
+        showWorking("Converting…")
+        val file = tempFile()
+        Utils.threadPool.execute {
+            val result = runCatching { AudioFileConverter.convert(Utils.appContext, uri, file) }
+            main.post {
+                if (gone) {
+                    file.delete()
+                    return@post
+                }
+                result.onSuccess { showReady(it) }
+                    .onFailure { error ->
+                        Utils.showToast(error.message ?: "Couldn't convert that file")
+                        showChoices()
+                    }
+            }
+        }
+    }
+
+    /** The finished message, to check before sending. */
+    private fun showReady(clip: VoiceClip) {
+        ready = clip
+        val context = requireContext()
+        clear()
+        header(context, "Voice Message")
+        bigText(context, clock(clip.seconds))
+        addView(WaveformPreview(context, clip.waveform), ThemeUi.dp(context, 56))
+        buttons(context, "Send", {
+            clip.file.delete()
+            ready = null
+            showChoices()
+        }) { send(clip) }
+    }
+
+    private fun send(clip: VoiceClip) {
+        if (busy) return
+        busy = true
+        ready = clip
+        showWorking("Sending…")
+        Utils.threadPool.execute {
+            val error = try {
+                VoiceSender.send(channelId, clip)
+                null
+            } catch (e: Throwable) {
+                fix.logger.error("Couldn't send a voice message", e)
+                e.message ?: "unknown error"
+            } finally {
+                clip.file.delete()
+            }
+            main.post {
+                busy = false
+                ready = null
+                if (error != null) Utils.showToast("Couldn't send the voice message: $error")
+                if (!gone) {
+                    if (error == null) dismissAllowingStateLoss() else showChoices()
+                }
+            }
+        }
+    }
+
+    private fun showWorking(label: String) {
+        val context = requireContext()
+        clear()
+        header(context, "Voice Message")
+        val (_, confirm) = buttons(context, label, null) {}
+        confirm.setIsLoading(true)
+    }
+
+    // endregion
+
+    // region views
+
+    private fun tempFile(): File {
+        val dir = File(Utils.appContext.cacheDir, "fixes-voice").apply { mkdirs() }
+        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 60 * 60_000L) it.delete() }
+        return File(dir, "voice-${System.currentTimeMillis()}")
+    }
+
+    private fun header(context: Context, text: String) {
+        addView(
+            TextView(context, null, 0, R.i.UiKit_Settings_Item_Header).apply {
+                this.text = text
+                setPaddingRelative(paddingStart, paddingTop, paddingEnd, 0)
+            },
+        )
+    }
+
+    private fun bigText(context: Context, text: String): TextView {
+        val view = TextView(context, null, 0, R.i.UiKit_TextView_H1_Bold).apply {
+            this.text = text
+            gravity = Gravity.CENTER
+            val pad = ThemeUi.dp(context, 8)
+            setPadding(pad, pad, pad, pad)
+        }
+        addView(view)
+        return view
+    }
+
+    private fun addView(view: View, height: Int) {
+        addView(view)
+        view.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height).apply {
+            val side = ThemeUi.dp(view.context, 16)
+            setMargins(side, 0, side, 0)
+        }
+    }
+
+    /** A copy of the message menu's Reply row, with one of Discord's icons in the menu's icon color. */
+    private fun row(context: Context, label: String, icon: String, click: () -> Unit) {
+        val template = LayoutInflater.from(context).inflate(Utils.getResId("widget_chat_list_actions", "layout"), null) as ViewGroup
+        val row = template.findViewById<TextView>(Utils.getResId("dialog_chat_actions_reply", "id")) ?: return
+        (row.parent as ViewGroup).removeView(row)
+        row.id = View.generateViewId()
+        row.text = label
+        val drawable = Utils.getResId(icon, "drawable").takeIf { it != 0 }?.let { ContextCompat.getDrawable(context, it) }?.mutate()
+        drawable?.setTint(ThemeUi.color(context, "colorInteractiveNormal", 0xFFB9BBBE.toInt()))
+        row.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
+        row.setOnClickListener { click() }
+        addView(row)
+    }
+
+    /** The confirm dialog's own Cancel and confirm buttons (Discord's), at the bottom of the sheet. */
+    private fun buttons(context: Context, confirmText: String, onCancel: (() -> Unit)?, onConfirm: () -> Unit): Pair<View, LoadingButton> {
+        val template = LayoutInflater.from(context).inflate(Utils.getResId("leave_guild_dialog", "layout"), null) as ViewGroup
+        val cancel = template.findViewById<View>(Utils.getResId("leave_guild_cancel_btn", "id"))
+        val confirm = template.findViewById<LoadingButton>(Utils.getResId("leave_guild_confirm_btn", "id"))
+        val bar = cancel.parent as ViewGroup
+        (bar.parent as ViewGroup).removeView(bar)
+        if (onCancel == null) cancel.visibility = View.GONE else cancel.setOnClickListener { onCancel() }
+        confirm.setText(confirmText)
+        confirm.setIsLoading(false)
+        confirm.setBackgroundColor(ContextCompat.getColor(context, R.c.uikit_btn_bg_color_selector_brand))
+        confirm.setOnClickListener { onConfirm() }
+        addView(bar)
+        return cancel to confirm
+    }
+
+    // endregion
+
+    /** The live level meter: the last few seconds' loudness as bars, newest on the right. */
+    private class LevelMeter(context: Context) : View(context) {
+        private val levels = FloatArray(48)
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = brand(context) }
+        private val bar = RectF()
+
+        fun push(level: Float) {
+            System.arraycopy(levels, 1, levels, 0, levels.size - 1)
+            // Speech is quiet on this scale; the square root spreads it out.
+            levels[levels.size - 1] = Math.min(1f, Math.sqrt(level.toDouble() * 4).toFloat())
+            invalidate()
+        }
+
+        override fun onDraw(canvas: Canvas) = drawBars(canvas, this, levels, paint, bar)
+    }
+
+    /** A finished message's waveform, as Discord draws it. */
+    private class WaveformPreview(context: Context, waveform: ByteArray) : View(context) {
+        private val levels = FloatArray(Math.min(48, waveform.size))
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = brand(context) }
+        private val bar = RectF()
+
+        init {
+            var i = 0
+            while (i < levels.size) {
+                val from = i * waveform.size / levels.size
+                val to = Math.max(from + 1, (i + 1) * waveform.size / levels.size)
+                var loudest = 0
+                var j = from
+                while (j < to) loudest = Math.max(loudest, waveform[j++].toInt() and 0xFF)
+                levels[i++] = loudest / 255f
+            }
+        }
+
+        override fun onDraw(canvas: Canvas) = drawBars(canvas, this, levels, paint, bar)
+    }
+
+    companion object {
+        private const val TAG = "FixesVoiceMessage"
+
+        fun clock(seconds: Double): String {
+            val whole = seconds.toInt()
+            return "${whole / 60}:${(whole % 60).toString().padStart(2, '0')}"
+        }
+
+        fun brand(context: Context): Int {
+            val id = Utils.getResId("brand_500", "color")
+            return if (id != 0) ContextCompat.getColor(context, id) else 0xFF5865F2.toInt()
+        }
+
+        fun drawBars(canvas: Canvas, view: View, levels: FloatArray, paint: Paint, bar: RectF) {
+            if (levels.isEmpty()) return
+            val slot = view.width.toFloat() / levels.size
+            val width = Math.max(2f, slot * 0.5f)
+            val middle = view.height / 2f
+            val radius = width / 2f
+            var i = 0
+            while (i < levels.size) {
+                val half = Math.max(radius, levels[i] * view.height / 2f)
+                val left = i * slot + (slot - width) / 2f
+                bar.set(left, middle - half, left + width, middle + half)
+                canvas.drawRoundRect(bar, radius, radius, paint)
+                i++
+            }
+        }
+
+        fun show(fix: VoiceMessagesFix, channelId: Long, activity: FragmentActivity) {
+            val manager = activity.supportFragmentManager
+            if (manager.findFragmentByTag(TAG) != null) return
+            VoiceSheet(fix, channelId).show(manager, TAG)
+        }
+    }
+}

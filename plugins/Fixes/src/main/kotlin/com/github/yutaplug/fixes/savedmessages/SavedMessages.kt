@@ -153,24 +153,89 @@ internal object SavedMessages {
         }
     }
 
+    /** Why the last load failed, for the message shown to the user; null after a successful one. */
+    @Volatile var lastError: String? = null
+        private set
+
     private fun load(): Boolean {
         return try {
-            val results = JSONObject(request("/users/@me/saved-messages", "GET", null)).optJSONArray("results") ?: JSONArray()
+            val answer = request("/users/@me/saved-messages", "GET", null).trim()
+            // Documented as { "results": [...] }; a bare array is read too, in case Discord drops the wrapper.
+            val results = if (answer.startsWith("[")) {
+                JSONArray(answer)
+            } else {
+                JSONObject(answer).optJSONArray("results") ?: JSONArray()
+            }
             val fresh = HashMap<String, SavedMessage>()
+            var skipped = 0
             var i = 0
             while (i < results.length()) {
-                parse(results.optJSONObject(i++))?.let { fresh[it.key] = it }
+                // One odd entry (a deleted channel's message, a new field) mustn't lose every other bookmark.
+                try {
+                    parse(results.optJSONObject(i))?.let { fresh[it.key] = it } ?: skipped++
+                } catch (e: Throwable) {
+                    skipped++
+                    logger.error("Couldn't read saved message $i", e)
+                }
+                i++
             }
+            if (skipped > 0) logger.warn("Skipped $skipped of ${results.length()} saved messages")
             saved.keys.retainAll(fresh.keys)
             saved.putAll(fresh)
             loaded = true
             loadedAt = System.currentTimeMillis()
+            lastError = null
             changed()
+            fillMissingMessages()
             true
         } catch (e: Throwable) {
+            lastError = e.message ?: e.javaClass.simpleName
             logger.error("Couldn't load your saved messages", e)
             false
         }
+    }
+
+    /** Messages already looked for and not found (deleted, or in a channel you can't see anymore). */
+    private val unavailable = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    /**
+     * Discord's list can leave out a saved message's message (`message` is nullable, often for older ones), and
+     * without it a bookmark can't be drawn. Each missing one is fetched from its channel (the message and the one
+     * before it, since that's what `around` returns), one at a time. Runs on the loading thread.
+     */
+    private fun fillMissingMessages() {
+        var filled = 0
+        for (item in saved.values.toList()) {
+            if (item.message != null || item.key in unavailable) continue
+            val found = try {
+                val answer = request("/channels/${item.channelId}/messages?around=${item.messageId}&limit=2", "GET", null)
+                val messages = JSONArray(answer)
+                var match: JSONObject? = null
+                var i = 0
+                while (i < messages.length()) {
+                    val message = messages.optJSONObject(i++) ?: continue
+                    if (message.optString("id") == item.messageId.toString()) match = message
+                }
+                match
+            } catch (e: Throwable) {
+                // No access to the channel (or it's gone) answers with an error too; it's not asked about again.
+                logger.warn("Couldn't fetch saved message ${item.key}: ${e.message}")
+                unavailable.add(item.key)
+                continue
+            }
+            if (found == null) {
+                unavailable.add(item.key)
+                continue
+            }
+            val current = saved[item.key] ?: continue
+            saved[item.key] = current.copy(
+                message = found,
+                author = current.author ?: found.optJSONObject("author")?.optString("username")?.takeIf { it.isNotEmpty() },
+                preview = current.preview ?: previewOf(found),
+            )
+            if (++filled % 5 == 0) changed()
+        }
+        if (filled > 0) changed()
     }
 
     // endregion

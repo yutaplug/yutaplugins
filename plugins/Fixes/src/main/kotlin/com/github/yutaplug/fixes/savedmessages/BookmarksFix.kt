@@ -210,7 +210,7 @@ internal class BookmarksFix :
         SavedMessages.refreshInBackground(REFRESH_MAX_AGE_MS) { ok ->
             if (fragment !in showing) return@refreshInBackground
             if (!ok) {
-                Utils.showToast("Couldn't load your bookmarks")
+                Utils.showToast("Couldn't load your bookmarks: ${SavedMessages.lastError ?: "unknown error"}")
             } else if (SavedMessages.all().none { it.message != null }) {
                 Utils.showToast("No bookmarks yet. Long-press a message and pick Bookmark Message.")
             }
