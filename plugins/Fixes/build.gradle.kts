@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.11"
+version = "1.1.12"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.12
+        * Display name and pronouns: new backport (replaces the ProfileIdentity plugin). Change your display name and pronouns from Edit Profile, and your pronouns in each server, with captcha support
+        * Replacing plugins: the dialog can now uninstall them instead of disabling them, and has a "Don't ask again" button. While replaced plugins are still enabled, a warning under the settings tabs opens it again
+        * Replacing plugins: a plugin you kept is asked about again if you reinstall it
+        * Bot message layouts: fixed new link previews sometimes turning into an empty dot until you switched channels
+        * Image descriptions: fixed descriptions sometimes disappearing from images
+        * Archived threads: mentions of archived threads now show their name right away instead of #deleted-channel
+        * Favorite channels: channels without a category are now set apart from Favorites by a divider
+
         # 1.1.11
         * Audio player: new backport (replaces the AudioPlayer plugin). Play audio files and voice messages right in the chat, with a seek bar
         * Archived threads: fixed archived threads showing as #deleted-channel after restarting the app, and not opening when tapped

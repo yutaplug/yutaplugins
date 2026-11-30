@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SelectDialog
@@ -28,6 +29,9 @@ import com.lytefast.flexinput.R
 class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** Where the open tab's content goes, below the tabs. */
     private lateinit var content: LinearLayout
+
+    /** The warning about enabled plugins that Fixes replaces, between the tabs and [content]. */
+    private lateinit var warning: LinearLayout
 
     override fun onViewBound(view: View) {
         super.onViewBound(view)
@@ -53,9 +57,66 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             it.a(open)
             addView(it)
         }
+        warning = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(warning)
+        showConflictWarning()
         content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(content)
         showTab(open)
+    }
+
+    /**
+     * A warning card under the tabs while plugins that Fixes replaces are still enabled (until "Don't ask again").
+     * Tapping it opens the replacement dialog. It's Discord's own notice card, from its Nitro settings.
+     */
+    private fun showConflictWarning() {
+        warning.removeAllViews()
+        if (plugin.conflictWarningHidden) return
+        val conflicts = plugin.conflicts()
+        if (conflicts.isEmpty()) return
+        val context = requireContext()
+        try {
+            val card = LayoutInflater.from(context)
+                .inflate(Utils.getResId("widget_settings_premium_price_change_notice", "layout"), warning, false)
+            val text = card.findViewById<TextView>(Utils.getResId("textview", "id"))
+            val names = conflicts.map { it.plugin }
+            text.text = if (names.size == 1) {
+                "The ${names[0]} plugin is still enabled, so the Fixes option replacing it stays off. " +
+                    "Tap to disable or uninstall it."
+            } else {
+                "The ${names(names)} plugins are still enabled, so the Fixes options replacing them stay off. " +
+                    "Tap to disable or uninstall them."
+            }
+            val icon = Utils.getResId("ic_warning_circle_24dp", "drawable")
+            if (icon != 0) {
+                val yellow = ContextCompat.getColor(context, Utils.getResId("status_yellow", "color"))
+                text.setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(context, icon, yellow), null, null, null)
+            }
+            val ripple = TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
+                text.background = context.getDrawable(ripple.resourceId)
+            }
+            text.isClickable = true
+            text.setOnClickListener {
+                val choices = plugin.conflicts()
+                if (choices.isEmpty()) {
+                    showConflictWarning()
+                    return@setOnClickListener
+                }
+                ReplacePluginsDialog.show(parentFragmentManager, choices) { answer ->
+                    plugin.answerReplace(answer, choices)
+                    if (!isAdded) return@show
+                    showConflictWarning()
+                    // Redrawn, since the replaced plugins' notes under the switches may be gone.
+                    val tab = plugin.settings.getInt(OPEN_TAB, 0)
+                    if (tab >= 0 && tab < Category.values().size) showTab(tab)
+                }
+            }
+            (card.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = ThemeUi.dp(context, 8)
+            warning.addView(card)
+        } catch (error: Throwable) {
+            com.aliucord.Logger("Fixes").error("Could not show the replaced plugins warning", error)
+        }
     }
 
     private fun showTab(index: Int) {

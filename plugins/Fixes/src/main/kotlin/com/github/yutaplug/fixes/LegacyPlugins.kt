@@ -1,10 +1,12 @@
 package com.github.yutaplug.fixes
 
+import com.aliucord.Constants
 import com.aliucord.Logger
 import com.aliucord.PluginManager
+import java.io.File
 import java.util.Locale
 
-/** Finds and disables the standalone plugins that are now part of Fixes. */
+/** Finds and disables (or uninstalls) the standalone plugins that are now part of Fixes. */
 internal object LegacyPlugins {
     /**
      * Returns the legacy plugin names (from [names]) that are loaded and enabled, as plugin-manager names. A disabled
@@ -38,5 +40,32 @@ internal object LegacyPlugins {
             }
         }
         return disabled
+    }
+
+    /** Stops, unloads and deletes each legacy plugin's zip. Returns the names that were uninstalled. */
+    fun uninstall(names: Collection<String>, logger: Logger): List<String> {
+        val uninstalled = ArrayList<String>()
+        val loadedNames = PluginManager.plugins.keys.toList()
+        val dir = File(Constants.PLUGINS_PATH)
+        for (name in names) {
+            val loadedName = loadedNames.firstOrNull { it.equals(name, ignoreCase = true) } ?: continue
+            try {
+                val zipName = PluginManager.plugins[loadedName]?.__filename
+                if (PluginManager.isPluginEnabled(loadedName)) PluginManager.stopPlugin(loadedName)
+                PluginManager.unloadPlugin(loadedName)
+                // Its own file name, and the plugin's name in case the zip was renamed by hand.
+                val zips = dir.listFiles()?.filter { file ->
+                    file.name.equals("$zipName.zip", ignoreCase = true) || file.name.equals("$name.zip", ignoreCase = true)
+                }.orEmpty()
+                if (zips.isNotEmpty() && zips.all { it.delete() }) {
+                    uninstalled.add(name)
+                } else {
+                    logger.warn("Could not delete the $name plugin file")
+                }
+            } catch (error: Throwable) {
+                logger.error("Could not uninstall $name", error)
+            }
+        }
+        return uninstalled
     }
 }

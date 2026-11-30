@@ -33,6 +33,7 @@ import com.github.yutaplug.fixes.channellist.DmPinsFix
 import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
 import com.github.yutaplug.fixes.forumswipe.ForumPostSwipe
 import com.github.yutaplug.fixes.friendnicknames.FriendNicknamesFix
+import com.github.yutaplug.fixes.identity.DisplayNamePronounsFix
 import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
@@ -150,6 +151,7 @@ class Fixes : Plugin() {
         FavoriteChannelsFix(),
         FriendNicknamesFix(),
         AccountSwitcherFix(),
+        DisplayNamePronounsFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -191,6 +193,9 @@ class Fixes : Plugin() {
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
         // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).
         val enabled = LegacyPlugins.enabled(fixes.flatMap { it.replaces })
+        // A kept plugin that was since uninstalled or disabled is forgotten, so installing it again asks again.
+        val kept = keptPlugins()
+        if (kept.any { it !in enabled }) settings.setString(KEPT_PLUGINS, kept.filter { it in enabled }.joinToString(","))
         waiting.clear()
         for (fix in fixes) {
             if (!isFixEnabled(fix)) continue
@@ -250,36 +255,61 @@ class Fixes : Plugin() {
     }
 
     /**
-     * Asks which plugins to disable for the fixes waiting on them (a switch each, all off). Plugins the user
-     * already chose to keep aren't asked about again; their fixes can still replace them from the settings.
+     * Asks which plugins to disable or uninstall for the fixes waiting on them (a switch each, all off). Plugins the
+     * user already chose to keep aren't asked about again; the settings page's warning still offers them.
      */
     private fun askToReplace() {
         val kept = keptPlugins()
-        val choices = ArrayList<ReplacePluginsDialog.Choice>()
-        val seen = HashSet<String>()
-        for ((fix, plugins) in waiting) {
-            for (name in plugins) {
-                if (name in kept || !seen.add(name)) continue
-                choices.add(ReplacePluginsDialog.Choice(name, fix.title))
-            }
-        }
+        val choices = conflicts().filter { it.plugin !in kept }
         if (choices.isEmpty()) return
-        ReplacePluginsDialog.ask(choices) { disable, keep -> replaceWaiting(disable, keep) }
+        ReplacePluginsDialog.ask(choices) { answer -> answerReplace(answer, choices) }
     }
 
-    private fun replaceWaiting(plugins: Set<String>, keep: Set<String>) {
-        if (keep.isNotEmpty()) settings.setString(KEPT_PLUGINS, (keptPlugins() + keep).joinToString(","))
-        if (!running || plugins.isEmpty()) return
-        val disabled = disable(plugins.toList())
+    /** The enabled plugins replaced by fixes that are on, which keep those fixes from running. */
+    internal fun conflicts(): List<ReplacePluginsDialog.Choice> {
+        val choices = ArrayList<ReplacePluginsDialog.Choice>()
+        val seen = HashSet<String>()
+        for (fix in fixes) {
+            if (!isFixEnabled(fix)) continue
+            for (name in enabledReplaced(fix)) {
+                if (seen.add(name)) choices.add(ReplacePluginsDialog.Choice(name, fix.title))
+            }
+        }
+        return choices
+    }
+
+    /** Whether the user chose "Don't ask again", which hides the settings page's warning about [conflicts]. */
+    internal val conflictWarningHidden: Boolean get() = settings.getBool(HIDE_CONFLICT_WARNING, false)
+
+    /** Applies the replacement dialog's [answer] about [choices]. */
+    internal fun answerReplace(answer: ReplacePluginsDialog.Answer, choices: List<ReplacePluginsDialog.Choice>) {
+        when (answer.action) {
+            ReplacePluginsDialog.Action.LATER -> return
+            ReplacePluginsDialog.Action.NEVER -> {
+                keep(choices.map { it.plugin })
+                settings.setBool(HIDE_CONFLICT_WARNING, true)
+                return
+            }
+            ReplacePluginsDialog.Action.REPLACE -> keep(choices.map { it.plugin }.filter { it !in answer.chosen })
+        }
+        if (!running || answer.chosen.isEmpty()) return
+        val plugins = answer.chosen.toList()
+        val done = if (answer.uninstall) LegacyPlugins.uninstall(plugins, logger) else disable(plugins)
         val started = ArrayList<Fix>()
-        for (fix in ArrayList(waiting.keys)) {
-            if (!isFixActive(fix)) continue
+        for (fix in fixes) {
+            if (fix.started || !isFixActive(fix)) continue
             waiting.remove(fix)
             startFix(fix, Utils.appContext)
-            started.add(fix)
+            if (fix.started) started.add(fix)
         }
-        if (disabled.isNotEmpty()) Utils.showToast("Disabled ${disabled.joinToString(", ")}", true)
+        if (done.isNotEmpty()) {
+            Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
+        }
         if (started.any { it.requiresRestart }) Utils.promptRestart()
+    }
+
+    private fun keep(plugins: List<String>) {
+        if (plugins.isNotEmpty()) settings.setString(KEPT_PLUGINS, (keptPlugins() + plugins).joinToString(","))
     }
 
     /** The plugins the user chose to keep when asked (case as in the plugin list). */
@@ -354,5 +384,8 @@ class Fixes : Plugin() {
 
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"
+
+        /** Set by "Don't ask again" in the replacement dialog: no warning about replaced plugins in the settings. */
+        const val HIDE_CONFLICT_WARNING = "hideReplaceWarning"
     }
 }
