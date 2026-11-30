@@ -18,7 +18,9 @@ class NotificationSettingsPage : SettingsPage() {
     private val deviceRows = ArrayList<Pair<CheckedSetting, () -> Boolean>>()
     private val accountRows = LinkedHashMap<AccountSwitch, CheckedSetting>()
     private val badgeRows = LinkedHashMap<Int, CheckedSetting>()
-    private var loadingText: TextView? = null
+
+    /** Whether the page is on screen (its account switches stay greyed out until the account's settings load). */
+    private var open = false
 
     /** The account's options as Discord has them (null until loaded), and changes not sent yet. */
     private var account: Map<AccountSwitch, Boolean>? = null
@@ -37,10 +39,7 @@ class NotificationSettingsPage : SettingsPage() {
         deviceRows.clear()
         accountRows.clear()
         badgeRows.clear()
-
-        val notice = subtext("Loading notification settings…")
-        notice.setOnClickListener { loadAccount() }
-        loadingText = notice
+        open = true
 
         val store = StoreStream.getNotifications()
         section("In-app notifications", divider = false)
@@ -75,7 +74,7 @@ class NotificationSettingsPage : SettingsPage() {
         Utils.mainThread.removeCallbacks(sendLater)
         // Leaving soon after a change: send it now.
         send()
-        loadingText = null
+        open = false
         super.onDestroyView()
     }
 
@@ -111,17 +110,16 @@ class NotificationSettingsPage : SettingsPage() {
 
     private fun loadAccount() {
         if (sending) return
-        showLoading("Loading notification settings…")
         Utils.threadPool.execute {
             try {
                 val states = AccountAlerts.states(AccountAlerts.load())
                 Utils.mainThread.post {
                     account = states
-                    showLoading(null)
                     showAccount()
                 }
             } catch (e: Throwable) {
-                Utils.mainThread.post { showLoading("Couldn't load your notification settings: ${e.message}. Tap to try again.") }
+                // The account switches stay greyed out; reopening the page tries again.
+                Utils.mainThread.post { Utils.showToast("Couldn't load your notification settings: ${e.message}", true) }
             }
         }
     }
@@ -159,7 +157,7 @@ class NotificationSettingsPage : SettingsPage() {
                 sending = false
                 if (states != null) account = states
                 // The page is gone: nothing to show, but what's left still goes out.
-                if (loadingText != null) {
+                if (open) {
                     if (states == null) loadAccount() else showAccount()
                 }
                 send()
@@ -258,12 +256,6 @@ class NotificationSettingsPage : SettingsPage() {
         view.text = text
         linearLayout.addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         return view
-    }
-
-    private fun showLoading(text: String?) {
-        val view = loadingText ?: return
-        if (text != null) view.text = text
-        view.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
     /** A settings row's switch has to be turned off too, not only the row. */

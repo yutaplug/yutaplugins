@@ -1,0 +1,244 @@
+package com.github.yutaplug.fixes.mediagroups
+
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.Outline
+import android.graphics.drawable.GradientDrawable
+import android.os.Bundle
+import android.view.GestureDetector
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.view.Window
+import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
+import android.widget.ImageView
+import android.widget.LinearLayout
+import com.aliucord.Utils
+import com.discord.stores.StoreStream
+import com.discord.utilities.embed.EmbedResourceUtils
+import com.discord.utilities.images.MGImages
+import com.discord.widgets.media.WidgetMedia
+import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.ThemeUi
+import java.util.WeakHashMap
+import b.f.g.e.s as CenterCrop
+
+/**
+ * Opening media from a group: Discord's own media screen (WidgetMedia, which handles zoom, video and saving) for the
+ * item tapped, with the group's thumbnails along the bottom, and a swipe left or right (when not zoomed in) to the
+ * next or previous one. Each item is its own media screen, swapped without an animation, so images and videos each
+ * get Discord's full viewer.
+ */
+internal object MediaViewer {
+    private const val EXTRA_GROUP = "com.github.yutaplug.fixes.MEDIA_GROUP"
+    private const val EXTRA_POSITION = "com.github.yutaplug.fixes.MEDIA_POSITION"
+    private const val STRIP_TAG = "fixes.mediaStrip"
+
+    /** [revealed]: spoilers' indexes seen so far (in the chat when it was opened, or in the viewer since). */
+    private class Group(val messageId: Long, val items: List<MediaItem>, val revealed: MutableSet<Int>)
+
+    /** Recently opened groups by message id (only ids and positions go in the screen's intent). */
+    private val groups = object : LinkedHashMap<Long, Group>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Group>?) = size > 30
+    }
+
+    private val swipers = WeakHashMap<Activity, Boolean>()
+
+    fun open(context: Context, messageId: Long, items: List<MediaItem>, revealed: Set<Int>, position: Int) {
+        val group = Group(messageId, items, HashSet(revealed))
+        synchronized(groups) { groups[messageId] = group }
+        launch(context, group, position, null)
+    }
+
+    /**
+     * Discord's media screen for one item: its own launcher builds the intent (with the video source), caught here
+     * through a context that only records it, so the group's extras can be added before it's really started.
+     */
+    private fun launch(context: Context, group: Group, position: Int, replacing: Activity?) {
+        val messageId = group.messageId
+        val item = group.items[position]
+        // Seeing a spoiler in the viewer reveals it, as tapping it in the chat would.
+        if (item.isSpoiler && group.revealed.add(item.embedIndex)) {
+            StoreStream.getMessageState().revealSpoilerEmbed(messageId, item.embedIndex)
+        }
+        var caught: Intent? = null
+        val recorder = object : ContextWrapper(context) {
+            override fun startActivity(intent: Intent) {
+                caught = intent
+            }
+
+            override fun startActivity(intent: Intent, options: Bundle?) {
+                caught = intent
+            }
+        }
+        val companion = WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion
+        companion.launch(recorder, item.attachment)
+        val intent = caught ?: return
+        intent.putExtra(EXTRA_GROUP, messageId).putExtra(EXTRA_POSITION, position)
+        context.startActivity(intent)
+        if (replacing != null) {
+            replacing.finish()
+            replacing.overridePendingTransition(0, 0)
+        }
+    }
+
+    /** Called when a media screen is shown: adds the strip and swiping if it was opened from a group. */
+    fun attach(fragment: WidgetMedia, root: View) {
+        val activity = fragment.activity ?: return
+        val messageId = activity.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
+        if (messageId == 0L) return
+        val group = synchronized(groups) { groups[messageId] } ?: return
+        val position = activity.intent.getIntExtra(EXTRA_POSITION, 0)
+        if (position < 0 || position >= group.items.size) return
+        val container = root as? FrameLayout ?: return
+        addStrip(activity, container, group, position)
+        addSwiping(activity, container, group, position)
+    }
+
+    private fun go(activity: Activity, group: Group, position: Int) {
+        if (position < 0 || position >= group.items.size) return
+        launch(activity, group, position, activity)
+    }
+
+    // region strip
+
+    private fun addStrip(activity: Activity, container: FrameLayout, group: Group, position: Int) {
+        container.findViewWithTag<View>(STRIP_TAG)?.let { container.removeView(it) }
+        val context = container.context
+        val size = ThemeUi.dp(context, 48)
+        val gap = ThemeUi.dp(context, 6)
+        val corner = ThemeUi.dp(context, 6).toFloat()
+
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(gap, gap, gap, gap)
+        }
+        var selected: View? = null
+        var i = 0
+        while (i < group.items.size) {
+            val index = i++
+            val item = group.items[index]
+            val thumb = FrameLayout(context)
+            thumb.clipToOutline = true
+            thumb.outlineProvider = object : ViewOutlineProvider() {
+                override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, corner)
+            }
+            thumb.setBackgroundColor(Color.DKGRAY)
+            val image = SimpleDraweeView(context)
+            MGImages.setScaleType(image, CenterCrop.l)
+            thumb.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            if (item.isSpoiler && item.embedIndex !in group.revealed) {
+                // An unseen spoiler stays covered here too.
+                thumb.addView(
+                    ImageView(context).apply {
+                        setImageResource(Utils.getResId("design_ic_visibility_off", "drawable"))
+                        setColorFilter(Color.WHITE)
+                        scaleType = ImageView.ScaleType.CENTER
+                    },
+                    FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
+                )
+            } else {
+                val preview = EmbedResourceUtils.INSTANCE.createRenderableEmbedMediaFromAttachment(item.attachment).a
+                MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, size, size, false), size, size)
+            }
+            if (index == position) {
+                thumb.foreground = GradientDrawable().apply {
+                    cornerRadius = corner
+                    setStroke(ThemeUi.dp(context, 2), Color.WHITE)
+                }
+                selected = thumb
+            } else {
+                thumb.alpha = 0.6f
+                thumb.setOnClickListener { go(activity, group, index) }
+            }
+            row.addView(thumb, LinearLayout.LayoutParams(size, size).apply { if (index > 0) marginStart = gap })
+        }
+
+        val strip = HorizontalScrollView(context).apply {
+            tag = STRIP_TAG
+            isHorizontalScrollBarEnabled = false
+            addView(row)
+        }
+        // Above the video controls for videos, near the bottom edge for images.
+        val bottom = ThemeUi.dp(context, if (group.items[position].isVideo) 72 else 16)
+        container.addView(
+            strip,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = bottom
+            },
+        )
+        // Keeps the current thumbnail in view in a long strip.
+        val current = selected
+        if (current != null) strip.post { strip.scrollTo(Math.max(0, current.left - (strip.width - current.width) / 2), 0) }
+    }
+
+    // endregion
+
+    // region swiping
+
+    /**
+     * A sideways fling anywhere goes to the next or previous item. It's watched at the window (it sees every touch but
+     * takes none), so zooming, panning and the video controls work as before; a fling while zoomed in is ignored.
+     */
+    private fun addSwiping(activity: Activity, container: FrameLayout, group: Group, position: Int) {
+        if (swipers.containsKey(activity)) return
+        swipers[activity] = true
+        val window = activity.window ?: return
+        val base = window.callback ?: return
+        val distance = ThemeUi.dp(activity, 80)
+        val detector = GestureDetector(
+            activity,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onFling(down: MotionEvent?, up: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
+                    down ?: return false
+                    val dx = up.x - down.x
+                    val dy = up.y - down.y
+                    if (Math.abs(dx) < distance || Math.abs(dx) < Math.abs(dy) * 1.5f) return false
+                    if (isZoomed(container)) return false
+                    go(activity, group, if (dx < 0) position + 1 else position - 1)
+                    return true
+                }
+            },
+        )
+        window.callback = SwipeWatcher(base, detector)
+    }
+
+    private fun isZoomed(container: View): Boolean {
+        // A video zoomed with the "Zoom into videos" fix (its frame is scaled up).
+        val video = container.findViewById<View>(Utils.getResId("exo_content_frame", "id"))
+        if (video != null && video.isShown && video.scaleX > 1.01f) return true
+        val image = container.findViewById<View>(Utils.getResId("media_image", "id")) ?: return false
+        if (image.visibility != View.VISIBLE) return false
+        return try {
+            val zoomable = image as com.facebook.samples.zoomable.ZoomableDraweeView
+            zoomable.computeHorizontalScrollRange() > zoomable.computeHorizontalScrollExtent() * 1.02f
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private class SwipeWatcher(private val base: Window.Callback, private val detector: GestureDetector) : Window.Callback by base {
+        /** A second finger made this gesture a pinch: it isn't a swipe, even when the last finger flicks off. */
+        private var pinched = false
+
+        override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) pinched = false
+            if (!pinched && event.pointerCount > 1) {
+                pinched = true
+                val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+                detector.onTouchEvent(cancel)
+                cancel.recycle()
+            }
+            if (!pinched) detector.onTouchEvent(event)
+            return base.dispatchTouchEvent(event)
+        }
+    }
+
+    // endregion
+}

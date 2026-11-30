@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.12"
+version = "1.1.13"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,23 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.13
+        * Voice messages: new backport (replaces the VoiceMessages plugin). A microphone button by the chat box records a voice message or turns an audio file into one. It can sit inside the chat box, or be hidden and replaced by the /voice command
+        * Media groups: new backport (replaces the GroupMedia plugin). A message's images and videos show together in a grid. Opening one shows them all along the bottom, and you can swipe between them. Works with spoilers
+        * Devices: new backport (replaces the Devices plugin). A Devices page in User Settings lists the devices logged in to your account, to log out of any or all of them
+        * Emoji skin tones: new backport. Pick a skin tone from the hand next to the emoji picker's search bar; emojis and suggestions use it. Saved to your account
+        * Favorite channels: a Favorites server under the Direct Messages button lists the favorite channels of all your servers. Hold it to hide it or reset your favorites, and hide a server's Favorites category with its X
+        * Audio player: a newer layout, with a round play button and the file's name under it (the old one is an option)
+        * In-app notifications: new fix. Tapping a notification at the top of the screen opens the message, and they no longer close right away with Battery saver or animations off
+        * Plugins page filter: new fix. All, Enabled and Disabled tabs on Aliucord's Plugins page
+        * Open menus fully: new option. Menus that slide up from the bottom open all the way
+        * Zoom into videos: new option. Pinch, drag and double-tap to zoom into videos in the media viewer
+        * GIF and sticker cache: stickers are cached too, GIFs no longer disappear from the cache at random, and its size and how long it keeps them are options, with a Clear cache button
+        * Markdown while typing: now replaces the BetterMarkdown plugin
+        * Message bookmarks: fixed older bookmarks failing to load
+        * Notification settings: removed the loading line that showed briefly when opening the page
+        * Replacing plugins: fixed the dialog being cut off in landscape and breaking when the screen rotated
+
         # 1.1.12
         * Display name and pronouns: new backport (replaces the ProfileIdentity plugin). Change your display name and pronouns from Edit Profile, and your pronouns in each server, with captcha support
         * Replacing plugins: the dialog can now uninstall them instead of disabling them, and has a "Don't ask again" button. While replaced plugins are still enabled, a warning under the settings tabs opens it again

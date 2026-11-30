@@ -25,6 +25,7 @@ import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.AttachmentCardSlots
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 import com.google.android.exoplayer2.ui.DefaultTimeBar
 import com.google.android.exoplayer2.ui.PlayerControlView
@@ -48,6 +49,17 @@ internal class AudioPlayerFix :
         "Play audio files and voice messages sent in chat right in the chat, with a seek bar, like newer Discord.",
     ) {
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
+
+    /** Audio files show newer Discord's way (a round play button, seek bar and time, the name under it) unless this is on. */
+    private val oldLayoutOption = FixOption(
+        "audioPlayerOldLayout",
+        "Old layout",
+        "Shows audio files as their file card with a player bar under it, instead of newer Discord's round play " +
+            "button with the file's name under it.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(oldLayoutOption)
 
     @Volatile private var running = false
 
@@ -96,17 +108,33 @@ internal class AudioPlayerFix :
 
     private fun bind(row: View, file: MessageAttachment) {
         val card = row.findViewById<ViewGroup>(cardId) ?: return
-        val bar = AttachmentCardSlots.slot(card, SLOT_TAG) { PlayerBar(card.context) } as? PlayerBar ?: return
+        val newer = !isOptionOn(oldLayoutOption)
+        // The other layout's bar, from before the option changed (rows are reused), goes away.
+        (card.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG) as? PlayerBar)?.let { hide(it) }
+        val bar = AttachmentCardSlots.slot(card, if (newer) NEWER_SLOT_TAG else SLOT_TAG) { PlayerBar(card.context, newer) } as? PlayerBar ?: return
+        // Discord's own card contents (icon, name, size, download), which the newer layout shows its own way.
+        val details = (card.getChildAt(0) as? ViewGroup)?.getChildAt(0)
         val url = file.f()
         if (card.visibility != View.VISIBLE || url == null || !isAudioName(file.a() ?: "")) {
-            if (shownIn?.get() === bar) showIdle(bar)
-            bar.url = null
-            bar.visibility = View.GONE
+            hide(bar)
+            details?.visibility = View.VISIBLE
             return
+        }
+        details?.visibility = if (newer) View.GONE else View.VISIBLE
+        if (newer) {
+            val name = card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_name", "id"))?.text
+            val size = card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_description", "id"))?.text
+            bar.showDetails(listOfNotNull(name, size).filter { it.isNotEmpty() }.joinToString(" • "), card.findViewById(Utils.getResId("chat_list_item_attachment_download", "id")))
         }
         bar.url = url
         bar.visibility = View.VISIBLE
         if (url == current && player != null) showPlaying(bar) else showIdle(bar)
+    }
+
+    private fun hide(bar: PlayerBar) {
+        if (shownIn?.get() === bar) showIdle(bar)
+        bar.url = null
+        bar.visibility = View.GONE
     }
 
     /** Plays [bar]'s file from the start, in place of whatever was playing. */
@@ -172,29 +200,131 @@ internal class AudioPlayerFix :
      * The bar under an audio file's card: an idle copy of Discord's control layout (tap to play), and the live
      * controls, one of them shown. While a drag starts on the seek bar, the chat's panels and list don't take it.
      */
-    private inner class PlayerBar(context: Context) : FrameLayout(context) {
+    private inner class PlayerBar(context: Context, private val newer: Boolean) : LinearLayout(context) {
         var url: String? = null
         val controls = PlayerControlView(context, null)
         val idle: View
 
+        /** The newer layout's line under the player: name • size, and a download button. */
+        private var details: TextView? = null
+        private var download: View? = null
+
         private var seeking = false
 
         init {
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            orientation = VERTICAL
+            layoutParams = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+            val stack = FrameLayout(context)
+            addView(stack, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+
             controls.setShowTimeoutMs(0)
             restyle(controls.getChildAt(0))
-            addView(controls, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            if (newer) {
+                // The controls keep updating their own views wherever they are, so they're moved into the newer row.
+                val layout = controls.getChildAt(0)
+                controls.addView(newerRow(layout), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+                layout.visibility = View.GONE
+            }
+            stack.addView(controls, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             controls.visibility = View.GONE
 
-            idle = LayoutInflater.from(context).inflate(Utils.getResId("exo_player_control_view", "layout"), this, false)
-            restyle(idle)
+            val inflated = LayoutInflater.from(context).inflate(Utils.getResId("exo_player_control_view", "layout"), stack, false)
+            restyle(inflated)
+            idle = if (newer) newerRow(inflated) else inflated
             idle.findViewById<View>(Utils.getResId("exo_pause", "id"))?.visibility = View.GONE
             idle.findViewById<TextView>(Utils.getResId("exo_position", "id"))?.text = "0:00"
             idle.findViewById<DefaultTimeBar>(Utils.getResId("exo_progress", "id"))?.isEnabled = false
             val start = View.OnClickListener { play(this) }
             idle.findViewById<View>(Utils.getResId("exo_play", "id"))?.setOnClickListener(start)
-            (idle as? ViewGroup)?.getChildAt(0)?.setOnClickListener(start)
-            addView(idle, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            if (newer) idle.findViewWithTag<View>(BUTTON_TAG)?.setOnClickListener(start) else (idle as? ViewGroup)?.getChildAt(0)?.setOnClickListener(start)
+            stack.addView(idle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+
+            if (newer) addDetails(context)
+        }
+
+        /**
+         * The newer layout's row, from Discord's control layout's own views (play, pause, position, seek bar,
+         * length): a round brand-colored button with play/pause, the seek bar, then "position / length".
+         */
+        private fun newerRow(layout: View): View {
+            fun take(name: String): View? = layout.findViewById<View>(Utils.getResId(name, "id"))?.also { (it.parent as? ViewGroup)?.removeView(it) }
+            val play = take("exo_play")
+            val pause = take("exo_pause")
+            val position = take("exo_position")
+            val progress = take("exo_progress")
+            val length = take("exo_duration")
+            val context = layout.context
+            val brand = ThemeUi.color(context, "color_brand", Color.rgb(88, 101, 242))
+
+            val row = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val pad = ThemeUi.dp(context, 12)
+                setPadding(pad, pad, pad, ThemeUi.dp(context, 4))
+            }
+            val size = ThemeUi.dp(context, 40)
+            val button = FrameLayout(context).apply {
+                tag = BUTTON_TAG
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(brand)
+                }
+            }
+            for (icon in listOfNotNull(play, pause)) {
+                (icon as? ImageView)?.imageTintList = ColorStateList.valueOf(Color.WHITE)
+                icon.background = null
+                button.addView(icon, FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
+            }
+            row.addView(button, LayoutParams(size, size))
+            if (progress != null) {
+                row.addView(progress, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ThemeUi.dp(context, 8) })
+            }
+            val time = LinearLayout(context).apply { orientation = HORIZONTAL }
+            if (position != null) time.addView(position)
+            time.addView(
+                TextView(context).apply {
+                    text = " / "
+                    setTextColor(ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY))
+                    textSize = (position as? TextView)?.textSize?.let { it / resources.displayMetrics.scaledDensity } ?: 14f
+                },
+            )
+            if (length != null) time.addView(length)
+            row.addView(time, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ThemeUi.dp(context, 8) })
+            return row
+        }
+
+        private fun addDetails(context: Context) {
+            val line = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val pad = ThemeUi.dp(context, 12)
+                setPadding(pad, 0, pad, ThemeUi.dp(context, 10))
+            }
+            val muted = ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY)
+            val text = TextView(context, null, 0, com.lytefast.flexinput.R.i.UiKit_TextView_Subtext).apply {
+                setTextColor(muted)
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
+            }
+            line.addView(text, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { weight = 0f; width = ViewGroup.LayoutParams.WRAP_CONTENT })
+            val icon = ImageView(context).apply {
+                Utils.getResId("ic_file_download_white_24dp", "drawable").takeIf { it != 0 }?.let { setImageResource(it) }
+                imageTintList = ColorStateList.valueOf(muted)
+                contentDescription = "Download"
+                val pad = ThemeUi.dp(context, 2)
+                setPadding(pad, pad, pad, pad)
+                setOnClickListener { download?.performClick() }
+            }
+            val iconSize = ThemeUi.dp(context, 20)
+            line.addView(icon, LayoutParams(iconSize, iconSize).apply { marginStart = ThemeUi.dp(context, 6) })
+            addView(line, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            details = text
+        }
+
+        /** The file's "name • size" and Discord's (hidden) download button, whose download this line's button starts. */
+        fun showDetails(text: String, downloadButton: View?) {
+            details?.text = if (text.isEmpty()) "" else "$text •"
+            download = downloadButton
         }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -269,6 +399,8 @@ internal class AudioPlayerFix :
 
     private companion object {
         const val SLOT_TAG = "fixes.audioPlayer"
+        const val NEWER_SLOT_TAG = "fixes.audioPlayerNewer"
+        const val BUTTON_TAG = "fixes.audioPlayerButton"
         const val FEATURE_TAG = "FixesAudioPlayer"
 
         val AUDIO_EXTENSIONS = hashSetOf("mp3", "ogg", "oga", "opus", "wav", "m4a", "m4b", "aac", "flac", "mka", "weba", "amr")

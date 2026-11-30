@@ -1,0 +1,195 @@
+package com.github.yutaplug.fixes.mediagroups
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Outline
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.view.ViewOutlineProvider
+import android.widget.FrameLayout
+import android.widget.ImageView
+import com.aliucord.Utils
+import com.discord.api.message.attachment.MessageAttachment
+import com.discord.api.message.attachment.MessageAttachmentType
+import com.discord.models.message.Message
+import com.discord.stores.StoreMessageState
+import com.discord.utilities.embed.EmbedResourceUtils
+import com.discord.utilities.images.MGImages
+import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.ThemeUi
+import b.f.g.e.s as CenterCrop
+
+/** A message's media, in the message's order, with what the grid and the viewer need about each. */
+internal class MediaItem(val attachment: MessageAttachment, val embedIndex: Int) {
+    val isVideo get() = attachment.e() == MessageAttachmentType.VIDEO
+    val isSpoiler get() = attachment.h()
+}
+
+/** How a message's media are found, laid out and drawn as one grid, like newer Discord. */
+internal object MediaGrid {
+    /** The images and videos Discord would show inline (they need their size), with their spoiler index (1-based). */
+    fun mediaOf(message: Message): List<MediaItem> {
+        val attachments = message.attachments ?: return emptyList()
+        val media = ArrayList<MediaItem>()
+        var position = 0
+        for (attachment in attachments) {
+            position++
+            val type = attachment.e()
+            if (type != MessageAttachmentType.IMAGE && type != MessageAttachmentType.VIDEO) continue
+            if ((attachment.g() ?: 0) <= 0 || (attachment.b() ?: 0) <= 0) continue
+            media.add(MediaItem(attachment, position))
+        }
+        return media
+    }
+
+    fun isHidden(item: MediaItem, state: StoreMessageState.State?): Boolean =
+        item.isSpoiler && state?.visibleSpoilerEmbedMap?.containsKey(item.embedIndex) != true
+
+    /**
+     * Rows of tiles, newer Discord's way: 2 side by side; 3 as one big on the left and two stacked on the right; then
+     * rows of two and three, with a single wide one on top when the count needs it.
+     */
+    private fun rowsFor(count: Int): IntArray = when (count) {
+        2 -> intArrayOf(2)
+        4 -> intArrayOf(2, 2)
+        5 -> intArrayOf(2, 3)
+        6 -> intArrayOf(3, 3)
+        7 -> intArrayOf(1, 3, 3)
+        8 -> intArrayOf(2, 3, 3)
+        9 -> intArrayOf(3, 3, 3)
+        else -> {
+            // 10 and beyond: one wide tile, then rows of three (the last row takes what's left).
+            val rows = ArrayList<Int>()
+            var left = count
+            if (left % 3 == 1) {
+                rows.add(1)
+                left--
+            } else if (left % 3 == 2) {
+                rows.add(2)
+                left -= 2
+            }
+            while (left > 0) {
+                rows.add(3)
+                left -= 3
+            }
+            rows.toIntArray()
+        }
+    }
+
+    /**
+     * Fills [grid] with a tile per item, [width] wide, and returns its height. [onTap] gets the tapped item's position,
+     * [onHold] a long press anywhere.
+     */
+    fun draw(
+        grid: FrameLayout,
+        items: List<MediaItem>,
+        state: StoreMessageState.State?,
+        width: Int,
+        onTap: (Int) -> Unit,
+        onHold: () -> Unit,
+    ): Int {
+        val context = grid.context
+        grid.removeAllViews()
+        val gap = ThemeUi.dp(context, 4)
+        val radius = ThemeUi.dp(context, 8).toFloat()
+        grid.clipToOutline = true
+        grid.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, radius)
+        }
+
+        if (items.size == 3) {
+            // One big tile on the left (two thirds), two stacked on the right.
+            val big = (width - gap) * 2 / 3
+            val small = width - gap - big
+            val height = big
+            val half = (height - gap) / 2
+            addTile(grid, items, 0, state, 0, 0, big, height, onTap, onHold)
+            addTile(grid, items, 1, state, big + gap, 0, small, half, onTap, onHold)
+            addTile(grid, items, 2, state, big + gap, half + gap, small, height - half - gap, onTap, onHold)
+            return height
+        }
+
+        var top = 0
+        var index = 0
+        for (inRow in rowsFor(items.size)) {
+            val tileWidth = (width - gap * (inRow - 1)) / inRow
+            // Squares, except a single tile across the whole width, which is half as tall.
+            val rowHeight = if (inRow == 1) width / 2 else tileWidth
+            var left = 0
+            var column = 0
+            while (column < inRow && index < items.size) {
+                // The last tile in a row takes the pixels left over from rounding.
+                val w = if (column == inRow - 1) width - left else tileWidth
+                addTile(grid, items, index, state, left, top, w, rowHeight, onTap, onHold)
+                left += w + gap
+                column++
+                index++
+            }
+            top += rowHeight + gap
+        }
+        return top - gap
+    }
+
+    private fun addTile(
+        grid: FrameLayout,
+        items: List<MediaItem>,
+        index: Int,
+        state: StoreMessageState.State?,
+        x: Int,
+        y: Int,
+        w: Int,
+        h: Int,
+        onTap: (Int) -> Unit,
+        onHold: () -> Unit,
+    ) {
+        val context = grid.context
+        val item = items[index]
+        val tile = FrameLayout(context)
+        tile.setBackgroundColor(ThemeUi.color(context, "colorBackgroundSecondary", Color.DKGRAY))
+
+        val image = SimpleDraweeView(context)
+        MGImages.setScaleType(image, CenterCrop.l)
+        tile.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val hidden = isHidden(item, state)
+        if (!hidden) {
+            val preview = EmbedResourceUtils.INSTANCE.createRenderableEmbedMediaFromAttachment(item.attachment).a
+            MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, false), w, h)
+        }
+
+        if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))
+        // Discord's own spoiler cover from the attachment row: its background and SPOILER label.
+        if (hidden) spoilerCover(context)?.let { tile.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+
+        tile.setOnClickListener { onTap(index) }
+        tile.setOnLongClickListener {
+            onHold()
+            true
+        }
+        tile.contentDescription = item.attachment.a()
+        grid.addView(tile, FrameLayout.LayoutParams(w, h).apply {
+            leftMargin = x
+            topMargin = y
+        })
+    }
+
+    private fun playBadge(context: Context): View = ImageView(context).apply {
+        setBackgroundResource(Utils.getResId("drawable_circle_black", "drawable"))
+        background?.mutate()?.alpha = 160
+        setImageResource(Utils.getResId("ic_play_arrow_24dp", "drawable"))
+        setColorFilter(Color.WHITE)
+        val pad = ThemeUi.dp(context, 8)
+        setPadding(pad, pad, pad, pad)
+    }
+
+    private fun spoilerCover(context: Context): View? {
+        val row = LayoutInflater.from(context).inflate(Utils.getResId("widget_chat_list_adapter_item_attachment", "layout"), null) as ViewGroup
+        val cover = row.findViewById<View>(Utils.getResId("chat_list_item_attachment_spoiler", "id")) ?: return null
+        (cover.parent as ViewGroup).removeView(cover)
+        cover.visibility = View.VISIBLE
+        cover.isClickable = false
+        cover.elevation = 0f
+        return cover
+    }
+}

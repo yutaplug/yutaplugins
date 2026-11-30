@@ -1,0 +1,493 @@
+package com.github.yutaplug.fixes.voicemessages
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaCodecList
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Build
+import java.io.File
+import java.nio.ByteOrder
+
+/** A finished voice message, ready to upload. */
+internal class VoiceClip(val file: File, val mime: String, val fileName: String, val seconds: Double, val waveform: ByteArray)
+
+/** Thrown with a message meant for the user. */
+internal class VoiceError(message: String) : Exception(message)
+
+/**
+ * What official clients send: one channel at 48 kHz, Opus at 32 kbps in an Ogg file. Android only encodes Opus and
+ * writes Ogg from Android 10; older phones send AAC in an MP4 (.m4a) file, which Discord plays as a voice message too.
+ */
+internal object VoiceFormat {
+    const val SAMPLE_RATE = 48_000
+
+    /** Longest message made here. */
+    const val MAX_SECONDS = 20 * 60
+
+    val opus: Boolean by lazy {
+        Build.VERSION.SDK_INT >= 29 && try {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_AUDIO_OPUS, true) }
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    val mime get() = if (opus) "audio/ogg" else "audio/mp4"
+    val fileName get() = if (opus) "voice-message.ogg" else "voice-message.m4a"
+}
+
+/** Encodes mono 16-bit PCM at 48 kHz into [file], in [VoiceFormat]. */
+internal class ClipEncoder(private val file: File) {
+    private val codec: MediaCodec
+    private val muxer: MediaMuxer
+    private val info = MediaCodec.BufferInfo()
+    private var track = -1
+    private var muxing = false
+    private var written = 0L
+
+    init {
+        val opus = VoiceFormat.opus
+        val type = if (opus) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
+        val format = MediaFormat.createAudioFormat(type, VoiceFormat.SAMPLE_RATE, 1)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, if (opus) 32_000 else 64_000)
+        format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
+        if (!opus) format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+        codec = MediaCodec.createEncoderByType(type)
+        try {
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            codec.start()
+            muxer = MediaMuxer(file.path, if (opus) MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        } catch (e: Throwable) {
+            codec.release()
+            throw e
+        }
+    }
+
+    /** Seconds of audio written so far. */
+    val seconds get() = written.toDouble() / VoiceFormat.SAMPLE_RATE
+
+    fun write(samples: ShortArray, count: Int) {
+        var done = 0
+        while (done < count) {
+            val index = codec.dequeueInputBuffer(10_000)
+            if (index < 0) {
+                drain(false)
+                continue
+            }
+            val buffer = codec.getInputBuffer(index) ?: continue
+            buffer.clear()
+            val take = Math.min(count - done, buffer.remaining() / 2)
+            buffer.order(ByteOrder.nativeOrder()).asShortBuffer().put(samples, done, take)
+            codec.queueInputBuffer(index, 0, take * 2, written * 1_000_000L / VoiceFormat.SAMPLE_RATE, 0)
+            written += take
+            done += take
+            drain(false)
+        }
+    }
+
+    /** Ends the stream and closes the file. */
+    fun finish() {
+        try {
+            var queued = false
+            var tries = 0
+            while (!queued && tries++ < 100) {
+                val index = codec.dequeueInputBuffer(10_000)
+                if (index >= 0) {
+                    codec.queueInputBuffer(index, 0, 0, written * 1_000_000L / VoiceFormat.SAMPLE_RATE, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                    queued = true
+                } else {
+                    drain(false)
+                }
+            }
+            drain(true)
+            if (!muxing) throw VoiceError("Nothing was recorded")
+            muxer.stop()
+        } finally {
+            release()
+        }
+    }
+
+    /** Stops without a usable file. */
+    fun abort() {
+        release()
+        file.delete()
+    }
+
+    private var released = false
+
+    private fun release() {
+        if (released) return
+        released = true
+        try {
+            codec.stop()
+        } catch (_: Throwable) {
+        }
+        codec.release()
+        try {
+            muxer.release()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun drain(toEnd: Boolean) {
+        var idle = 0
+        while (true) {
+            val index = codec.dequeueOutputBuffer(info, if (toEnd) 10_000L else 0L)
+            if (index == MediaCodec.INFO_TRY_AGAIN_LATER) {
+                // At the end, the encoder still has buffered audio; give it up to ~3 seconds.
+                if (!toEnd || ++idle > 300) return
+            } else if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                if (!muxing) {
+                    track = muxer.addTrack(codec.outputFormat)
+                    muxer.start()
+                    muxing = true
+                }
+            } else if (index >= 0) {
+                val buffer = codec.getOutputBuffer(index)
+                // The codec setup (Opus header, AAC config) reaches the muxer through the output format instead.
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0 && muxing && buffer != null) {
+                    buffer.position(info.offset)
+                    buffer.limit(info.offset + info.size)
+                    muxer.writeSampleData(track, buffer, info)
+                }
+                codec.releaseOutputBuffer(index, false)
+                if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return
+            }
+        }
+    }
+}
+
+/**
+ * The waveform Discord shows: one byte per point, at most 256 points. Loudness (RMS) is measured every 100 ms, like
+ * official clients, then grouped down to 256 points and scaled to the loudest one so quiet recordings still show.
+ */
+internal class WaveformMeter {
+    private val levels = ArrayList<Float>()
+    private var sum = 0.0
+    private var count = 0
+
+    /** The last 100 ms's loudness, 0 to 1, for the live meter. */
+    @Volatile var latest = 0f
+        private set
+
+    fun add(samples: ShortArray, size: Int) {
+        var i = 0
+        while (i < size) {
+            val value = samples[i++].toDouble()
+            sum += value * value
+            if (++count == WINDOW) close()
+        }
+    }
+
+    private fun close() {
+        val level = (Math.sqrt(sum / count) / 32768.0).toFloat()
+        synchronized(levels) { levels.add(level) }
+        latest = level
+        sum = 0.0
+        count = 0
+    }
+
+    fun bytes(): ByteArray {
+        if (count > 0) close()
+        val all = synchronized(levels) { ArrayList(levels) }
+        if (all.isEmpty()) return ByteArray(1)
+        val points = Math.min(MAX_POINTS, all.size)
+        val grouped = FloatArray(points)
+        var point = 0
+        while (point < points) {
+            val from = point * all.size / points
+            val to = Math.max(from + 1, (point + 1) * all.size / points)
+            var loudest = 0f
+            var j = from
+            while (j < to) loudest = Math.max(loudest, all[j++])
+            grouped[point++] = loudest
+        }
+        var peak = 0f
+        for (level in grouped) peak = Math.max(peak, level)
+        val result = ByteArray(points)
+        var k = 0
+        while (k < points) {
+            val scaled = if (peak <= 0f) 0 else Math.round(grouped[k] / peak * 255f)
+            result[k] = Math.min(255, Math.max(0, scaled)).toByte()
+            k++
+        }
+        return result
+    }
+
+    private companion object {
+        const val WINDOW = VoiceFormat.SAMPLE_RATE / 10
+        const val MAX_POINTS = 256
+    }
+}
+
+/**
+ * Turns interleaved 16-bit PCM of any rate and channel count into mono at 48 kHz (channels averaged, rate changed by
+ * linear interpolation, which is plenty for speech), and hands it to [output].
+ */
+internal class MonoResampler(private val rate: Int, private val channels: Int, private val output: (ShortArray, Int) -> Unit) {
+    private val step = rate.toDouble() / VoiceFormat.SAMPLE_RATE
+    private var position = 0.0
+    private var previous = 0f
+    private var mono = FloatArray(0)
+    private var out = ShortArray(0)
+
+    fun write(interleaved: ShortArray, size: Int) {
+        val frames = size / channels
+        if (frames == 0) return
+        if (mono.size < frames) mono = FloatArray(frames)
+        var f = 0
+        while (f < frames) {
+            var total = 0
+            var c = 0
+            while (c < channels) total += interleaved[f * channels + c++]
+            mono[f++] = total.toFloat() / channels
+        }
+        val needed = (frames / step).toInt() + 2
+        if (out.size < needed) out = ShortArray(needed)
+        var made = 0
+        // Positions are in this chunk's frames; -1 is the last frame of the chunk before.
+        var p = position
+        while (p < frames - 1) {
+            val i = Math.floor(p).toInt()
+            val fraction = (p - i).toFloat()
+            val a = if (i < 0) previous else mono[i]
+            val b = mono[i + 1]
+            out[made++] = Math.max(-32768f, Math.min(32767f, a + (b - a) * fraction)).toInt().toShort()
+            p += step
+        }
+        position = p - frames
+        previous = mono[frames - 1]
+        if (made > 0) output(out, made)
+    }
+}
+
+/** Records from the microphone into a voice message, on its own thread. */
+internal class VoiceRecorder(private val file: File) {
+    private val meter = WaveformMeter()
+    private var thread: Thread? = null
+    @Volatile private var running = false
+    @Volatile private var failure: Throwable? = null
+    private var encoder: ClipEncoder? = null
+
+    val level get() = meter.latest
+    val seconds get() = encoder?.seconds ?: 0.0
+
+    /** Whether it stopped by itself: the length limit, or an error. */
+    val stoppedEarly get() = !running && thread != null
+
+    @SuppressLint("MissingPermission")
+    fun start() {
+        var record: AudioRecord? = null
+        var rate = 0
+        for (candidate in intArrayOf(48_000, 44_100, 16_000)) {
+            val minimum = AudioRecord.getMinBufferSize(candidate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            if (minimum <= 0) continue
+            val attempt = try {
+                AudioRecord(MediaRecorder.AudioSource.MIC, candidate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, minimum * 4)
+            } catch (_: Throwable) {
+                null
+            }
+            if (attempt?.state == AudioRecord.STATE_INITIALIZED) {
+                record = attempt
+                rate = candidate
+                break
+            }
+            attempt?.release()
+        }
+        if (record == null) throw VoiceError("Couldn't open the microphone")
+        val clip = ClipEncoder(file)
+        encoder = clip
+        val resampler = MonoResampler(rate, 1) { samples, count ->
+            meter.add(samples, count)
+            clip.write(samples, count)
+        }
+        try {
+            record.startRecording()
+        } catch (e: Throwable) {
+            record.release()
+            clip.abort()
+            throw VoiceError("Couldn't start recording: the microphone may be in use")
+        }
+        running = true
+        thread = Thread({
+            val buffer = ShortArray(2048)
+            try {
+                while (running) {
+                    val read = record.read(buffer, 0, buffer.size)
+                    if (read < 0) throw VoiceError("The microphone stopped working")
+                    if (read > 0) resampler.write(buffer, read)
+                    if (clip.seconds >= VoiceFormat.MAX_SECONDS) running = false
+                }
+            } catch (e: Throwable) {
+                failure = e
+                running = false
+            } finally {
+                try {
+                    record.stop()
+                } catch (_: Throwable) {
+                }
+                record.release()
+            }
+        }, "Fixes voice recorder").apply { start() }
+    }
+
+    /** Stops and returns the message. Blocking (finishes the file). */
+    fun finish(): VoiceClip {
+        running = false
+        thread?.join()
+        val clip = encoder ?: throw VoiceError("Nothing was recorded")
+        failure?.let {
+            clip.abort()
+            throw it as? VoiceError ?: VoiceError("Recording failed: ${it.message}")
+        }
+        if (clip.seconds < 0.5) {
+            clip.abort()
+            throw VoiceError("That was too short to send")
+        }
+        clip.finish()
+        return VoiceClip(file, VoiceFormat.mime, VoiceFormat.fileName, clip.seconds, meter.bytes())
+    }
+
+    /** Stops and throws the recording away. */
+    fun cancel() {
+        running = false
+        thread?.join()
+        encoder?.abort()
+        file.delete()
+    }
+}
+
+/** Decodes any audio file Android can play and encodes it as a voice message. Blocking. */
+internal object AudioFileConverter {
+    fun convert(context: Context, uri: Uri, file: File): VoiceClip {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        var encoder: ClipEncoder? = null
+        try {
+            try {
+                extractor.setDataSource(context, uri, null)
+            } catch (_: Throwable) {
+                throw VoiceError("Couldn't read that file")
+            }
+            var trackIndex = -1
+            var format: MediaFormat? = null
+            var t = 0
+            while (t < extractor.trackCount) {
+                val candidate = extractor.getTrackFormat(t)
+                if (candidate.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
+                    trackIndex = t
+                    format = candidate
+                    break
+                }
+                t++
+            }
+            if (format == null) throw VoiceError("That file has no audio")
+            if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > VoiceFormat.MAX_SECONDS * 1_000_000L) {
+                throw VoiceError("Voice messages can be up to ${VoiceFormat.MAX_SECONDS / 60} minutes long")
+            }
+            extractor.selectTrack(trackIndex)
+            val type = format.getString(MediaFormat.KEY_MIME)!!
+            val codec = try {
+                MediaCodec.createDecoderByType(type).also { it.configure(format, null, null, 0) }
+            } catch (_: Throwable) {
+                throw VoiceError("This phone can't play that kind of audio")
+            }
+            decoder = codec
+            codec.start()
+
+            val clip = ClipEncoder(file)
+            encoder = clip
+            val meter = WaveformMeter()
+            var resampler: MonoResampler? = null
+            var floats = false
+            fun outputFormat(changed: MediaFormat) {
+                val rate = changed.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                val channels = Math.max(1, changed.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                floats = Build.VERSION.SDK_INT >= 24 && changed.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
+                    changed.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
+                resampler = MonoResampler(rate, channels) { samples, count ->
+                    meter.add(samples, count)
+                    clip.write(samples, count)
+                }
+            }
+
+            val info = MediaCodec.BufferInfo()
+            var inputDone = false
+            var outputDone = false
+            var pcm = ShortArray(0)
+            while (!outputDone) {
+                if (!inputDone) {
+                    val index = codec.dequeueInputBuffer(10_000)
+                    if (index >= 0) {
+                        val buffer = codec.getInputBuffer(index)!!
+                        val size = extractor.readSampleData(buffer, 0)
+                        if (size < 0) {
+                            codec.queueInputBuffer(index, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            codec.queueInputBuffer(index, 0, size, extractor.sampleTime, 0)
+                            extractor.advance()
+                        }
+                    }
+                }
+                val index = codec.dequeueOutputBuffer(info, 10_000)
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                    outputFormat(codec.outputFormat)
+                } else if (index >= 0) {
+                    if (resampler == null) outputFormat(codec.outputFormat)
+                    val buffer = codec.getOutputBuffer(index)
+                    if (buffer != null && info.size > 0) {
+                        buffer.position(info.offset)
+                        buffer.limit(info.offset + info.size)
+                        val ordered = buffer.order(ByteOrder.nativeOrder())
+                        val count: Int
+                        if (floats) {
+                            val source = ordered.asFloatBuffer()
+                            count = source.remaining()
+                            if (pcm.size < count) pcm = ShortArray(count)
+                            var i = 0
+                            while (i < count) pcm[i++] = (Math.max(-1f, Math.min(1f, source.get())) * 32767f).toInt().toShort()
+                        } else {
+                            val source = ordered.asShortBuffer()
+                            count = source.remaining()
+                            if (pcm.size < count) pcm = ShortArray(count)
+                            source.get(pcm, 0, count)
+                        }
+                        resampler?.write(pcm, count)
+                    }
+                    codec.releaseOutputBuffer(index, false)
+                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    if (clip.seconds > VoiceFormat.MAX_SECONDS) {
+                        throw VoiceError("Voice messages can be up to ${VoiceFormat.MAX_SECONDS / 60} minutes long")
+                    }
+                }
+            }
+            if (clip.seconds < 0.5) throw VoiceError("That file is too short to send")
+            val seconds = clip.seconds
+            encoder = null
+            clip.finish()
+            return VoiceClip(file, VoiceFormat.mime, VoiceFormat.fileName, seconds, meter.bytes())
+        } catch (e: Throwable) {
+            encoder?.abort()
+            file.delete()
+            throw e as? VoiceError ?: VoiceError("Couldn't convert that file: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            try {
+                decoder?.stop()
+            } catch (_: Throwable) {
+            }
+            decoder?.release()
+            extractor.release()
+        }
+    }
+}

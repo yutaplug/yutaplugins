@@ -45,7 +45,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         // A tab per category, then Logs.
         val titles = categories.map { it.title } + LOGS_TITLE
         val saved = plugin.settings.getInt(OPEN_TAB, 0)
-        val tabs = tabs(titles)
+        val tabs = SegmentedTabs.make(context, titles)
         // Without the tabs only the first category can be shown.
         val open = if (tabs != null && saved >= 0 && saved < titles.size) saved else 0
         tabs?.let {
@@ -122,94 +122,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private fun showTab(index: Int) {
         val categories = Category.values()
         if (index < categories.size) showCategory(categories[index]) else showLogs()
-    }
-
-    /**
-     * Discord's own tabs (a segmented control), taken from the emoji picker. It has three; more are the picker's
-     * last tab taken from another copy, so they look the same. Null if Discord's layout couldn't be used.
-     */
-    private fun tabs(titles: List<String>): SegmentedControlContainer? =
-        try {
-            val discordIds = listOf("expression_tray_emoji_card", "expression_tray_gif_card", "expression_tray_sticker_card")
-                .map { Utils.getResId(it, "id") }
-            val tabs = trayTabs()
-            // Other plugins add their own tabs to the emoji picker (like a Media one), which would show up here too
-            // and do nothing: keep only Discord's own.
-            var c = tabs.childCount - 1
-            while (c >= 0) {
-                val child = tabs.getChildAt(c)
-                if (child !is CardSegment || !discordIds.contains(child.id)) tabs.removeViewAt(c)
-                c--
-            }
-            while (tabs.childCount < titles.size) {
-                val extra = trayTabs()
-                val segment = extra.findViewById<View>(discordIds[2]) ?: extra.getChildAt(extra.childCount - 1)
-                extra.removeView(segment)
-                tabs.addView(segment)
-            }
-            while (tabs.childCount > titles.size) tabs.removeViewAt(tabs.childCount - 1)
-            val ours = ArrayList<View>()
-            var i = 0
-            while (i < tabs.childCount) {
-                val segment = tabs.getChildAt(i) as CardSegment
-                segment.setText(titles[i])
-                segment.contentDescription = titles[i]
-                fitOnOneLine(segment)
-                ours.add(segment)
-                i++
-            }
-            // And any added later, once it's on screen.
-            tabs.setOnHierarchyChangeListener(
-                object : ViewGroup.OnHierarchyChangeListener {
-                    override fun onChildViewAdded(parent: View, child: View) {
-                        if (!ours.contains(child)) parent.post { (parent as ViewGroup).removeView(child) }
-                    }
-
-                    override fun onChildViewRemoved(parent: View, child: View) {}
-                },
-            )
-            tabs
-        } catch (e: Throwable) {
-            com.aliucord.Logger("Fixes").error("Could not make the category tabs", e)
-            null
-        }
-
-    /**
-     * Keeps a tab's title on one line: Discord's segment wraps its text, so on narrow screens or with a large font
-     * "Backports" broke in two. The text fills the segment (evenly padded) and shrinks to fit when it must.
-     */
-    private fun fitOnOneLine(segment: CardSegment) {
-        val text = segment.findViewById<TextView>(Utils.getResId("card_segment_text", "id")) ?: return
-        val row = text.parent as? LinearLayout ?: return
-        val side = ThemeUi.dp(segment.context, 4)
-        row.setPaddingRelative(side, row.paddingTop, side, row.paddingBottom)
-        row.layoutParams = row.layoutParams?.apply { width = ViewGroup.LayoutParams.MATCH_PARENT }
-        text.setPaddingRelative(0, text.paddingTop, 0, text.paddingBottom)
-        text.layoutParams = (text.layoutParams as LinearLayout.LayoutParams).apply {
-            width = 0
-            weight = 1f
-        }
-        text.gravity = android.view.Gravity.CENTER
-        text.maxLines = 1
-        text.ellipsize = null
-        val largest = text.textSize.toInt()
-        val smallest = Math.min(largest, ThemeUi.dp(segment.context, 9))
-        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(
-            text,
-            smallest,
-            Math.max(largest, smallest + 1),
-            1,
-            TypedValue.COMPLEX_UNIT_PX,
-        )
-    }
-
-    /** The emoji picker's segmented control, out of its layout. */
-    private fun trayTabs(): SegmentedControlContainer {
-        val tray = LayoutInflater.from(requireContext())
-            .inflate(Utils.getResId("widget_expression_tray", "layout"), null, false)
-        val tabs = tray.findViewById<SegmentedControlContainer>(Utils.getResId("expression_tray_segmented_control", "id"))
-        (tabs.parent as ViewGroup).removeView(tabs)
-        return tabs
     }
 
     /** The Logs tab: the app's log, to share or save. */
@@ -334,7 +246,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     /** A fix's own rows under its switch: its options and tools. */
     private fun addExtraRows(fix: Fix) {
-        if (fix.fixOptions.isNotEmpty()) {
+        if (fix.hasOptionsPage) {
             row("${fix.title} options", "ic_settings_grey_a60_24dp") {
                 Utils.openPageWithProxy(requireContext(), FixOptionsPage(plugin, fix))
             }

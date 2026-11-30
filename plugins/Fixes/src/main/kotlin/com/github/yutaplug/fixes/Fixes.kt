@@ -72,6 +72,14 @@ import com.github.yutaplug.fixes.textpreview.TextPreviewFix
 import com.github.yutaplug.fixes.audioplayer.AudioPlayerFix
 import com.github.yutaplug.fixes.time.TimeMention
 import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
+import com.github.yutaplug.fixes.inapppopups.InAppPopupsFix
+import com.github.yutaplug.fixes.voicemessages.VoiceMessagesFix
+import com.github.yutaplug.fixes.expandedsheets.ExpandedSheetsFix
+import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
+import com.github.yutaplug.fixes.videozoom.VideoZoomFix
+import com.github.yutaplug.fixes.devices.DevicesFix
+import com.github.yutaplug.fixes.skintones.SkinTonesFix
+import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
@@ -117,6 +125,8 @@ class Fixes : Plugin() {
         EmojiNamesFix(),
         FullBioFix(),
         ForumPostSwipe(),
+        InAppPopupsFix(),
+        PluginsFilterFix(),
     )
 
     /** Features from newer Discord. On by default. */
@@ -152,6 +162,10 @@ class Fixes : Plugin() {
         FriendNicknamesFix(),
         AccountSwitcherFix(),
         DisplayNamePronounsFix(),
+        VoiceMessagesFix(),
+        MediaGroupsFix(),
+        DevicesFix(),
+        SkinTonesFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -162,6 +176,8 @@ class Fixes : Plugin() {
         MediaDimFix(),
         ChannelListScroll(),
         NewBadgesFix(),
+        ExpandedSheetsFix(),
+        VideoZoomFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other
@@ -186,6 +202,7 @@ class Fixes : Plugin() {
     override fun start(context: Context) {
         running = true
         OpenActivities.start()
+        ReplacePluginsDialog.patch(patcher)
         fixes.forEach { it.attach(this, patcher) }
         migrateMarkdownSettings()
         importLegacySettings()

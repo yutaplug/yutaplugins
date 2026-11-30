@@ -77,6 +77,16 @@ internal object ChannelListParts {
         row.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
     }
 
+    /** The screen [context] belongs to (views' contexts are often wrapped), for showing dialogs on it. */
+    fun activityOf(context: Context): androidx.fragment.app.FragmentActivity? {
+        var current: Context? = context
+        while (current != null) {
+            if (current is androidx.fragment.app.FragmentActivity) return current
+            current = (current as? android.content.ContextWrapper)?.baseContext
+        }
+        return null
+    }
+
     // endregion
 
     // region favorites
@@ -109,6 +119,53 @@ internal object ChannelListParts {
             if (error != null) {
                 pending.remove(channelId)
                 logger.error("Couldn't update channel $channelId", error)
+                refreshList()
+            }
+            Utils.mainThread.post { done(error?.let { it.message ?: "unknown error" }) }
+        }
+    }
+
+    /**
+     * Every favorited server channel, by server: the FAVORITED overrides in Discord's settings store, with the
+     * changes made here that it hasn't confirmed yet.
+     */
+    fun favoritesByGuild(): Map<Long, Set<Long>> {
+        val found = HashMap<Long, MutableSet<Long>>()
+        val settings = try {
+            StoreStream.getUserGuildSettings().guildSettings
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+        for ((guildId, guild) in settings) {
+            if (guildId == 0L) continue
+            for (override in guild.channelOverrides ?: continue) {
+                if (override.flags and FAVORITED != 0) found.getOrPut(guildId) { HashSet() }.add(override.channelId)
+            }
+        }
+        val channels = StoreStream.getChannels()
+        for ((channelId, wanted) in pending) {
+            val guildId = channels.getChannel(channelId)?.i() ?: continue
+            if (guildId == 0L) continue
+            if (wanted) found.getOrPut(guildId) { HashSet() }.add(channelId) else found[guildId]?.remove(channelId)
+        }
+        found.values.removeAll { it.isEmpty() }
+        return found
+    }
+
+    /** Unfavorites [channelIds] of one server in a single request. [done] gets an error message, or null. */
+    fun unfavoriteAll(guildId: Long, channelIds: Collection<Long>, done: (String?) -> Unit) {
+        val overrides = HashMap<Long, RestAPIParams.UserGuildSettings.ChannelOverride>()
+        for (channelId in channelIds) {
+            overrides[channelId] = RestAPIParams.UserGuildSettings.ChannelOverride(null, flags(guildId, channelId) and FAVORITED.inv())
+            pending[channelId] = false
+        }
+        refreshList()
+        Utils.threadPool.execute {
+            val body = RestAPIParams.UserGuildSettings(null, null, null, null, null, null, overrides, null)
+            val (_, error) = RestAPI.getApi().updateUserGuildSettings(guildId, body).await()
+            if (error != null) {
+                channelIds.forEach { pending.remove(it) }
+                logger.error("Couldn't unfavorite the channels of server $guildId", error)
                 refreshList()
             }
             Utils.mainThread.post { done(error?.let { it.message ?: "unknown error" }) }

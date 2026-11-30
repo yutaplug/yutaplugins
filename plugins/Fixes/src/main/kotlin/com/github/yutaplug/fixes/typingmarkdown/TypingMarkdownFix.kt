@@ -33,6 +33,8 @@ internal class TypingMarkdownFix :
         "Shows Markdown in the chat box as you type, like Discord on desktop: bold, italics, underline, " +
             "strikethrough, code, spoilers and headings, with the formatting characters faded.",
     ) {
+    override val alsoReplaces get() = listOf("BetterMarkdown")
+
     /** Every span this fix sets, so it only ever removes its own. */
     private interface Ours
 

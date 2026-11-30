@@ -1,0 +1,155 @@
+package com.github.yutaplug.fixes.mediagroups
+
+import android.content.Context
+import android.view.View
+import android.widget.FrameLayout
+import androidx.constraintlayout.widget.ConstraintLayout
+import com.aliucord.Utils
+import com.aliucord.patcher.Hook
+import com.discord.stores.StoreStream
+import com.discord.utilities.embed.EmbedResourceUtils
+import com.discord.widgets.chat.list.InlineMediaView
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemAttachment
+import com.discord.widgets.chat.list.entries.AttachmentEntry
+import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.media.WidgetMedia
+import com.github.yutaplug.fixes.Fix
+
+/**
+ * Media groups, like newer Discord: a message's images and videos are shown together as one grid instead of one under
+ * another. Tapping one opens it with the others as thumbnails along the bottom, and you swipe between them. Spoilered
+ * media stay covered in the grid (tap to reveal, like Discord's own) and in the thumbnails until seen.
+ */
+internal class MediaGroupsFix :
+    Fix(
+        "MediaGroups",
+        "Media groups",
+        "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
+            "the bottom, and you can swipe between them. Works with spoilers.",
+    ) {
+    override val alsoReplaces get() = listOf("GroupMedia")
+
+    override fun start(context: Context) {
+        // Only the first media row of a message stays; it draws the whole group.
+        val companion = ChatListEntry.Companion::class.java
+        patcher.patch(
+            companion.declaredMethods.first { it.name == "createEmbedEntries" },
+            Hook { call ->
+                @Suppress("UNCHECKED_CAST")
+                val entries = call.result as? List<ChatListEntry> ?: return@Hook
+                try {
+                    grouped(entries)?.let { call.result = it }
+                } catch (e: Throwable) {
+                    logger.error("Couldn't group a message's media", e)
+                }
+            },
+        )
+
+        patcher.patch(
+            WidgetChatListAdapterItemAttachment::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val row = call.thisObject as WidgetChatListAdapterItemAttachment
+                try {
+                    configureRow(row.itemView, call.args[1] as AttachmentEntry)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't draw a media group", e)
+                }
+            },
+        )
+
+        patcher.patch(
+            WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
+            Hook { call ->
+                try {
+                    MediaViewer.attach(call.thisObject as WidgetMedia, call.args[0] as View)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add the media group to the viewer", e)
+                }
+            },
+        )
+    }
+
+    override fun stop(context: Context) {}
+
+    private fun inlineMedia() = try {
+        StoreStream.getUserSettings().isAttachmentMediaInline
+    } catch (_: Throwable) {
+        true
+    }
+
+    /** [entries] without the second and later media rows of a message with several, or null when nothing changes. */
+    private fun grouped(entries: List<ChatListEntry>): List<ChatListEntry>? {
+        if (!inlineMedia()) return null
+        val first = entries.firstOrNull { it is AttachmentEntry } as? AttachmentEntry ?: return null
+        val media = MediaGrid.mediaOf(first.message)
+        if (media.size < 2) return null
+        val ids = HashSet<Long>()
+        for (item in media) ids.add(item.attachment.d())
+        val kept = media[0].attachment.d()
+        return entries.filter { entry ->
+            val id = (entry as? AttachmentEntry)?.attachment?.d() ?: return@filter true
+            id !in ids || id == kept
+        }
+    }
+
+    private fun configureRow(root: View, entry: AttachmentEntry) {
+        val layout = root as? ConstraintLayout ?: return
+        val inline = layout.findViewById<InlineMediaView>(Utils.getResId("chat_list_item_attachment_inline_media", "id")) ?: return
+        var grid = layout.findViewWithTag<FrameLayout>(GRID_TAG)
+        val media = if (inlineMedia()) MediaGrid.mediaOf(entry.message) else emptyList()
+        if (media.size < 2 || media[0].attachment.d() != entry.attachment.d()) {
+            grid?.visibility = View.GONE
+            return
+        }
+
+        // Discord drew the first item on its own: its media, file card and spoiler cover make way for the grid.
+        inline.visibility = View.GONE
+        inline.onPause()
+        layout.findViewById<View>(Utils.getResId("chat_list_item_attachment_card", "id"))?.visibility = View.GONE
+        layout.findViewById<View>(Utils.getResId("chat_list_item_attachment_spoiler", "id"))?.let { cover ->
+            cover.animate().cancel()
+            cover.visibility = View.GONE
+        }
+
+        if (grid == null) {
+            grid = FrameLayout(layout.context).apply {
+                tag = GRID_TAG
+                id = View.generateViewId()
+            }
+            // Placed where Discord's inline media goes, with its margins.
+            layout.addView(grid, ConstraintLayout.LayoutParams(inline.layoutParams as ConstraintLayout.LayoutParams))
+        }
+        grid.visibility = View.VISIBLE
+        val state = entry.messageState
+        val width = EmbedResourceUtils.INSTANCE.computeMaximumImageWidthPx(layout.context)
+        val messageId = entry.message.id
+        val height = MediaGrid.draw(
+            grid,
+            media,
+            state,
+            width,
+            onTap = { position ->
+                val item = media[position]
+                if (MediaGrid.isHidden(item, state)) {
+                    StoreStream.getMessageState().revealSpoilerEmbed(messageId, item.embedIndex)
+                } else {
+                    val revealed = HashSet<Int>()
+                    for (other in media) if (!MediaGrid.isHidden(other, state)) revealed.add(other.embedIndex)
+                    MediaViewer.open(layout.context, messageId, media, revealed, position)
+                }
+            },
+            // Holding the grid opens the message's menu, like holding Discord's own media.
+            onHold = { layout.performLongClick() },
+        )
+        val params = grid.layoutParams as ConstraintLayout.LayoutParams
+        if (params.width != width || params.height != height) {
+            params.width = width
+            params.height = height
+            grid.layoutParams = params
+        }
+    }
+
+    private companion object {
+        const val GRID_TAG = "fixes.mediaGroup"
+    }
+}
