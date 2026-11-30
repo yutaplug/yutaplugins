@@ -30,8 +30,9 @@ internal class AccountsSheet(private val fix: AccountSwitcherFix, private val lo
                 setPaddingRelative(paddingStart, paddingTop, paddingEnd, 0)
             },
         )
-        val currentId = if (loggedOut) 0L else StoreStream.getUsers().me?.id ?: 0L
-        for (account in SavedAccounts.all()) addView(accountRow(context, account, account.id == currentId))
+        // By token: the store's user is still the previous account's until READY.
+        val currentToken = if (loggedOut) null else SavedAccounts.currentToken()
+        for (account in SavedAccounts.all()) addView(accountRow(context, account, account.token == currentToken))
         if (!loggedOut) {
             addView(actionRow(context, "Add Account") { fix.addAccount(requireActivity()) })
         }

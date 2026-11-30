@@ -44,6 +44,7 @@ import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
 import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
+import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
@@ -67,6 +68,7 @@ import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
 import com.github.yutaplug.fixes.textpreview.TextPreviewFix
+import com.github.yutaplug.fixes.audioplayer.AudioPlayerFix
 import com.github.yutaplug.fixes.time.TimeMention
 import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
@@ -86,6 +88,7 @@ class Fixes : Plugin() {
         FriendRequestsFix(),
         SavedSettings(),
         InAppLinks(),
+        ArchivedThreadsFix(),
         MentionedUsersFix(),
         ClearedSearchHistory(),
         ServerSheetLayout(),
@@ -137,6 +140,7 @@ class Fixes : Plugin() {
         PasteImagesFix(),
         VideoResumeFix(),
         TextPreviewFix(),
+        AudioPlayerFix(),
         NewEmojisFix(),
         ForwardFix(),
         BookmarksFix(),

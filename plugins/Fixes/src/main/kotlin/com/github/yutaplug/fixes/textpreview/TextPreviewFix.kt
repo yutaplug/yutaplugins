@@ -20,6 +20,7 @@ import com.discord.api.message.attachment.MessageAttachment
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemAttachment
 import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.github.yutaplug.fixes.AttachmentCardSlots
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
 import java.io.ByteArrayOutputStream
@@ -118,21 +119,13 @@ internal class TextPreviewFix :
         if (!open) box.scrollTo(0, 0)
     }
 
-    /**
-     * The preview under [card]'s contents. The card holds one layout; the first time, it's moved into a column with the
-     * preview under it. Rows are reused, so later calls find the column.
-     */
+    /** The preview under [card]'s contents (see [AttachmentCardSlots]). */
     private fun previewIn(card: ViewGroup): TextView? {
-        val first = card.getChildAt(0) ?: return null
-        if (first.tag == COLUMN_TAG) return ((first as ViewGroup).getChildAt(1) as? ViewGroup)?.getChildAt(0) as? TextView
-        val context = card.context
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            tag = COLUMN_TAG
-        }
-        val params = first.layoutParams
-        card.removeView(first)
-        column.addView(first, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val box = AttachmentCardSlots.slot(card, SLOT_TAG) { previewBox(card.context) } as? ViewGroup ?: return null
+        return box.getChildAt(0) as? TextView
+    }
+
+    private fun previewBox(context: Context): PreviewBox {
         val pad = ThemeUi.dp(context, 8)
         val box = PreviewBox(context, ThemeUi.dp(context, OPEN_HEIGHT_DP)).apply {
             visibility = View.GONE
@@ -149,14 +142,10 @@ internal class TextPreviewFix :
             setPadding(pad, pad, pad, pad)
         }
         box.addView(preview, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        column.addView(
-            box,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                setMargins(pad, 0, pad, pad)
-            },
-        )
-        card.addView(column, params)
-        return preview
+        box.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(pad, 0, pad, pad)
+        }
+        return box
     }
 
     /**
@@ -231,7 +220,7 @@ internal class TextPreviewFix :
     }
 
     private companion object {
-        const val COLUMN_TAG = "fixes.textPreview"
+        const val SLOT_TAG = "fixes.textPreview"
         const val SHORT_LINES = 6
         const val OPEN_HEIGHT_DP = 300
         const val READ_BYTES = 32 * 1024

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.10"
+version = "1.1.11"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.11
+        * Audio player: new backport (replaces the AudioPlayer plugin). Play audio files and voice messages right in the chat, with a seek bar
+        * Archived threads: fixed archived threads showing as #deleted-channel after restarting the app, and not opening when tapped
+        * Account switcher: fixed switching back to an account sometimes opening the other one again, or saying it was logged out
+        * Account switcher: now also in the status picker (hold your avatar in the bottom bar), including StatusSheetPlus' picker
+        * Account switcher: fixed its button showing up in the Friends tab
+        * Settings: fixed the tabs' names breaking onto two lines on some phones, and an extra Media tab that did nothing
+
         # 1.1.10
         * Newer emojis: fixed them showing blank in messages and reactions (they only showed in the picker)
 

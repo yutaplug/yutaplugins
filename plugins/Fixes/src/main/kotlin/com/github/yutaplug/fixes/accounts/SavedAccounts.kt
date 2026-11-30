@@ -68,10 +68,14 @@ internal object SavedAccounts {
         emptyList()
     }
 
-    /** Saves [account], replacing an older save of the same account (keeping its place in the list). */
+    /**
+     * Saves [account], replacing an older save of the same account (keeping its place in the list). A token only
+     * ever logs in to one account, so any other account saved with the same token was saved wrong (older versions
+     * could pair an account with the next one's token) and is dropped: switching to it would only open this one.
+     */
     @Synchronized
     fun save(account: SavedAccount) {
-        val list = all().toMutableList()
+        val list = all().filter { it.id == account.id || it.token != account.token }.toMutableList()
         val at = list.indexOfFirst { it.id == account.id }
         if (at >= 0) list[at] = account else list.add(account)
         write(list)
@@ -80,6 +84,34 @@ internal object SavedAccounts {
     @Synchronized
     fun remove(id: Long) {
         write(all().filter { it.id != id })
+    }
+
+    @Synchronized
+    fun removeToken(token: String) {
+        write(all().filter { it.token != token })
+    }
+
+    /**
+     * Writes the app's login token to storage now. Discord saves it with `apply()`, which writes it in the
+     * background, so a restart right after a switch could still find the old account's token there.
+     */
+    fun flushToken(): Boolean = try {
+        val cacheField = StoreAuthentication::class.java.getDeclaredField("authStateCache").apply { isAccessible = true }
+        val cache = cacheField.get(StoreStream.getAuthentication())
+        val prefsField = cache.javaClass.getDeclaredField("prefs").apply { isAccessible = true }
+        (prefsField.get(cache) as android.content.SharedPreferences).edit().commit()
+    } catch (_: Throwable) {
+        false
+    }
+
+    /** The token Discord has saved for the next start, or null. */
+    fun storedToken(): String? = try {
+        val cacheField = StoreAuthentication::class.java.getDeclaredField("authStateCache").apply { isAccessible = true }
+        val cache = cacheField.get(StoreStream.getAuthentication())
+        val prefsField = cache.javaClass.getDeclaredField("prefs").apply { isAccessible = true }
+        (prefsField.get(cache) as android.content.SharedPreferences).getString("STORE_AUTHED_TOKEN", null)
+    } catch (_: Throwable) {
+        null
     }
 
     private fun write(list: List<SavedAccount>) {
@@ -131,7 +163,7 @@ internal object SavedAccounts {
     }
 
     /** The user [token] logs in as, or null. Blocking. */
-    private fun me(token: String): JSONObject? = try {
+    fun me(token: String): JSONObject? = try {
         Http.Request.newDiscordRNRequest("/users/@me", "GET").use { request ->
             request.setHeader("Authorization", token)
             request.setRequestTimeout(15_000)
