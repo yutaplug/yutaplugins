@@ -44,6 +44,20 @@ internal class NewEmojisFix :
             ),
             Hook { call -> call.result = withTwemoji(call.result as String?, (call.thisObject as ModelEmojiUnicode).codePoints) },
         )
+        // Messages and reactions get an emoji's image from EmojiNode's lambda, which calls the static getImageUri
+        // above. That method is so small that ART can inline it into the lambda, skipping its hook, so newer emojis
+        // showed in the picker but were blank in messages. The lambda is called through Function3, which isn't
+        // inlined: its bridge invoke(Object, Object, Object) is hooked too.
+        try {
+            val lambda = Class.forName("com.discord.utilities.textprocessing.node.EmojiNode\$Companion\$from\$1")
+            val codePoints = lambda.getDeclaredField("\$codePoints").apply { isAccessible = true }
+            patcher.patch(
+                lambda.getDeclaredMethod("invoke", Any::class.java, Any::class.java, Any::class.java),
+                Hook { call -> call.result = withTwemoji(call.result as String?, codePoints.get(call.thisObject) as String?) },
+            )
+        } catch (e: Throwable) {
+            logger.error("Could not hook message emoji images", e)
+        }
         try {
             load(context, withNew = true)
         } catch (e: Throwable) {

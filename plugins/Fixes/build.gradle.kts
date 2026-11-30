@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.9"
+version = "1.1.10"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.10
+        * Newer emojis: fixed them showing blank in messages and reactions (they only showed in the picker)
+
         # 1.1.9
         * Plugins replaced by Fixes options are now disabled instead of uninstalled, so they stay in your plugin list and can be turned back on
 
