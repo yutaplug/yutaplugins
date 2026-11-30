@@ -54,20 +54,39 @@ internal class AccountSwitcherFix :
 
     class Ready(@SerializedName("user") val user: ReadyUser? = null)
 
+    /** Set while switching or adding an account, so nothing is saved under the account that's being left. */
+    @Volatile private var leaving = false
+
+    /** The account the gateway's READY confirmed for [readyToken] in this process (0 before that). */
+    @Volatile private var readyId = 0L
+
+    @Volatile private var readyToken: String? = null
+
     override fun start(context: Context) {
         running = true
-        saveCurrentFromStore()
-        Utils.threadPool.execute { SavedAccounts.importLegacy() }
+        leaving = false
+        // Not from StoreStream.getUsers().me here: until READY that's the cached user of the account the app was on
+        // before a switch, and pairing it with the new token saved the wrong account under its name, so switching
+        // back only opened the same account again. Ask Discord whose token this is instead.
+        Utils.threadPool.execute {
+            SavedAccounts.importLegacy()
+            saveCurrentFromApi()
+        }
         GatewayAPI.onEvent("READY", Ready::class.java) { ready ->
             val user = ready.user ?: return@onEvent
-            if (running) saveCurrent(user.id, user.username, user.globalName, user.avatar)
+            val token = SavedAccounts.currentToken() ?: return@onEvent
+            if (!running || leaving) return@onEvent
+            readyId = user.id
+            readyToken = token
+            saveCurrent(user.id, user.username, user.globalName, user.avatar, token)
         }
         patchSettingsToolbar()
         patchLanding()
+        StatusSheetRows(this, patcher).patch()
         // Discord's Log Out ends the session, so that account's saved token won't work anymore.
         patcher.patch(
             StoreAuthentication::class.java.getDeclaredMethod("logout"),
-            PreHook { StoreStream.getUsers().me?.id?.let { SavedAccounts.remove(it) } },
+            PreHook { SavedAccounts.currentToken()?.let { SavedAccounts.removeToken(it) } },
         )
     }
 
@@ -84,20 +103,41 @@ internal class AccountSwitcherFix :
 
     // region saving
 
+    /**
+     * Saves the current account with its newest name and avatar from the store, but only once READY has confirmed
+     * that the store's user is the one the current token logs in to.
+     */
     private fun saveCurrentFromStore() {
+        if (leaving) return
         val me = StoreStream.getUsers().me ?: return
+        val token = SavedAccounts.currentToken() ?: return
+        if (me.id == 0L || me.id != readyId || token != readyToken) return
         // Added by Aliucord's installer, so not in the jar this is built against.
         val globalName = try {
             me.javaClass.getMethod("getGlobalName").invoke(me) as String?
         } catch (_: Throwable) {
             null
         }
-        saveCurrent(me.id, me.username, globalName, me.avatar)
+        saveCurrent(me.id, me.username, globalName, me.avatar, token)
     }
 
-    private fun saveCurrent(id: Long, username: String?, globalName: String?, avatar: String?) {
-        if (id == 0L || username == null) return
+    /** Saves the account the current token logs in to, as Discord reports it. Blocking. */
+    private fun saveCurrentFromApi() {
         val token = SavedAccounts.currentToken() ?: return
+        val user = SavedAccounts.me(token) ?: return
+        val id = user.optString("id").toLongOrNull() ?: return
+        if (!running || leaving || SavedAccounts.currentToken() != token) return
+        saveCurrent(
+            id,
+            user.optString("username").takeIf { it.isNotEmpty() },
+            user.optString("global_name").takeIf { !user.isNull("global_name") },
+            user.optString("avatar").takeIf { !user.isNull("avatar") },
+            token,
+        )
+    }
+
+    private fun saveCurrent(id: Long, username: String?, globalName: String?, avatar: String?, token: String) {
+        if (id == 0L || username == null) return
         SavedAccounts.save(SavedAccount(id, username, globalName, avatar, token))
     }
 
@@ -108,11 +148,15 @@ internal class AccountSwitcherFix :
     /** Shows the login screen to add an account, without logging out of this one (its token keeps working). */
     fun addAccount(activity: FragmentActivity) {
         saveCurrentFromStore()
+        // Logged out, READY has nothing to save until the login screen logs in to the new account (in this process).
+        readyId = 0L
+        readyToken = null
         StoreStream.getAuthentication().setAuthed(null)
     }
 
     /** Logs in to [account] with its saved token, like after a login, then restarts the app with it. */
     fun switchTo(activity: FragmentActivity, account: SavedAccount) {
+        if (leaving) return
         saveCurrentFromStore()
         Utils.showToast("Switching to ${account.name}…")
         Utils.threadPool.execute {
@@ -121,10 +165,19 @@ internal class AccountSwitcherFix :
                 Utils.mainThread.post { Utils.showToast("${account.name} was logged out. Log in to it again with Add Account.") }
                 return@execute
             }
+            leaving = true
             val mfa = account.token.lowercase().startsWith("mfa.")
             StoreStream.getAuthentication().handleLoginResult(ModelLoginResult(mfa, null, account.token, null, emptyList()))
+            // Discord saves the new token on its store thread, in the background; make sure it's on disk before
+            // the restart, or the app comes back on the old account.
+            val until = System.currentTimeMillis() + 5000
+            while (SavedAccounts.storedToken() != account.token && System.currentTimeMillis() < until) {
+                Thread.sleep(50)
+            }
+            SavedAccounts.flushToken()
+            if (SavedAccounts.storedToken() != account.token) logger.warn("The new account's token wasn't saved in time")
             // A fresh start, so nothing of the other account is left in the app.
-            Utils.mainThread.postDelayed({ Utils.restartAliucord(activity) }, 300)
+            Utils.mainThread.post { Utils.restartAliucord(activity) }
         }
     }
 
@@ -140,6 +193,10 @@ internal class AccountSwitcherFix :
         val add = Hook { call ->
             val settings = call.thisObject as WidgetSettings
             if (!settings.isAdded) return@Hook
+            // The top bar is shared by the bottom tabs, and the settings tab is resumed in the background too (say,
+            // coming back from a screen opened from Friends), so only add the button while settings is the open tab:
+            // its container is hidden otherwise.
+            if ((settings.view?.parent as? View)?.visibility != View.VISIBLE) return@Hook
             val toolbar = settings.appActivity?.u ?: return@Hook
             val menu = toolbar.menu ?: return@Hook
             if (menu.findItem(menuItemId) != null) return@Hook
