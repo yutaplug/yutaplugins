@@ -23,7 +23,7 @@ import de.robv.android.xposed.XC_MethodHook
  *
  * Where each chat video was is saved (by the video's address) when its player is let go: the chat pausing as the
  * viewer opens over it, the video being hidden or scrolled away. That works however the viewer is opened (Discord's
- * own launch, or a plugin like GroupMedia building the screen itself). Discord's launch also reads the chat's players
+ * own launch, or a plugin building the screen itself). Discord's launch also reads the chat's players
  * directly, before anything else runs. The viewer then starts its video at the saved point instead of at 0.
  *
  * The viewer saves where it was too when it closes, so opening the same video again carries on there. A video that
