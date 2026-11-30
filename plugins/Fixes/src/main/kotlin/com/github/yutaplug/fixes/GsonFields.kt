@@ -79,3 +79,15 @@ internal class GsonFields(
             .apply { isAccessible = true }
     }
 }
+
+/**
+ * A map for extra fields read with [GsonFields], keyed by the object Gson read them into. Not a WeakHashMap: Discord's
+ * API objects compare by content, and Discord parses the same message again and again (gateway updates, the chat's
+ * reloads), so a weak map kept the first copy as its key and lost the entry once that copy was thrown away, while
+ * an equal copy was still shown (link previews turned into an empty card). Holds the [limit] most recently used.
+ */
+internal fun <K, V> parsedExtras(limit: Int): MutableMap<K, V> = java.util.Collections.synchronizedMap(
+    object : LinkedHashMap<K, V>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<K, V>?) = size > limit
+    },
+)

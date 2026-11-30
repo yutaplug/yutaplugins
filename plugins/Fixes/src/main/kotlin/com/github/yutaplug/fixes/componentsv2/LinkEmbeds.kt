@@ -14,6 +14,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.GsonFields
+import com.github.yutaplug.fixes.parsedExtras
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
@@ -21,8 +22,6 @@ import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Collections
-import java.util.WeakHashMap
 
 /**
  * Link previews made of components (embeds of type `components`): websites can now describe their preview with the
@@ -33,7 +32,7 @@ internal class LinkEmbeds(private val fix: Fix) {
     private val gson = Gson()
 
     /** Each embed's components, by the embed 126.21 read. */
-    private val components: MutableMap<MessageEmbed, JSONArray> = Collections.synchronizedMap(WeakHashMap())
+    private val components: MutableMap<MessageEmbed, JSONArray> = parsedExtras(1000)
 
     /**
      * Teaches Gson's embed adapter the `components` field 126.21 doesn't have (see [GsonFields]). Made on first use:

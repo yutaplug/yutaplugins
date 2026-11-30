@@ -11,6 +11,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.channel.ChannelSelector
 import com.discord.utilities.rest.RestAPI
 import com.discord.utilities.textprocessing.node.ChannelMentionNode
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.github.yutaplug.fixes.Fix
 import java.util.Collections
 
@@ -34,6 +35,13 @@ internal class ArchivedThreadsFix :
 
     /** Channels this fix is opening: Discord's own loading opens them through findAndSet again, which is left alone. */
     private val opening = Collections.synchronizedSet(HashSet<Long>())
+
+    /**
+     * Threads this fix added whose name the open chat hasn't drawn yet. Discord's chat list only redraws messages
+     * whose own entry changed, and a channel name isn't part of one, so mentions already on screen kept showing
+     * #deleted-channel (while tapping them worked).
+     */
+    private val unnamed = Collections.synchronizedSet(HashSet<Long>())
 
     override fun start(context: Context) {
         patcher.patch(
@@ -61,6 +69,15 @@ internal class ArchivedThreadsFix :
                 (call.thisObject as ChannelSelector).findAndSetThread(context, id)
             },
         )
+        patcher.patch(
+            WidgetChatListAdapter::class.java.getDeclaredMethod("setData", WidgetChatListAdapter.Data::class.java),
+            Hook { call ->
+                if (unnamed.isEmpty()) return@Hook
+                val names = (call.args[0] as WidgetChatListAdapter.Data).channelNames ?: return@Hook
+                val named = synchronized(unnamed) { unnamed.filter { names.containsKey(it) }.also { unnamed.removeAll(it) } }
+                if (named.isNotEmpty()) (call.thisObject as WidgetChatListAdapter).notifyDataSetChanged()
+            },
+        )
         // Also when something else uses it (like opening a link): its findAndSet afterwards is left to Discord.
         patcher.patch(
             ChannelSelector::class.java.getDeclaredMethod("findAndSetThread", Context::class.java, java.lang.Long.TYPE),
@@ -76,6 +93,7 @@ internal class ArchivedThreadsFix :
     override fun stop(context: Context) {
         asked.clear()
         opening.clear()
+        unnamed.clear()
     }
 
     /** Loads channel [id] in the background and adds it if it's a thread. */
@@ -85,6 +103,7 @@ internal class ArchivedThreadsFix :
             try {
                 val (channel, error) = RestAPI.getApi().getChannel(id).await()
                 if (channel != null && ChannelUtils.H(channel)) {
+                    unnamed.add(id)
                     val selector = ChannelSelector.getInstance()
                     selector.dispatcher.schedule { selector.stream.handleThreadCreateOrUpdate(channel) }
                 } else if (error != null) {

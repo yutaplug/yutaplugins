@@ -16,6 +16,7 @@ import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.WidgetChannelsListItemChannelActions
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemCategory
+import com.discord.widgets.channels.list.items.ChannelListItemEventsSeparator
 import com.discord.widgets.channels.list.items.ChannelListItemStageAudienceCount
 import com.discord.widgets.channels.list.items.ChannelListItemStageVoiceChannel
 import com.discord.widgets.channels.list.items.ChannelListItemTextChannel
@@ -136,6 +137,9 @@ internal class FavoriteChannelsFix :
         val items = ArrayList<ChannelListItem>(rest.size + section.size)
         items.addAll(rest.subList(0, at))
         items.addAll(section)
+        // Channels without a category come next and would look like part of Favorites: Discord's own divider
+        // (the line under its events row) sets them apart.
+        if (at < rest.size && rest[at] !is ChannelListItemCategory) items.add(divider())
         items.addAll(rest.subList(at, rest.size))
         return ChannelListParts.withItems(model, items)
     }
@@ -158,6 +162,20 @@ internal class FavoriteChannelsFix :
         item is ChannelListItemVoiceChannel && item.textSelected -> true
         item is ChannelListItemThread && item.selected -> true
         else -> (item as? WidgetChannelListUnreads.UnreadItem)?.isUnread == true
+    }
+
+    /**
+     * Discord's separator row, a thin line. Its diff key is made from a boolean only ("14true"/"14false"), so it's
+     * given its own, or the list could mix it up with the server's events separator.
+     */
+    private fun divider(): ChannelListItem {
+        val item = ChannelListItemEventsSeparator(false)
+        try {
+            ChannelListItemEventsSeparator::class.java.getDeclaredField("key").apply { isAccessible = true }
+                .set(item, "favorites_divider")
+        } catch (_: Throwable) {
+        }
+        return item
     }
 
     /** A made-up category channel named Favorites, for Discord's own category row. */

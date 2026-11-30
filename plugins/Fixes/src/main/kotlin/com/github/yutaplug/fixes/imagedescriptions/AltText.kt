@@ -38,6 +38,7 @@ import com.google.gson.stream.JsonWriter
 import com.lytefast.flexinput.model.Attachment
 import de.robv.android.xposed.XposedBridge
 import com.github.yutaplug.fixes.GsonFields
+import com.github.yutaplug.fixes.parsedExtras
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.StringReader
@@ -66,7 +67,7 @@ internal class AltText :
     private val gson = Gson()
 
     /** Received attachments' descriptions. Equal attachments are the same file, so they share one. */
-    private val descriptions: MutableMap<MessageAttachment, String> = Collections.synchronizedMap(WeakHashMap())
+    private val descriptions: MutableMap<MessageAttachment, String> = parsedExtras(2000)
 
     /** Descriptions written for files in the chat box, by the file's URI. */
     private val drafts: MutableMap<String, String> = Collections.synchronizedMap(HashMap())
