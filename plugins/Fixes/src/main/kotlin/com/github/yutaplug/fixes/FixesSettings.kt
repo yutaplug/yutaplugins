@@ -159,13 +159,13 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     private fun addFix(fix: Fix) {
         val context = requireContext()
-        val replaced = plugin.installedReplaced(fix)
+        val replaced = plugin.enabledReplaced(fix)
         val subtext = buildString {
             fix.disabledReason?.let { append("⚠ ").append(it).append("\n\n") }
             fix.warning?.let { append("⚠ ").append(it).append("\n\n") }
             append(fix.description)
             if (replaced.isNotEmpty()) {
-                append("\n\nReplaces the ").append(names(replaced)).append(" plugin you have installed. Turning this on uninstalls it.")
+                append("\n\nReplaces the ").append(names(replaced)).append(" plugin you have enabled. Turning this on disables it.")
             }
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
         }
@@ -197,7 +197,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     .setOnOkListener {
                         dialog.dismiss()
                         plugin.setFixEnabled(fix, true)
-                        // Redrawn, since the plugin it replaced (and the note about it) is gone.
+                        // Redrawn, since the plugin it replaced is now off (and the note about it is gone).
                         showCategory(fix.category)
                     }.show(parentFragmentManager, "FixConfirm")
             }
@@ -211,7 +211,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         val parts = ArrayList<String>()
         fix.warning?.let { parts.add(it) }
         if (replaced.isNotEmpty()) {
-            parts.add("This uninstalls the ${names(replaced)} plugin, since ${fix.title} replaces it.")
+            parts.add("This disables the ${names(replaced)} plugin, since ${fix.title} replaces it.")
         }
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }
