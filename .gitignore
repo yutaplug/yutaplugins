@@ -1,5 +1,6 @@
 # Build
 /local.properties
+/setup.ps1
 /.kotlin/
 /.gradle/
 /.javatmp/
@@ -17,5 +18,4 @@
 Thumbs.db
 AGENTS.md
 CLAUDE.md
-PLAN.md
 /discord-jadx

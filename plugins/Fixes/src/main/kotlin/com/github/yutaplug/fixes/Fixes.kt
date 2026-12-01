@@ -38,7 +38,13 @@ import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
 import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
+import com.github.yutaplug.fixes.layout.HideFindFriendsFix
+import com.github.yutaplug.fixes.layout.HideGiftButtonFix
+import com.github.yutaplug.fixes.layout.HideInviteButtonFix
+import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
+import com.github.yutaplug.fixes.logs.DebugPageSwapFix
+import com.github.yutaplug.fixes.logs.ImageLoadLog
 import com.github.yutaplug.fixes.markdown.MarkdownLook
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
@@ -68,6 +74,8 @@ import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
 import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
+import com.github.yutaplug.fixes.stuckimages.StuckImagesFix
+import com.github.yutaplug.fixes.taptargets.TapTargetsFix
 import com.github.yutaplug.fixes.textpreview.TextPreviewFix
 import com.github.yutaplug.fixes.audioplayer.AudioPlayerFix
 import com.github.yutaplug.fixes.time.TimeMention
@@ -111,7 +119,6 @@ class Fixes : Plugin() {
         GifStickerFix(),
         TypingMarkdownFix(),
         GifPickerAnimationFix(),
-        GifPickerCacheFix(),
         StickerPickerAnimationFix(),
         MediaPermissionFix(),
         AttachmentPreviewFix(),
@@ -127,6 +134,9 @@ class Fixes : Plugin() {
         ForumPostSwipe(),
         InAppPopupsFix(),
         PluginsFilterFix(),
+        StuckImagesFix(),
+        TapTargetsFix(),
+        DebugPageSwapFix(),
     )
 
     /** Features from newer Discord. On by default. */
@@ -163,7 +173,6 @@ class Fixes : Plugin() {
         AccountSwitcherFix(),
         DisplayNamePronounsFix(),
         VoiceMessagesFix(),
-        MediaGroupsFix(),
         DevicesFix(),
         SkinTonesFix(),
     )
@@ -178,9 +187,21 @@ class Fixes : Plugin() {
         NewBadgesFix(),
         ExpandedSheetsFix(),
         VideoZoomFix(),
+        // Was Essential; made optional and off for everyone.
+        GifPickerCacheFix(),
     )
 
-    internal val fixes: List<Fix> = essential + backports + other
+    /** How the app looks: hidden buttons and other layouts. Off until turned on. */
+    private val layout: List<Fix> = listOf(
+        // A backport, but off for everyone (and only for testing) while images disappearing is looked into.
+        MediaGroupsFix(),
+        HideGiftButtonFix(),
+        HideInviteButtonFix(),
+        HideFindFriendsFix(),
+        OldAudioLayoutFix(),
+    )
+
+    internal val fixes: List<Fix> = essential + backports + other + layout
 
     internal val markdown: ModernMarkdown get() = fixes.first { it is ModernMarkdown } as ModernMarkdown
 
@@ -196,6 +217,7 @@ class Fixes : Plugin() {
         for (fix in essential) fix.category = Category.ESSENTIAL
         for (fix in backports) fix.category = Category.BACKPORTS
         for (fix in other) fix.category = Category.OTHER
+        for (fix in layout) fix.category = Category.LAYOUT
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 
@@ -206,6 +228,10 @@ class Fixes : Plugin() {
         fixes.forEach { it.attach(this, patcher) }
         migrateMarkdownSettings()
         importLegacySettings()
+        turnOffOnce("MediaGroups", MEDIA_GROUPS_TURNED_OFF)
+        turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
+        OldAudioLayoutFix.carryOverOption(settings)
+        ImageLoadLog.patch(patcher)
 
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
         // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).
@@ -394,10 +420,26 @@ class Fixes : Plugin() {
         }
     }
 
+    /**
+     * Turns the fix [id] off once (saved under [doneKey]), also for those who turned it on themselves. For a fix that
+     * had to be pulled; turning it back on afterwards sticks.
+     */
+    private fun turnOffOnce(id: String, doneKey: String) {
+        if (settings.getBool(doneKey, false)) return
+        settings.setBool("enabled_$id", false)
+        settings.setBool(doneKey, true)
+    }
+
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
 
     private companion object {
         const val MARKDOWN_MIGRATED = "markdownSettingsMigrated"
+
+        /** Set once Media groups was turned off for everyone (images could disappear with it). */
+        const val MEDIA_GROUPS_TURNED_OFF = "mediaGroupsTurnedOff"
+
+        /** Set once the GIF and sticker cache was turned off for everyone (it became optional). */
+        const val GIF_CACHE_TURNED_OFF = "gifCacheTurnedOff"
 
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"

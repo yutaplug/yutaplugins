@@ -19,6 +19,7 @@ import com.discord.utilities.embed.EmbedResourceUtils
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.logs.ImageLoadLog
 import b.f.g.e.s as CenterCrop
 
 /** A message's media, in the message's order, with what the grid and the viewer need about each. */
@@ -150,6 +151,7 @@ internal object MediaGrid {
         tile.setBackgroundColor(ThemeUi.color(context, "colorBackgroundSecondary", Color.DKGRAY))
 
         val image = SimpleDraweeView(context)
+        image.tag = ImageLoadLog.TILE_TAG
         MGImages.setScaleType(image, CenterCrop.l)
         tile.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val hidden = isHidden(item, state)

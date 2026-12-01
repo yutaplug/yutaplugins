@@ -23,6 +23,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
 import com.discord.utilities.embed.EmbedResourceUtils
 import com.discord.utilities.images.MGImages
+import b.f.g.e.v as FitCenter
 import com.discord.utilities.textprocessing.DiscordParser
 import com.discord.utilities.textprocessing.MessagePreprocessor
 import com.discord.utilities.textprocessing.MessageRenderContext
@@ -132,7 +133,8 @@ internal class V2Views(
                 val item = items.optJSONObject(index++) ?: continue
                 val media = item.optJSONObject("media") ?: continue
                 val description = item.optString("description")
-                // A single item keeps its own shape, so nothing is cropped; several share the row as squares.
+                // A single item keeps its own shape, so nothing is cropped (like current Discord, also for wide
+                // banners); several share the row as squares.
                 val aspect = if (perRow == 1) aspectOf(media) else 1f
                 val tileWidth = if (perRow == 1) {
                     Math.min(width, (dp(MAX_MEDIA_HEIGHT_DP) * aspect).toInt())
@@ -148,6 +150,8 @@ internal class V2Views(
                 } else {
                     val image = image(media, description)
                     image.setAspectRatio(aspect)
+                    // Fresco's default (center-crop) zoomed in on a picture whose box isn't exactly its shape.
+                    if (perRow == 1) MGImages.setScaleType(image, FitCenter.l)
                     tile = withPlayButton(image, media)
                     params = if (perRow == 1) {
                         LinearLayout.LayoutParams(tileWidth, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -421,11 +425,15 @@ internal class V2Views(
         return attachments?.firstOrNull { field<String>(it, "filename") == name }
     }
 
+    /**
+     * [media]'s width / height (16:9 when it has no size). Only extremes are limited (1:20 to 20:1): a tighter limit
+     * (it was 1:4 to 4:1) made a wide banner's box taller than the picture, so it was shown zoomed in.
+     */
     private fun aspectOf(media: JSONObject): Float {
         val w = media.optInt("width", 0)
         val h = media.optInt("height", 0)
         if (w <= 0 || h <= 0) return 16f / 9f
-        return Math.max(0.25f, Math.min(4f, w.toFloat() / h))
+        return Math.max(0.05f, Math.min(20f, w.toFloat() / h))
     }
 
     /** How many items go in each row: rows of up to three, a single wide one first when it doesn't divide evenly. */

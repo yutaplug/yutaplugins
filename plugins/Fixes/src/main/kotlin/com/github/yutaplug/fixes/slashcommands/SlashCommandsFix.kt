@@ -215,6 +215,10 @@ internal class SlashCommandsFix :
                     }
                     onStoreThread {
                         if (StoreApplicationCommands.`access$getApplicationNonce$p`(store) != nonce) return@onStoreThread
+                        // Discord only shows a channel's apps when the command list's server is unset or 0, or with
+                        // the "Use Application Commands" permission there, which a DM has no entry for. Opening the
+                        // list in a server leaves that server set, so the DM's apps vanished until a restart.
+                        StoreApplicationCommands.`access$setDiscoverGuildId$p`(store, 0L)
                         val builtIns = StoreApplicationCommands.`access$getBuiltInCommandsProvider$p`(store)
                         val list = ArrayList<Application>()
                         list.add(builtIns.frecencyApplication)
@@ -247,7 +251,9 @@ internal class SlashCommandsFix :
                 if (StoreApplicationCommands.`access$isLoadingDiscoveryCommands$p`(store)) return@InsteadHook null
                 val offset = requestPage.field("offset").get(lambda) as Int
                 val limit = requestPage.field("limit").get(lambda) as Int
-                StoreApplicationCommands.`access$setDiscoverGuildId$p`(store, guildId)
+                // 0, not null: Discord only loads more of the list (scrolling) while it's set, and 0 keeps the DM's apps
+                // shown (see the apps request above).
+                StoreApplicationCommands.`access$setDiscoverGuildId$p`(store, 0L)
                 StoreApplicationCommands.`access$setDiscoverApplicationId$p`(store, requestPage.field("applicationId").get(lambda) as Long?)
                 StoreApplicationCommands.`access$setLoadingDiscoveryCommands$p`(store, true)
                 Utils.threadPool.execute {

@@ -20,6 +20,21 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
     /** The varint in field [number], or null. */
     fun number(number: Int): Long? = last(number, VARINT)?.let { Cursor(it.value).varint() }
 
+    /** Every message in field [number], in order: a repeated field, or a map's entries (key 1, value 2). */
+    fun children(number: Int): List<ProtoMessage> {
+        val out = ArrayList<ProtoMessage>()
+        for (field in fields) if (field.number == number && field.wireType == LENGTH) out.add(read(field.value))
+        return out
+    }
+
+    /** The fixed64 in field [number] (little-endian), or null. */
+    fun fixed64(number: Int): Long? = last(number, FIXED64)?.let { field ->
+        var value = 0L
+        var i = 7
+        while (i >= 0) value = (value shl 8) or (field.value[i--].toLong() and 0xFF)
+        value
+    }
+
     /** This message with every field [number] taken out and [field] (whole encoded fields) added at the end. */
     fun replacing(number: Int, field: ByteArray): ProtoMessage {
         val kept = ArrayList<Field>()
@@ -75,6 +90,17 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
 
         /** A whole varint field. */
         fun varint(number: Int, value: Long): ByteArray = join(key(number, VARINT), encode(value))
+
+        /** A whole fixed64 field (little-endian). */
+        fun fixed64(number: Int, value: Long): ByteArray {
+            val bytes = ByteArray(8)
+            var i = 0
+            while (i < 8) {
+                bytes[i] = (value ushr (8 * i)).toByte()
+                i++
+            }
+            return join(key(number, FIXED64), bytes)
+        }
 
         /** A whole message (or bytes) field. */
         fun nested(number: Int, body: ByteArray): ByteArray = join(key(number, LENGTH), encode(body.size.toLong()), body)

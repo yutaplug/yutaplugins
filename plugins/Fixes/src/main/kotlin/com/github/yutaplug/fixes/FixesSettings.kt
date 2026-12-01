@@ -1,10 +1,13 @@
 package com.github.yutaplug.fixes
 
 import android.graphics.Color
+import android.text.Editable
+import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -14,16 +17,22 @@ import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.views.CheckedSetting
+import com.discord.views.SearchInputView
 import com.discord.views.segmentedcontrol.CardSegment
 import com.discord.views.segmentedcontrol.SegmentedControlContainer
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.markdown.MarkdownPage
 import com.github.yutaplug.fixes.logs.AppLog
+import com.github.yutaplug.fixes.logs.DiscordLogOrigin
+import com.github.yutaplug.fixes.logs.LogOutput
+import com.github.yutaplug.fixes.logs.LogReaderPage
+import com.github.yutaplug.fixes.logs.PhoneLogOrigin
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.voice.VoiceChanger
 import com.github.yutaplug.fixes.voice.VoiceChangerPage
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.lytefast.flexinput.R
+import java.util.Locale
 
 /** The plugin settings: a tab per [Category], each with its explanation and its fixes' switches, then Logs. */
 class FixesSettings(private val plugin: Fixes) : SettingsPage() {
@@ -33,6 +42,12 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** The warning about enabled plugins that Fixes replaces, between the tabs and [content]. */
     private lateinit var warning: LinearLayout
 
+    /** What's typed in the search box, lowercase; while it's not empty, matches from every tab show instead of one tab. */
+    private var searching = ""
+
+    /** The tab shown when not searching. */
+    private var openTab = 0
+
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle("Fixes")
@@ -41,20 +56,24 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         linearLayout.setPadding(0, 0, 0, ThemeUi.dp(context, 16))
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
 
+        val searchField = addSearchBox()
+
         val categories = Category.values()
         // A tab per category, then Logs.
         val titles = categories.map { it.title } + LOGS_TITLE
         val saved = plugin.settings.getInt(OPEN_TAB, 0)
         val tabs = SegmentedTabs.make(context, titles)
         // Without the tabs only the first category can be shown.
-        val open = if (tabs != null && saved >= 0 && saved < titles.size) saved else 0
+        openTab = if (tabs != null && saved >= 0 && saved < titles.size) saved else 0
         tabs?.let {
             it.setOnSegmentSelectedChangeListener { index ->
                 it.setSelectedIndex(index)
                 plugin.settings.setInt(OPEN_TAB, index)
-                showTab(index)
+                openTab = index
+                // Picking a tab ends the search (clearing the box redraws).
+                if (searching.isNotEmpty()) searchField?.setText("") else showTab(index)
             }
-            it.a(open)
+            it.a(openTab)
             addView(it)
         }
         warning = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -62,7 +81,76 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         showConflictWarning()
         content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(content)
-        showTab(open)
+        showTab(openTab)
+    }
+
+    /** Discord's own search box (as in its channel picker), above the tabs. Returns its text field. */
+    private fun addSearchBox(): EditText? {
+        val context = requireContext()
+        return try {
+            val box = SearchInputView(context, null)
+            box.setHint("Search options")
+            val field = box.editText as EditText
+            field.addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+                override fun afterTextChanged(text: Editable?) {
+                    val typed = text?.toString() ?: ""
+                    box.b(typed)
+                    val wanted = typed.trim().lowercase(Locale.ROOT)
+                    if (wanted == searching) return
+                    searching = wanted
+                    redraw()
+                }
+            })
+            val side = ThemeUi.dp(context, 12)
+            addView(box)
+            (box.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(side, side, side, ThemeUi.dp(context, 4))
+            field
+        } catch (error: Throwable) {
+            com.aliucord.Logger("Fixes").error("Could not add the search box", error)
+            null
+        }
+    }
+
+    /** Shows the search's matches, or the open tab when not searching. */
+    private fun redraw() {
+        if (searching.isNotEmpty()) showMatches(searching) else showTab(openTab)
+    }
+
+    /** Every fix that matches [wanted] (its name, description, options or the plugins it replaces), under its tab's name. */
+    private fun showMatches(wanted: String) {
+        content.removeAllViews()
+        var found = 0
+        for (category in Category.values()) {
+            val matching = plugin.fixes
+                .filter { it.category == category && matches(it, wanted) }
+                .sortedBy { it.title.lowercase() }
+            if (matching.isEmpty()) continue
+            content.addView(
+                TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title },
+                LinearLayout.LayoutParams(-1, -2),
+            )
+            for (fix in matching) addFix(fix)
+            found += matching.size
+        }
+        if (found == 0) subtext("Nothing matches \"$wanted\".")
+    }
+
+    private fun matches(fix: Fix, wanted: String): Boolean {
+        val words = ArrayList<String>()
+        words.add(fix.title)
+        words.add(fix.description)
+        words.addAll(fix.replaces)
+        for (option in fix.fixOptions) {
+            words.add(option.title)
+            words.add(option.description)
+        }
+        for (choice in fix.fixChoices) words.add(choice.title)
+        for (action in fix.fixActions) words.add(action.title)
+        return words.any { it.lowercase(Locale.ROOT).contains(wanted) }
     }
 
     /**
@@ -108,8 +196,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     if (!isAdded) return@show
                     showConflictWarning()
                     // Redrawn, since the replaced plugins' notes under the switches may be gone.
-                    val tab = plugin.settings.getInt(OPEN_TAB, 0)
-                    if (tab >= 0 && tab < Category.values().size) showTab(tab)
+                    if (searching.isNotEmpty() || openTab < Category.values().size) redraw()
                 }
             }
             (card.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = ThemeUi.dp(context, 8)
@@ -124,57 +211,32 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         if (index < categories.size) showCategory(categories[index]) else showLogs()
     }
 
-    /** The Logs tab: the app's log, to share or save. */
+    /**
+     * The Logs tab. The app's log (a summary of the phone, the app and the plugins, then what everything wrote while
+     * it ran) can be read here, shared, saved or copied; Discord's own debug log opens too. Secrets are hidden.
+     */
     private fun showLogs() {
         content.removeAllViews()
         subtext(
-            "The app's log: what Fixes, your other plugins and Discord write while it runs, including just before " +
-                "a crash. It starts with your phone and Android version, the app's and Fixes' versions, which fixes " +
-                "are on, and your plugins. Send it when something doesn't work.",
+            "The app's log is what Fixes, your other plugins and Discord write while the app runs, including just " +
+                "before a crash, after your phone and Android version, the app's and Fixes' versions, which options " +
+                "are on and your plugins. Send it when something doesn't work. Tokens, passwords, emails, link " +
+                "parameters and IP addresses are hidden; messages and names aren't, so look it over before posting " +
+                "it in public.",
         )
-        row("Share log", "ic_share_24dp") {
-            // The screen this page is in, taken now: the share sheet is opened from it once the log is ready.
-            val screen = requireActivity()
-            withLog({ text -> AppLog.shareIntent(screen, text) }) { intent ->
-                logsLogger.info("Opening the share sheet")
-                screen.startActivity(intent)
-            }
+        // Collected off the main thread, so with the app context taken now.
+        val appContext = requireContext().applicationContext
+        val phoneLog = { AppLog.collect(appContext, plugin) }
+        row("Read the app log", "ic_visibility_white_24dp") {
+            Utils.openPageWithProxy(requireContext(), LogReaderPage(PhoneLogOrigin(plugin)))
         }
-        row("Save log to Downloads", "ic_file_download_white_24dp") {
-            val context = requireContext().applicationContext
-            withLog({ text -> AppLog.save(context, text) }) { name -> Utils.showToast("Saved to Downloads/$name", true) }
+        row("Read the debug log", "ic_text_channel_white_24dp") {
+            Utils.openPageWithProxy(requireContext(), LogReaderPage(DiscordLogOrigin()))
         }
+        row("Share log", "ic_share_24dp") { LogOutput.share(requireActivity(), "fixes-log", phoneLog) }
+        row("Save log to Downloads", "ic_file_download_white_24dp") { LogOutput.save(requireContext(), "fixes-log", phoneLog) }
+        row("Copy log", "ic_copy_24dp") { LogOutput.copy(requireContext(), "Fixes log", phoneLog) }
     }
-
-    /**
-     * Collects the log and runs [background] with it off the main thread, then [then] with its result on the main
-     * thread. Failures are logged and shown.
-     */
-    private fun <T> withLog(background: (String) -> T, then: (T) -> Unit) {
-        val context = requireContext().applicationContext
-        Utils.showToast("Collecting the log...")
-        Utils.threadPool.execute {
-            var result: T? = null
-            var failed: Throwable? = null
-            try {
-                result = background(AppLog.collect(context, plugin))
-            } catch (e: Throwable) {
-                failed = e
-            }
-            Utils.mainThread.post {
-                try {
-                    failed?.let { throw it }
-                    @Suppress("UNCHECKED_CAST")
-                    then(result as T)
-                } catch (e: Throwable) {
-                    logsLogger.error("Could not share or save the log", e)
-                    Utils.showToast("Could not get the log: ${e.message ?: e.javaClass.simpleName}", true)
-                }
-            }
-        }
-    }
-
-    private val logsLogger = com.aliucord.Logger("Fixes/Logs")
 
     private fun showCategory(category: Category) {
         content.removeAllViews()
@@ -208,7 +270,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 val confirm = confirmation(fix, replaced)
                 if (!checked || confirm == null) {
                     plugin.setFixEnabled(fix, checked)
-                    if (checked && replaced.isNotEmpty()) showCategory(fix.category)
+                    if (checked && replaced.isNotEmpty()) redraw()
                     return@setOnCheckedListener
                 }
                 // Stays off until it's confirmed.
@@ -224,7 +286,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                         dialog.dismiss()
                         plugin.setFixEnabled(fix, true)
                         // Redrawn, since the plugin it replaced is now off (and the note about it is gone).
-                        showCategory(fix.category)
+                        redraw()
                     }.show(parentFragmentManager, "FixConfirm")
             }
         }

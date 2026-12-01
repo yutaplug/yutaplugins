@@ -27,6 +27,9 @@ import com.google.gson.JsonElement
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonWriter
+import rx.Subscription
+import rx.functions.Action1
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -94,6 +97,11 @@ internal class LeaderboardMessagesFix :
             byId.clear()
         }
         requested.clear()
+        synchronized(waitingRows) {
+            for (watch in userWatches.values) watch.unsubscribe()
+            userWatches.clear()
+            waitingRows.clear()
+        }
     }
 
     private fun patchParsing() {
@@ -174,9 +182,9 @@ internal class LeaderboardMessagesFix :
         val nameColor = ColorCompat.getThemedColor(context, Utils.getResId("colorHeaderPrimary", "attr"))
 
         val text = SpannableStringBuilder(template)
-        replaceName(text, LeaderboardEvent.NAME, event.userId, guildId, channelId, nameColor)
+        replaceName(item, text, LeaderboardEvent.NAME, event.userId, guildId, channelId, nameColor)
         if (event.event == LeaderboardEvent.LEADER_CHANGED) {
-            replaceName(text, LeaderboardEvent.PREVIOUS_NAME, event.secondaryUserId, guildId, channelId, nameColor)
+            replaceName(item, text, LeaderboardEvent.PREVIOUS_NAME, event.secondaryUserId, guildId, channelId, nameColor)
         }
         textView.text = text
 
@@ -189,8 +197,14 @@ internal class LeaderboardMessagesFix :
         }
     }
 
-    /** Puts the user's server name where [placeholder] is, in their role color, opening their profile. */
+    /**
+     * Puts the user's server name where [placeholder] is, in their role color, opening their profile. A user the app
+     * hasn't loaded (not an author of a loaded message, or not a member Discord sent yet) is asked for, shows as
+     * "Unknown User" until then, and [item]'s row is drawn again once they arrive: Discord only redraws rows for
+     * their messages' authors, so the name used to stay empty.
+     */
     private fun replaceName(
+        item: WidgetChatListAdapterItemSystemMessage,
         text: SpannableStringBuilder,
         placeholder: String,
         userId: Long?,
@@ -203,15 +217,65 @@ internal class LeaderboardMessagesFix :
         if (start < 0) return
         val member = if (userId == null) null else StoreStream.getGuilds().members[guildId]?.get(userId)
         val user = if (userId == null) null else StoreStream.getUsers().users[userId]
-        if (userId != null && user == null) requestMember(guildId, userId)
+        if (userId != null && user == null) {
+            requestMember(guildId, userId)
+            redrawWhenLoaded(item, userId)
+        }
         val name = member?.nick?.takeIf { it.trim().isNotEmpty() }
             ?: user?.globalName?.takeIf { it.trim().isNotEmpty() }
             ?: user?.username
-            ?: ""
+            ?: UNKNOWN_USER
         text.replace(start, start + placeholder.length, name)
-        if (userId == null || name.isEmpty()) return
+        if (userId == null || user == null) return
         val span = NameSpan(userId, channelId, guildId, GuildMember.getColor(member, defaultColor))
         text.setSpan(span, start, start + name.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+
+    /** Rows waiting for a user to load, by user ID, and the one subscription per user that tells them. */
+    private val waitingRows = HashMap<Long, MutableList<WeakReference<WidgetChatListAdapterItemSystemMessage>>>()
+    private val userWatches = HashMap<Long, Subscription>()
+
+    private fun redrawWhenLoaded(item: WidgetChatListAdapterItemSystemMessage, userId: Long) {
+        synchronized(waitingRows) {
+            val rows = waitingRows.getOrPut(userId) { ArrayList() }
+            if (rows.none { it.get() === item }) rows.add(WeakReference(item))
+            if (userWatches.containsKey(userId)) return
+        }
+        try {
+            var watch: Subscription? = null
+            watch = StoreStream.getUsers().observeUser(userId).W(
+                Action1 { user ->
+                    if (user == null) return@Action1
+                    watch?.unsubscribe()
+                    Utils.mainThread.post { redrawRows(userId) }
+                },
+                Action1<Throwable> { },
+            )
+            synchronized(waitingRows) {
+                // The user can be there already (the watch then ran during W, before watch was set).
+                if (waitingRows.containsKey(userId)) userWatches[userId] = watch else watch.unsubscribe()
+            }
+        } catch (error: Throwable) {
+            logger.error("Could not wait for a leaderboard user", error)
+        }
+    }
+
+    /** Draws the rows that showed "Unknown User" for [userId] again, now that the user is loaded. */
+    private fun redrawRows(userId: Long) {
+        val rows = synchronized(waitingRows) {
+            userWatches.remove(userId)?.unsubscribe()
+            waitingRows.remove(userId)
+        } ?: return
+        for (ref in rows) {
+            val item = ref.get() ?: continue
+            val position = item.adapterPosition
+            if (position < 0) continue
+            try {
+                WidgetChatListAdapterItemSystemMessage.`access$getAdapter$p`(item).notifyItemChanged(position)
+            } catch (error: Throwable) {
+                logger.error("Could not redraw a leaderboard message", error)
+            }
+        }
     }
 
     /** Loads a user who isn't cached, like Discord does for message authors; the row updates when they arrive. */
@@ -284,6 +348,9 @@ internal class LeaderboardMessagesFix :
         const val KEY = "guild_space_data"
         const val MAX_MESSAGES = 500
         const val MAX_PENDING = 100
+
+        /** What Discord shows for a user it can't find. */
+        const val UNKNOWN_USER = "Unknown User"
 
         /** Fields only Discord's message models have, to tell their Gson adapters apart. */
         val MESSAGE_FIELDS = arrayOf("referenced_message", "mention_everyone", "sticker_items", "role_subscription_data")

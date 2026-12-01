@@ -25,7 +25,7 @@ import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.AttachmentCardSlots
 import com.github.yutaplug.fixes.Fix
-import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.ThemeUi
 import com.google.android.exoplayer2.ui.DefaultTimeBar
 import com.google.android.exoplayer2.ui.PlayerControlView
@@ -49,17 +49,6 @@ internal class AudioPlayerFix :
         "Play audio files and voice messages sent in chat right in the chat, with a seek bar, like newer Discord.",
     ) {
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
-
-    /** Audio files show newer Discord's way (a round play button, seek bar and time, the name under it) unless this is on. */
-    private val oldLayoutOption = FixOption(
-        "audioPlayerOldLayout",
-        "Old layout",
-        "Shows audio files as their file card with a player bar under it, instead of newer Discord's round play " +
-            "button with the file's name under it.",
-        false,
-    )
-
-    override val fixOptions get() = listOf(oldLayoutOption)
 
     @Volatile private var running = false
 
@@ -108,7 +97,9 @@ internal class AudioPlayerFix :
 
     private fun bind(row: View, file: MessageAttachment) {
         val card = row.findViewById<ViewGroup>(cardId) ?: return
-        val newer = !isOptionOn(oldLayoutOption)
+        // Newer Discord's look (a round play button, seek bar and time, the name under it) unless the Layout tab's
+        // "Old audio player layout" is on.
+        val newer = !OldAudioLayoutFix.active
         // The other layout's bar, from before the option changed (rows are reused), goes away.
         (card.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG) as? PlayerBar)?.let { hide(it) }
         val bar = AttachmentCardSlots.slot(card, if (newer) NEWER_SLOT_TAG else SLOT_TAG) { PlayerBar(card.context, newer) } as? PlayerBar ?: return
@@ -173,9 +164,15 @@ internal class AudioPlayerFix :
     private fun showPlaying(bar: PlayerBar) {
         val previous = shownIn?.get()
         if (previous != null && previous !== bar) showIdle(previous)
-        bar.controls.setPlayer(player?.f)
+        // Shown before it gets the player: the controls only pick play or pause (and update the rest) while they're
+        // visible and attached, so given the player while hidden, both icons showed on top of each other until the
+        // audio started playing.
         bar.controls.visibility = View.VISIBLE
         bar.idle.visibility = View.GONE
+        bar.controls.setPlayer(player?.f)
+        bar.controls.j()
+        // A row being drawn again (scrolled back) isn't attached yet: once more when it is.
+        bar.controls.post { if (shownIn?.get() === bar) bar.controls.j() }
         shownIn = WeakReference(bar)
     }
 

@@ -39,6 +39,13 @@ internal object CommandIndex {
     class Loaded(val apps: List<App>, val complete: Boolean)
 
     private val cache = ConcurrentHashMap<String, Cached>()
+
+    /** One lock per index, so it's downloaded once at a time. */
+    private val locks = ConcurrentHashMap<String, Any>()
+
+    /** When Discord allows asking for an index again after rate limiting it (elapsedRealtime). */
+    private val limitedUntil = ConcurrentHashMap<String, Long>()
+
     private val logger = Logger("Fixes/SlashCommands")
 
     /** Where the last copy of each index is kept, so commands show right after starting even when loading fails. */
@@ -48,7 +55,10 @@ internal object CommandIndex {
         saved = folder
     }
 
-    fun clear() = cache.clear()
+    fun clear() {
+        cache.clear()
+        limitedUntil.clear()
+    }
 
     /**
      * The apps with commands usable at [place], ordered by name (as Discord orders the apps it lists, so the
@@ -133,11 +143,34 @@ internal object CommandIndex {
      * limits, often right after starting), the last copy is used, from memory or from the disk.
      */
     private fun get(route: String, refresh: Boolean): Got {
-        val cached = cache[route]
-        if (cached != null) {
-            val age = SystemClock.elapsedRealtime() - cached.at
-            if (age < REUSE_MS || (!refresh && age < MAX_AGE_MS)) return Got(cached.json, true)
+        fresh(route, refresh)?.let { return it }
+        // Discord asks for several things at once (the apps, recently used commands, a page): one download per
+        // index, the others wait for it and use its result, instead of each asking and being rate limited.
+        val lock = locks.getOrPut(route) { Any() }
+        synchronized(lock) {
+            fresh(route, refresh)?.let { return it }
+            return download(route)
         }
+    }
+
+    /** The index from memory when it's recent enough, else null. */
+    private fun fresh(route: String, refresh: Boolean): Got? {
+        val cached = cache[route] ?: return null
+        val age = SystemClock.elapsedRealtime() - cached.at
+        return if (age < REUSE_MS || (!refresh && age < MAX_AGE_MS)) Got(cached.json, true) else null
+    }
+
+    /** The last copy (memory, then disk), marked not current so the caller asks again later. */
+    private fun lastCopy(route: String): Got? {
+        val json = cache[route]?.json ?: read(route) ?: return null
+        return Got(json, false)
+    }
+
+    private fun download(route: String): Got {
+        val cached = cache[route]
+        // Still rate limited: Discord isn't asked again before it said to, the last copy shows right away.
+        val until = limitedUntil[route] ?: 0L
+        if (SystemClock.elapsedRealtime() < until) lastCopy(route)?.let { return it }
         var tries = 0
         while (true) {
             tries++
@@ -168,7 +201,10 @@ internal object CommandIndex {
                             1.0
                         }
                         waitMs = (retryAfter * 1000).toLong() + 100
+                        limitedUntil[route] = SystemClock.elapsedRealtime() + waitMs
                         logger.warn("$route: rate limited for ${retryAfter}s")
+                        // With a copy to show, it shows now (the caller asks again later) instead of after the wait.
+                        lastCopy(route)?.let { return it }
                     }
                     status >= 500 -> waitMs = 1000L * tries
                     else -> logger.warn("$route: HTTP $status")
@@ -285,7 +321,7 @@ internal object CommandIndex {
 
     private const val USER_INDEX = "/users/@me/application-command-index"
     private const val MAX_AGE_MS = 60_000L
-    private const val REUSE_MS = 10_000L
+    private const val REUSE_MS = 30_000L
     private const val MAX_TRIES = 3
     private const val MAX_WAIT_MS = 10_000L
 
