@@ -398,7 +398,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
      * order: channels without a category first, then by category, text channels before voice ones.
      */
     private fun favoriteChannels(): Map<Long, List<Channel>> {
-        val byGuild = ChannelListParts.favoritesByGuild()
+        val byGuild = FavoriteList.byGuild()
         if (byGuild.isEmpty()) return emptyMap()
         val channels = StoreStream.getChannels()
         val permissions = StoreStream.getPermissions().permissionsByChannel
@@ -430,10 +430,10 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun isFavorite(channel: Channel): Boolean {
         val guildId = channel.i()
         if (guildId == 0L) return false
-        if (ChannelListParts.isFavorited(guildId, channel.k())) return true
+        if (FavoriteList.isFavorite(channel.k())) return true
         // A thread opened from a favorite channel.
         val parent = channel.u()
-        return channel.D() in THREAD_TYPES && parent != 0L && ChannelListParts.isFavorited(guildId, parent)
+        return channel.D() in THREAD_TYPES && parent != 0L && FavoriteList.isFavorite(parent)
     }
 
     private fun isMuted(guildId: Long, channelId: Long): Boolean = try {
@@ -464,6 +464,9 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         showServerListAgain()
         if (open) ChannelListParts.refreshList()
     }
+
+    /** The favorites list changed (loaded, saved, or changed on another device). */
+    fun favoritesChanged() = refreshSoon()
 
     /** Redraws the star (and Favorites' channels while open) soon, once for a burst of store updates. */
     private fun refreshSoon() {
@@ -568,26 +571,23 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     }
 
     private fun confirmReset(activity: FragmentActivity) {
-        val favorites = ChannelListParts.favoritesByGuild()
+        val favorites = FavoriteList.byGuild()
         val count = favorites.values.sumBy { it.size }
         if (count == 0) return
         val dialog = ConfirmDialog()
             .setTitle("Reset Favorites")
             .setDescription(
                 "Unfavorite all $count ${if (count == 1) "channel" else "channels"}? They're removed from Favorites " +
-                    "and from the top of their servers, on all your devices.",
+                    "on all your devices. Pinned channels stay pinned.",
             )
             .setIsDangerous(true)
         dialog.setOnOkListener {
             dialog.dismiss()
             setOpen(false)
-            var failed: String? = null
-            var left = favorites.size
-            for ((guildId, channelIds) in favorites) {
-                ChannelListParts.unfavoriteAll(guildId, channelIds) { error ->
-                    if (error != null) failed = error
-                    if (--left == 0 && failed != null) Utils.showToast("Couldn't reset some favorites: $failed")
-                }
+            val all = ArrayList<Long>()
+            for (ids in favorites.values) all.addAll(ids)
+            FavoriteList.set(all, false) { error ->
+                if (error != null) Utils.showToast("Couldn't reset your favorites: $error")
             }
         }
         dialog.show(activity.supportFragmentManager, "FixesResetFavorites")

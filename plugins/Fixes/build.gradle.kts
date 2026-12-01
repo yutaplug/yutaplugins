@@ -1,7 +1,7 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.13"
-description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports and Other, and each can be turned on or off in the plugin settings."
+version = "1.1.14"
+description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
     namespace = "com.github.yutaplug.fixes"
@@ -10,6 +10,25 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.14
+        * Settings: a search box above the tabs finds any option, and a new Layout tab holds options for how the app looks
+        * Layout: Hide gift button, Hide invite button, Hide Find your friends (replace the LayoutController plugin), and Old audio player layout (was the Audio player's option)
+        * Pinned and favorite channels: kept apart like desktop. Pin a channel to the top of its server, or favorite it to see it in the Favorites server, from the sheet that opens when you hold it. An option makes favorites also pinned. Channels favorited before are now pinned
+        * Pinned DMs: the pin now sits at the right end of the row
+        * Logs: read the app log or Discord's debug log in the app, with search, a level filter and a copy button on each entry, and copy the log. Tokens, passwords, emails, link parameters and IP addresses are hidden from shared logs
+        * Debug log: new fix (replaces the Logcat plugin). Aliucord's Open Debug Log opens the new debug log
+        * Images stuck loading: new fix. Images and videos no longer stay empty until a restart when a download stalls
+        * Tapping emojis and links: new fix. Tapping an emoji, link or mention no longer opens the one next to it
+        * Media groups: off for everyone for now while images disappearing is looked into (it can be turned on in the Layout tab, for testing)
+        * GIF and sticker cache: now optional (Other), and off
+        * Slash commands: no longer take seconds to show when Discord rate limits them, and bot commands no longer disappear from DMs
+        * Soundboard: now in DM and group calls too
+        * Newer emojis: options for the newer or older look of 🥺 and 🥹
+        * Leaderboard messages: names of users that weren't loaded show once they are, instead of staying blank
+        * Audio player: fixed the play and pause icons showing on top of each other while loading
+        * Bot message layouts: fixed single wide images showing zoomed in
+        * Hide gift button keeps the attach button instead of folding it behind an arrow while typing
+
         # 1.1.13
         * Voice messages: new backport (replaces the VoiceMessages plugin). A microphone button by the chat box records a voice message or turns an audio file into one. It can sit inside the chat box, or be hidden and replaced by the /voice command
         * Media groups: new backport (replaces the GroupMedia plugin). A message's images and videos show together in a grid. Opening one shows them all along the bottom, and you can swipe between them. Works with spoilers

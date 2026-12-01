@@ -7,6 +7,7 @@ import com.discord.models.domain.emoji.ModelEmojiUnicode
 import com.discord.stores.StoreEmoji
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import java.io.InputStreamReader
 
 /**
@@ -27,6 +28,24 @@ internal class NewEmojisFix :
         requiresRestart = true,
     ) {
     override val alsoReplaces get() = listOf("NewEmojis_")
+
+    /** 🥺: 126.21 has its own (older) picture of it; this loads today's, like current Discord. */
+    private val newPleading = FixOption(
+        "newEmojisNewPleading",
+        "Newer 🥺",
+        "Shows 🥺 (pleading face) the way current Discord draws it, instead of this version's older picture.",
+        true,
+    )
+
+    /** 🥹: newer than 126.21, so it always comes from Twemoji; off, from Twemoji 14, the look it first had. */
+    private val newHoldingTears = FixOption(
+        "newEmojisNewHoldingTears",
+        "Newer 🥹",
+        "Shows 🥹 (face holding back tears) the way current Discord draws it. Off, it keeps its first, older look.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(newPleading, newHoldingTears)
 
     private val store get() = StoreStream.getEmojis()
 
@@ -137,7 +156,11 @@ internal class NewEmojisFix :
      * (`res:///0` when there's none); Twemoji's use `-` and leave out FE0F unless the emoji is a ZWJ sequence.
      */
     private fun withTwemoji(uri: String?, codePoints: String?): String? {
-        if (uri != MISSING || codePoints == null || codePoints.isEmpty()) return uri
+        if (codePoints == null || codePoints.isEmpty()) return uri
+        // The two emojis with a choice of look.
+        if (codePoints == PLEADING && isOptionOn(newPleading)) return "$TWEMOJI$PLEADING.png"
+        if (codePoints == HOLDING_TEARS && !isOptionOn(newHoldingTears)) return "$FIRST_TWEMOJI$HOLDING_TEARS.png"
+        if (uri != MISSING) return uri
         val parts = codePoints.split('_')
         val kept = if (parts.contains("200d")) parts else parts.filter { it != "fe0f" }
         return TWEMOJI + kept.joinToString("-") + ".png"
@@ -146,6 +169,11 @@ internal class NewEmojisFix :
     private companion object {
         const val MISSING = "res:///0"
         const val TWEMOJI = "https://cdn.jsdelivr.net/gh/jdecked/twemoji@17.0.3/assets/72x72/"
+
+        /** Twemoji 14, where 🥹 first came in (its first look). */
+        const val FIRST_TWEMOJI = "https://cdn.jsdelivr.net/gh/twitter/twemoji@14.0.2/assets/72x72/"
+        const val PLEADING = "1f97a"
+        const val HOLDING_TEARS = "1f979"
         val TONE_NAMES = listOf("light_skin_tone", "medium_light_skin_tone", "medium_skin_tone", "medium_dark_skin_tone", "dark_skin_tone")
     }
 }

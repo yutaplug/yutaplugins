@@ -26,6 +26,8 @@ internal class MediaGroupsFix :
         "Media groups",
         "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
             "the bottom, and you can swipe between them. Works with spoilers.",
+        warning = "Media groups is turned off for now: images and videos may disappear from the chat with it on. " +
+            "Only turn it on to help test it. If an image disappears, send your log from the Logs tab.",
     ) {
     override val alsoReplaces get() = listOf("GroupMedia")
 
@@ -83,12 +85,14 @@ internal class MediaGroupsFix :
         val first = entries.firstOrNull { it is AttachmentEntry } as? AttachmentEntry ?: return null
         val media = MediaGrid.mediaOf(first.message)
         if (media.size < 2) return null
-        val ids = HashSet<Long>()
-        for (item in media) ids.add(item.attachment.d())
-        val kept = media[0].attachment.d()
+        // MessageAttachment has no getter for its id (`d()` is its size, which two files can share), so the url tells
+        // attachments apart.
+        val urls = HashSet<String>()
+        for (item in media) urls.add(item.attachment.f())
+        val kept = media[0].attachment.f()
         return entries.filter { entry ->
-            val id = (entry as? AttachmentEntry)?.attachment?.d() ?: return@filter true
-            id !in ids || id == kept
+            val url = (entry as? AttachmentEntry)?.attachment?.f() ?: return@filter true
+            url !in urls || url == kept
         }
     }
 
@@ -97,7 +101,7 @@ internal class MediaGroupsFix :
         val inline = layout.findViewById<InlineMediaView>(Utils.getResId("chat_list_item_attachment_inline_media", "id")) ?: return
         var grid = layout.findViewWithTag<FrameLayout>(GRID_TAG)
         val media = if (inlineMedia()) MediaGrid.mediaOf(entry.message) else emptyList()
-        if (media.size < 2 || media[0].attachment.d() != entry.attachment.d()) {
+        if (media.size < 2 || media[0].attachment.f() != entry.attachment.f()) {
             grid?.visibility = View.GONE
             return
         }

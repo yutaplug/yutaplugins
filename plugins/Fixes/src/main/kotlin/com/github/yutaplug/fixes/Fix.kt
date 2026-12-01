@@ -21,6 +21,11 @@ internal enum class Category(val title: String, val explanation: String) {
         "Other",
         "Optional changes to how the app works. They're all off until you turn them on.",
     ),
+    LAYOUT(
+        "Layout",
+        "Changes to how the app looks: hide buttons you don't use, and other layouts. They're all off until you " +
+            "turn them on.",
+    ),
 }
 
 /**
@@ -52,8 +57,8 @@ internal abstract class Fix(
     var category = Category.ESSENTIAL
         internal set
 
-    /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): all but [Category.OTHER]. */
-    val enabledByDefault: Boolean get() = category != Category.OTHER
+    /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential and Backports. */
+    val enabledByDefault: Boolean get() = category == Category.ESSENTIAL || category == Category.BACKPORTS
 
     val settings: SettingsAPI get() = plugin.settings
     val resources: Resources? get() = plugin.resources

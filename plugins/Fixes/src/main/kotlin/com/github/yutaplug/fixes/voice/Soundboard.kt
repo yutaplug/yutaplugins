@@ -521,8 +521,11 @@ internal class Soundboard(
         button.backgroundTintList = ColorStateList.valueOf(ColorCompat.getColor(view.context, Utils.getResId("white_alpha_24", "color")))
         button.imageTintList = ColorStateList.valueOf(Color.WHITE)
         val channel = call.channel
-        val usable = running && call.isConnected && channel.i() != 0L && !ChannelUtils.D(channel) &&
-            has(channel.k(), USE_SOUNDBOARD)
+        // DM and group DM calls (no server) have the soundboard too, like current Discord: there are no permissions
+        // there, so anyone in the call can use it. Stage channels don't.
+        val privateCall = channel.i() == 0L
+        val usable = running && call.isConnected && !ChannelUtils.D(channel) &&
+            (privateCall || has(channel.k(), USE_SOUNDBOARD))
         button.visibility = if (usable) View.VISIBLE else View.GONE
         button.setOnClickListener { v -> openSheet(v.context, channel.k(), channel.i()) }
         configureOptions(view, usable)
@@ -695,7 +698,8 @@ internal class Soundboard(
         s.channelId = channelId
         s.guildId = guildId
         s.premium = premium
-        s.externalAllowed = has(channelId, USE_EXTERNAL_SOUNDS)
+        // A DM call has no server to forbid other servers' sounds, so they only need Nitro there.
+        s.externalAllowed = guildId == 0L || has(channelId, USE_EXTERNAL_SOUNDS)
         sheet = WeakReference(s)
         s.show(activity.supportFragmentManager, "Soundboard")
     }
@@ -775,12 +779,13 @@ internal class Soundboard(
         }
     }
 
-    /** The picker's sections: Discord's default sounds, this server's, then every other server's. */
+    /** The picker's sections: Discord's default sounds, this server's (none in a DM call), then every other server's. */
     fun sections(guildId: Long): List<Pair<String, List<Sound>?>> {
         val out = ArrayList<Pair<String, List<Sound>?>>()
         val guilds = StoreStream.getGuilds()
         out.add("Default" to defaults)
-        out.add((guilds.getGuild(guildId)?.name ?: "This server") to guildSounds[guildId]?.values?.toList())
+        // In a DM call there's no "this server" (its list would stay loading forever).
+        if (guildId != 0L) out.add((guilds.getGuild(guildId)?.name ?: "This server") to guildSounds[guildId]?.values?.toList())
         for ((id, sounds) in guildSounds) {
             if (id == guildId || sounds.isEmpty()) continue
             val name = guilds.getGuild(id)?.name ?: continue

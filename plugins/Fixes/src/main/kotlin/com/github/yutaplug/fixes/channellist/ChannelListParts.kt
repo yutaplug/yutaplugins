@@ -23,12 +23,13 @@ internal object ChannelListParts {
     private val logger = Logger("Fixes/ChannelList")
 
     /**
-     * The FAVORITED flag of a channel's notification override. Official Discord keeps favorite channels and pinned
-     * DMs with it (DMs in the private channels' settings, server id 0), so both sync with the official apps.
+     * The FAVORITED flag of a channel's notification override: what pins a channel to the top of its server's list,
+     * or a DM to the top of the DM list (DMs in the private channels' settings, server id 0), synced with the official
+     * apps. Favorites (the Favorites server) are separate, in the account's settings ([FavoriteList]).
      */
     const val FAVORITED = 1 shl 11
 
-    /** Favorites changed here and not yet confirmed by Discord's settings store, by channel id. */
+    /** Pins changed here and not yet confirmed by Discord's settings store, by channel id. */
     private val pending = ConcurrentHashMap<Long, Boolean>()
 
     // region rows
@@ -89,9 +90,9 @@ internal object ChannelListParts {
 
     // endregion
 
-    // region favorites
+    // region pins
 
-    fun isFavorited(guildId: Long, channelId: Long): Boolean {
+    fun isPinned(guildId: Long, channelId: Long): Boolean {
         val stored = flags(guildId, channelId) and FAVORITED != 0
         val wanted = pending[channelId] ?: return stored
         if (wanted == stored) pending.remove(channelId)
@@ -105,13 +106,13 @@ internal object ChannelListParts {
     }
 
     /**
-     * Favorites or unfavorites a channel ([guildId] 0 for DMs), like official Discord. The channel list updates when
+     * Pins or unpins a channel ([guildId] 0 for DMs), like official Discord. The channel list updates when
      * Discord's settings store gets the change back from the gateway. [done] gets an error message, or null.
      */
-    fun setFavorited(context: Context, guildId: Long, channelId: Long, favorited: Boolean, done: (String?) -> Unit) {
+    fun setPinned(context: Context, guildId: Long, channelId: Long, pinned: Boolean, done: (String?) -> Unit) {
         val old = flags(guildId, channelId)
-        val flags = if (favorited) old or FAVORITED else old and FAVORITED.inv()
-        pending[channelId] = favorited
+        val flags = if (pinned) old or FAVORITED else old and FAVORITED.inv()
+        pending[channelId] = pinned
         refreshList()
         Utils.threadPool.execute {
             val override = RestAPIParams.UserGuildSettings.ChannelOverride(null, flags)
@@ -126,10 +127,10 @@ internal object ChannelListParts {
     }
 
     /**
-     * Every favorited server channel, by server: the FAVORITED overrides in Discord's settings store, with the
+     * Every pinned server channel, by server: the FAVORITED overrides in Discord's settings store, with the
      * changes made here that it hasn't confirmed yet.
      */
-    fun favoritesByGuild(): Map<Long, Set<Long>> {
+    fun pinnedByGuild(): Map<Long, Set<Long>> {
         val found = HashMap<Long, MutableSet<Long>>()
         val settings = try {
             StoreStream.getUserGuildSettings().guildSettings
@@ -152,8 +153,8 @@ internal object ChannelListParts {
         return found
     }
 
-    /** Unfavorites [channelIds] of one server in a single request. [done] gets an error message, or null. */
-    fun unfavoriteAll(guildId: Long, channelIds: Collection<Long>, done: (String?) -> Unit) {
+    /** Unpins [channelIds] of one server in a single request. [done] gets an error message, or null. */
+    fun unpinAll(guildId: Long, channelIds: Collection<Long>, done: (String?) -> Unit) {
         val overrides = HashMap<Long, RestAPIParams.UserGuildSettings.ChannelOverride>()
         for (channelId in channelIds) {
             overrides[channelId] = RestAPIParams.UserGuildSettings.ChannelOverride(null, flags(guildId, channelId) and FAVORITED.inv())
@@ -165,7 +166,7 @@ internal object ChannelListParts {
             val (_, error) = RestAPI.getApi().updateUserGuildSettings(guildId, body).await()
             if (error != null) {
                 channelIds.forEach { pending.remove(it) }
-                logger.error("Couldn't unfavorite the channels of server $guildId", error)
+                logger.error("Couldn't unpin the channels of server $guildId", error)
                 refreshList()
             }
             Utils.mainThread.post { done(error?.let { it.message ?: "unknown error" }) }

@@ -60,15 +60,15 @@ internal object AppLog {
     }
 
     /** Saves [text] to Downloads; returns the file's name. */
-    fun save(context: Context, text: String): String = RefreshLog.saveToDownloads(context, text, PREFIX)
+    fun save(context: Context, text: String, stem: String = PREFIX): String = RefreshLog.saveToDownloads(context, text, stem)
 
     /** Writes [text] to a file only the share sheet's pick can read, and returns the intent that shares it. */
-    fun shareIntent(context: Context, text: String): Intent {
+    fun shareIntent(context: Context, text: String, stem: String = PREFIX): Intent {
         // Discord's FileProvider serves the app's files folder ("files-path" in its file_paths).
         val folder = File(context.filesDir, "fixes-logs")
         folder.listFiles()?.forEach { it.delete() }
         if (!folder.isDirectory) folder.mkdirs()
-        val file = File(folder, "$PREFIX-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt")
+        val file = File(folder, "$stem-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt")
         file.writeText(text)
         val uri = FileProvider.getUriForFile(context, providerAuthority(context), file)
         val send = Intent(Intent.ACTION_SEND)
