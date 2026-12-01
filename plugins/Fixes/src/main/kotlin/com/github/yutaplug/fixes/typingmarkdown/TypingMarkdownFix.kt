@@ -31,7 +31,7 @@ internal class TypingMarkdownFix :
         "TypingMarkdown",
         "Markdown while typing",
         "Shows Markdown in the chat box as you type, like Discord on desktop: bold, italics, underline, " +
-            "strikethrough, code, spoilers and headings, with the formatting characters faded.",
+            "strikethrough, code, spoilers, headings and links, with the formatting characters faded.",
     ) {
     override val alsoReplaces get() = listOf("BetterMarkdown")
 
@@ -99,6 +99,7 @@ internal class TypingMarkdownFix :
         val codeBox = ThemeUi.color(ctx, "theme_chat_code", Color.argb(60, 128, 128, 128))
         val spoilerBox = ThemeUi.color(ctx, "theme_chat_spoiler_bg", Color.argb(90, 0, 0, 0))
         val muted = ThemeUi.color(ctx, "colorTextMuted", Color.GRAY)
+        val link = ThemeUi.color(ctx, "colorTextLink", Color.rgb(0, 168, 252))
         for (mark in marks) {
             if (mark.end <= mark.start) continue
             val looks: Array<Ours> = when (mark.style) {
@@ -113,6 +114,7 @@ internal class TypingMarkdownFix :
                 TypedMarkdown.Style.HEADING_2 -> arrayOf(Bold(), Size(1.15f))
                 TypedMarkdown.Style.HEADING_3 -> arrayOf(Bold())
                 TypedMarkdown.Style.SUBTEXT -> arrayOf(Size(0.85f), Tint(muted))
+                TypedMarkdown.Style.LINK -> arrayOf(Tint(link))
                 else -> emptyArray()
             }
             for (look in looks) text.setSpan(look, mark.start, mark.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

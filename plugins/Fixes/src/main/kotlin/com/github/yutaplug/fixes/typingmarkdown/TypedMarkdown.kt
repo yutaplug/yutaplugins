@@ -23,8 +23,9 @@ internal object TypedMarkdown {
         const val HEADING_2 = 9
         const val HEADING_3 = 10
         const val SUBTEXT = 11
+        const val LINK = 12
 
-        private val names = arrayOf("", "BOLD", "ITALIC", "UNDERLINE", "STRIKE", "SPOILER", "CODE", "SYNTAX", "HEADING_1", "HEADING_2", "HEADING_3", "SUBTEXT")
+        private val names = arrayOf("", "BOLD", "ITALIC", "UNDERLINE", "STRIKE", "SPOILER", "CODE", "SYNTAX", "HEADING_1", "HEADING_2", "HEADING_3", "SUBTEXT", "LINK")
 
         fun name(style: Int) = names[style]
     }
@@ -48,6 +49,7 @@ internal object TypedMarkdown {
         val marks = ArrayList<Mark>()
         val code = BooleanArray(text.length)
         findCode(text, code, marks)
+        findLinks(text, code, marks)
         findLineStarts(text, code, marks)
         Scan(text, code, marks).styles(0, text.length)
         return marks
@@ -85,6 +87,60 @@ internal object TypedMarkdown {
             var i = at
             while (i < close + fence.length) code[i++] = true
             at = close + fence.length
+        }
+    }
+
+    // Links, outside code. java.util.regex: Discord's stripped kotlin.text.Regex lacks what these need.
+
+    /** `[label](https://…)` (the address may be in `<>`). */
+    private val maskedLink = java.util.regex.Pattern.compile("\\[([^\\[\\]\\n]+)\\]\\((<?https?://[^\\s()<>]+>?)\\)")
+
+    /** `<https://…>`: a link without an embed. */
+    private val angleLink = java.util.regex.Pattern.compile("<(https?://[^\\s<>]+)>")
+
+    /** A bare link; punctuation at its end (a sentence's period, a closing bracket) isn't part of it. */
+    private val plainLink = java.util.regex.Pattern.compile("https?://[^\\s<]*[^\\s<.,:;\"')\\]!?]")
+
+    /**
+     * Links, in Discord's link color: bare and `<…>` links, and the label of masked links (`[label](address)`), whose
+     * brackets and address are faded like syntax. An address is taken out of the Markdown (marked like code), so an
+     * `_` or `*` in it isn't read as italics, as Discord reads it.
+     */
+    private fun findLinks(text: String, code: BooleanArray, marks: MutableList<Mark>) {
+        fun free(from: Int, to: Int): Boolean {
+            var i = from
+            while (i < to) if (code[i++]) return false
+            return true
+        }
+        fun protect(from: Int, to: Int) {
+            var i = from
+            while (i < to) code[i++] = true
+        }
+        val masked = maskedLink.matcher(text)
+        while (masked.find()) {
+            if (!free(masked.start(), masked.end())) continue
+            val labelStart = masked.start(1)
+            val labelEnd = masked.end(1)
+            marks.add(Mark(masked.start(), labelStart, Style.SYNTAX))
+            marks.add(Mark(labelStart, labelEnd, Style.LINK))
+            marks.add(Mark(labelEnd, masked.end(), Style.SYNTAX))
+            // The label can still hold Markdown; the brackets and the address can't.
+            protect(masked.start(), labelStart)
+            protect(labelEnd, masked.end())
+        }
+        val angle = angleLink.matcher(text)
+        while (angle.find()) {
+            if (!free(angle.start(), angle.end())) continue
+            marks.add(Mark(angle.start(), angle.start(1), Style.SYNTAX))
+            marks.add(Mark(angle.start(1), angle.end(1), Style.LINK))
+            marks.add(Mark(angle.end(1), angle.end(), Style.SYNTAX))
+            protect(angle.start(), angle.end())
+        }
+        val plain = plainLink.matcher(text)
+        while (plain.find()) {
+            if (!free(plain.start(), plain.end())) continue
+            marks.add(Mark(plain.start(), plain.end(), Style.LINK))
+            protect(plain.start(), plain.end())
         }
     }
 

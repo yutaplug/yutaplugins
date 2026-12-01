@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.14"
+version = "1.1.15"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.15
+        * Markdown while typing: links show in the link color as you type (bare, <link> and [text](link)), and _ or * in a link no longer turns it italic or bold
+        * Voice messages: fixed sending failing with "Invalid Form Body", and a failure now says which part Discord refused
+
         # 1.1.14
         * Settings: a search box above the tabs finds any option, and a new Layout tab holds options for how the app looks
         * Layout: Hide gift button, Hide invite button, Hide Find your friends (replace the LayoutController plugin), and Old audio player layout (was the Audio player's option)

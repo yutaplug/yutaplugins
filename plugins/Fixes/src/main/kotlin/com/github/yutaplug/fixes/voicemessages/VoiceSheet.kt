@@ -202,7 +202,11 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
                 VoiceSender.send(channelId, clip)
                 null
             } catch (e: Throwable) {
-                fix.logger.error("Couldn't send a voice message", e)
+                // The reason and the clip first: the debug log shows only an entry's first line until it's tapped.
+                fix.logger.error(
+                    "Couldn't send a voice message: ${e.message} (${clip.mime}, ${clip.seconds}s, ${clip.waveform.size} waveform points)",
+                    e,
+                )
                 e.message ?: "unknown error"
             } finally {
                 clip.file.delete()

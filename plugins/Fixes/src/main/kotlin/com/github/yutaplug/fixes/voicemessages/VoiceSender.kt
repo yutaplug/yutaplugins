@@ -39,8 +39,8 @@ internal object VoiceSender {
             .put("uploaded_filename", uploaded)
             .put("duration_secs", clip.seconds)
             .put("waveform", Base64.encodeToString(clip.waveform, Base64.NO_WRAP))
+        // No content at all, like official clients: a voice message can't have any (docs.discord.food).
         val message = JSONObject()
-            .put("content", "")
             .put("flags", IS_VOICE_MESSAGE)
             .put("nonce", nonce().toString())
             .put("attachments", JSONArray().put(attachment))
@@ -68,6 +68,30 @@ internal object VoiceSender {
 
         discord("/channels/$channelId/messages", message)
         if (repliedId != null) replies.onDeletePendingReply(channelId)
+    }
+
+    /**
+     * The reasons in Discord's `errors` object as "field.path: message": it nests by field name or index, down to an
+     * `_errors` list of `{code, message}`.
+     */
+    private fun reasons(errors: JSONObject, path: String): List<String> {
+        val out = ArrayList<String>()
+        val keys = errors.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            if (key == "_errors") {
+                val list = errors.optJSONArray(key) ?: continue
+                var i = 0
+                while (i < list.length()) {
+                    val reason = list.optJSONObject(i++) ?: continue
+                    out.add((if (path.isEmpty()) "" else "$path: ") + reason.optString("message", reason.optString("code")))
+                }
+            } else {
+                val child = errors.optJSONObject(key) ?: continue
+                out.addAll(reasons(child, if (path.isEmpty()) key else "$path.$key"))
+            }
+        }
+        return out
     }
 
     /** A message nonce, made like a snowflake from the current time. */
@@ -106,7 +130,11 @@ internal object VoiceSender {
                     null
                 }
                 val message = try {
-                    JSONObject(error ?: "").optString("message").takeIf { text -> text.isNotEmpty() }
+                    val json = JSONObject(error ?: "")
+                    val summary = json.optString("message").takeIf { text -> text.isNotEmpty() }
+                    // "Invalid Form Body" alone doesn't say what's wrong: Discord lists each field's reason in errors.
+                    val details = json.optJSONObject("errors")?.let { reasons(it, "") }.orEmpty()
+                    if (summary != null && details.isNotEmpty()) "$summary (${details.joinToString("; ")})" else summary
                 } catch (_: Throwable) {
                     null
                 }

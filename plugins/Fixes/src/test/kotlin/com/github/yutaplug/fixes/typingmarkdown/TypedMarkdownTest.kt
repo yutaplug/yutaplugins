@@ -58,4 +58,24 @@ class TypedMarkdownTest {
         val quote = TypedMarkdown.find("> quoted")
         assertTrue(quote.any { it.style == Style.SYNTAX && it.start == 0 && it.end == 2 })
     }
+
+    @Test
+    fun links() {
+        assertEquals(listOf("LINK:https://tenor.com/view/a-gif-39354"), styled("https://tenor.com/view/a-gif-39354"))
+        assertEquals(listOf("LINK:https://a.com/x"), styled("see https://a.com/x."))
+        assertEquals(listOf("LINK:https://a.com"), styled("<https://a.com>"))
+        assertEquals(listOf("LINK:docs"), styled("[docs](https://a.com/page)"))
+        assertEquals(listOf("LINK:**docs**", "BOLD:docs"), styled("[**docs**](https://a.com)"))
+    }
+
+    @Test
+    fun linksKeepTheirUnderscores() {
+        // Discord doesn't read the _ in a link as italics.
+        assertEquals(listOf("LINK:https://a.com/_x_"), styled("https://a.com/_x_"))
+    }
+
+    @Test
+    fun noLinksInCode() {
+        assertEquals(listOf("CODE:https://a.com"), styled("`https://a.com`"))
+    }
 }
