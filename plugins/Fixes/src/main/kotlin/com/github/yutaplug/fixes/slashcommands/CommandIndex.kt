@@ -64,7 +64,7 @@ internal object CommandIndex {
      * The apps with commands usable at [place], ordered by name (as Discord orders the apps it lists, so the
      * offsets Discord computes from each app's command count match). Blocks: call it off the main thread.
      */
-    fun appsAt(place: Place, refresh: Boolean): Loaded {
+    fun appsAt(place: Place, refresh: Boolean, commandType: Int = SLASH): Loaded {
         var complete = true
         fun load(route: String, refresh: Boolean): JSONObject? {
             val got = get(route, refresh)
@@ -74,20 +74,20 @@ internal object CommandIndex {
         val byId = LinkedHashMap<String, App>()
         when (place) {
             is Place.Server -> {
-                add(byId, load("/guilds/${place.guildId}/application-command-index", refresh)) { cmd, app ->
+                add(byId, load("/guilds/${place.guildId}/application-command-index", refresh), commandType) { cmd, app ->
                     inContext(cmd, GUILD) && allowedInServer(cmd, app, place)
                 }
                 // Apps installed to the account work in every server, if their commands allow it.
-                add(byId, load(USER_INDEX, refresh)) { cmd, app ->
+                add(byId, load(USER_INDEX, refresh), commandType) { cmd, app ->
                     userInstalled(cmd) && inContext(cmd, GUILD) && allowedInServer(cmd, app, place)
                 }
             }
             is Place.Private -> {
                 // In a bot's DM: that bot's commands. In a group DM: the apps added to it.
-                add(byId, load("/channels/${place.channelId}/application-command-index", refresh)) { cmd, _ ->
+                add(byId, load("/channels/${place.channelId}/application-command-index", refresh), commandType) { cmd, _ ->
                     inContext(cmd, BOT_DM) || inContext(cmd, PRIVATE_CHANNEL)
                 }
-                add(byId, load(USER_INDEX, refresh)) { cmd, app ->
+                add(byId, load(USER_INDEX, refresh), commandType) { cmd, app ->
                     userInstalled(cmd) && (
                         inContext(cmd, PRIVATE_CHANNEL) ||
                             (inContext(cmd, BOT_DM) && app.optString("bot_id", app.optString("id")) == place.botId.toString())
@@ -106,7 +106,7 @@ internal object CommandIndex {
         return all
     }
 
-    private fun add(byId: MutableMap<String, App>, index: JSONObject?, keep: (JSONObject, JSONObject) -> Boolean) {
+    private fun add(byId: MutableMap<String, App>, index: JSONObject?, commandType: Int, keep: (JSONObject, JSONObject) -> Boolean) {
         index ?: return
         val apps = HashMap<String, JSONObject>()
         val appList = index.optJSONArray("applications") ?: JSONArray()
@@ -120,8 +120,9 @@ internal object CommandIndex {
         i = 0
         while (i < list.length()) {
             val cmd = list.optJSONObject(i++) ?: continue
-            // Slash commands only: user and message commands (2, 3) and activity entry points (4) aren't typed.
-            if (cmd.optInt("type", 1) != 1) continue
+            // One kind at a time: slash commands (1) for the picker, user and message commands (2, 3) for Message
+            // apps. Activity entry points (4) are never listed.
+            if (cmd.optInt("type", SLASH) != commandType) continue
             val app = apps[cmd.optString("application_id")] ?: continue
             if (!keep(cmd, app)) continue
             commands.getOrPut(app.optString("id")) { ArrayList() }.add(cmd)
@@ -318,6 +319,11 @@ internal object CommandIndex {
     }
 
     // endregion
+
+    // Application command types
+    const val SLASH = 1
+    const val USER_COMMAND = 2
+    const val MESSAGE_COMMAND = 3
 
     private const val USER_INDEX = "/users/@me/application-command-index"
     private const val MAX_AGE_MS = 60_000L

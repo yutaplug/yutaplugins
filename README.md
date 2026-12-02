@@ -20,7 +20,6 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | LargeUploads | Uploads files over your upload limit to a file host and sends them as links. |
 | LocalBadges | Add badges to any user's profile, including your own, locally, from the profile's three-dots menu. Replaces CustomBadges. |
 | LocalMute | Locally mute yourself in channels so you can't type there by accident. Reactions still work. |
-| MessageApps | Use apps' message and user commands from the message menu and the user profile's menu. |
 | MessageLatency | Shows an indicator on messages that took a while to send. |
 | NewThemes | Backports the Light, Ash, Dark and Onyx themes with account theme sync. *Moving into Fixes.* |
 | Onboarding | Backports community onboarding and Channels & Roles. |
@@ -34,10 +33,8 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | ReadAll | Marks every unread channel as read, by holding the DM icon or with `/readall`. |
 | RecentProfilePictures | Backports desktop's six most recent profile pictures. *Moving into Fixes.* |
 | ReplaceText | Replace text in messages you send, messages in chat, and embeds, with plain text or regex rules. |
-| ServerDiscovery | Adds a Server Discovery button to the server list. *Moving into Fixes.* |
 | Shop | Backports browsing the Discord Shop's collections and collectibles from User Settings. |
 | SquareServers | Makes server icons rounded squares, like the new Discord app. |
-| SuperReactions | Backports super reactions. |
 | Themes | Aliucord theme engine, compatible with Themer themes, that keeps working on modern Android. |
 | TranslateMessages | Translate messages from the message menu, or automatically, into the language you choose. |
 | TypingNotifications | Notifies you, in-app and with push notifications, whenever someone starts typing. |
@@ -49,7 +46,7 @@ Fixes is the main plugin of this repo. Every fix and feature in it can be turned
 - **Essential**: fixes for what's broken in Discord 126.21. On by default.
 - **Backports**: features from newer Discord. On by default.
 - **Other**: optional changes. Off until you turn them on.
-- **Layout**: how the app looks, like hiding buttons you don't use. Off until you turn them on.
+- **Layout**: how the app looks, like hiding buttons you don't use. Off until you turn them on (a few, like Fixes in settings, are on).
 - **Logs**: read the app's log or Discord's debug log in the app, and share, save or copy it with private data hidden.
 
 When a fix replaces a standalone plugin you have installed, Fixes offers to disable or uninstall that plugin. At the top of its settings, "Uninstall replaced plugins" makes turning on an option uninstall the plugin it replaces, and "Remove all replaced plugins" uninstalls all of them at once.
@@ -58,11 +55,11 @@ When a fix replaces a standalone plugin you have installed, Fixes offers to disa
 
 **Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Tapping emojis and links.
 
-**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups, Call time.
+**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups, Call time, Message apps, Server discovery, Super reactions.
 
 **Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying, Tap tap, Swipe to reply and edit, Skip Hold Up for links, Hide incoming calls, Copy user info.
 
-**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings.
+**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings, Hide invite in member list, Reactions sheet.
 
 ### The plan
 
@@ -71,4 +68,4 @@ The goal is for Fixes to hold every essential fix and every backported feature, 
 Coming next:
 
 - **Fixes:** not being able to create threads.
-- **Backports:** server discovery, profile effects, playing embeds, recent profile pictures, new themes, custom typing indicators, profile visibility, and a screen share quality selector.
+- **Backports:** profile effects, playing embeds, recent profile pictures, new themes, custom typing indicators, profile visibility, and a screen share quality selector.

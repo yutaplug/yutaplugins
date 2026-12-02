@@ -21,7 +21,6 @@ Each item says which settings tab (`Category`) it belongs to, what it replaces, 
 
 Each one replaces the standalone plugin of the same name in this repo.
 
-- [ ] **Server discovery**: replaces `ServerDiscovery`.
 - [ ] **Profile effects**: replaces `ProfileEffects`.
 - [ ] **Playing embeds** (in-app video/media embed players): replaces `PlayEmbeds`.
 - [ ] **Recent profile pictures** (recent avatars when changing your avatar): replaces `RecentProfilePictures`.
@@ -67,3 +66,10 @@ Each is its own fix, off by default.
 - [x] **Replaced plugins settings** (top of the settings page): "Uninstall replaced plugins" (`uninstallReplacedPlugins`, off) uninstalls instead of disabling when an option is turned on, and ticks the replace dialog's uninstall box by default; "Remove all replaced plugins" (red, with a warning) uninstalls every installed plugin Fixes replaces (`Fixes.removeReplacedPlugins`).
 - [x] **Call time** (Backports, `calltime/`, id `TotalCallTime`): how long a server voice channel's call has run, under its name in the channel list. Start times come from opcode 43 (asked with `status` too, so the voice fix's statuses aren't wiped) and VOICE_CHANNEL_START_TIME_UPDATE. DM calls aren't covered (the API gives no start time for them).
 - [x] **Bigger media picker** (Layout, `layout/BiggerMediaPickerFix`): the + picker's pages (`content_pager`, 280dp) take half, two thirds (default) or almost all of the screen.
+- [x] **Server discovery** (Backports, `discovery/`, id `ServerDiscovery`): a Discover button under Add a Server opens `DiscoveryPage` (featured servers, categories, search, preview, join). Previewing no longer opens an empty welcome sheet. The ServerDiscovery plugin was deleted from the repo.
+- [x] **Message apps** (Backports, `messageapps/`, id `MessageApps`): Apps in the message menu and the profile ⋮ menu open `AppsSheet`, with apps' actions grouped (option, on) and a search footer. The MessageApps plugin was deleted from the repo.
+- [x] **Super reactions** (Backports, `superreactions/`, id `SuperReactions`): super chips in their colors (counts saved across restarts), tap to add or remove, and the picker's Super Reaction button (Nitro). The SuperReactions plugin was deleted from the repo.
+- [x] **Reactions sheet** (Layout, on, `reactionsheet/`, also replaces `OpenProfileInReactions`): who reacted in a bottom sheet, with super reaction tabs and tappable profiles.
+- [x] **Hide invite in member list** (Layout, `layout/HideMemberListInviteFix`).
+- [x] **Voice message quality** (Voice messages' Quality option: 32, 64 or 96 kbps; 64 by default).
+- [x] **Friend requests**: accepting fixed; **Fixes in settings** row sometimes missing (hook order); **Media groups** grids left in chat after turning it off.
