@@ -152,17 +152,32 @@ internal object FavoriteList {
         }
     }
 
-    /** Sends the favorites section with [ids] added or removed, on top of the current settings (once more if outdated). */
+    /**
+     * Sends the favorites section with [ids] added or removed, on top of the current settings (once more if outdated).
+     * Discord checks every favorite in it, and refuses the whole section (Missing Access) when one is a channel the
+     * account can't see anymore, like one in a server it left: then those are left out and it's sent once more.
+     */
     private fun save(ids: Set<Long>, favorite: Boolean) {
         var settings = request("GET", null)
         var attempt = 0
+        var pruning = false
         while (true) {
             val root = ProtoMessage.read(settings)
-            val updated = withFavorites(root.child(FAVORITES) ?: ProtoMessage.EMPTY, ids, favorite)
+            var current = root.child(FAVORITES) ?: ProtoMessage.EMPTY
+            if (pruning) current = withoutUnreachable(current, ids)
+            val updated = withFavorites(current, ids, favorite)
             val body = JSONObject()
                 .put("settings", Base64.encodeToString(ProtoMessage.nested(FAVORITES, updated.toBytes()), Base64.NO_WRAP))
                 .put("required_data_version", root.child(VERSIONS)?.number(DATA_VERSION) ?: 0L)
-            val response = requestJson("PATCH", body)
+            val response = try {
+                requestJson("PATCH", body)
+            } catch (e: ApiError) {
+                if (e.code != MISSING_ACCESS || pruning) throw e
+                logger.info("Discord refused the favorites (Missing Access); leaving out channels this account can't see")
+                pruning = true
+                settings = request("GET", null)
+                continue
+            }
             settings = Base64.decode(response.getString("settings"), Base64.DEFAULT)
             // Changed on another device meanwhile: again on top of that, once.
             if (!response.optBoolean("out_of_date") || attempt++ > 0) break
@@ -192,6 +207,25 @@ internal object FavoriteList {
         return favorites.replacing(1, out.toByteArray())
     }
 
+    /**
+     * [favorites] without the channels Discord 126.21 doesn't know: ones in servers the account left, deleted ones,
+     * or hidden from it. Categories of favorites aren't channels and are kept, and so are [keep] (being changed now).
+     */
+    private fun withoutUnreachable(favorites: ProtoMessage, keep: Set<Long>): ProtoMessage {
+        val channels = StoreStream.getChannels()
+        val out = java.io.ByteArrayOutputStream()
+        val dropped = ArrayList<Long>()
+        for (entry in entries(favorites)) {
+            if (entry.type != CATEGORY && entry.channelId !in keep && channels.getChannel(entry.channelId) == null) {
+                dropped.add(entry.channelId)
+                continue
+            }
+            out.write(ProtoMessage.nested(1, entry.whole.toBytes()))
+        }
+        if (dropped.isNotEmpty()) logger.info("Left out favorites that can't be opened: " + dropped.joinToString(", "))
+        return favorites.replacing(1, out.toByteArray())
+    }
+
     /** Encoded fields one after another (ByteArray's + is a stdlib function Discord's copy may lack). */
     private fun joined(vararg parts: ByteArray): ByteArray {
         val out = java.io.ByteArrayOutputStream()
@@ -214,12 +248,15 @@ internal object FavoriteList {
             val stream = if (status / 100 == 2) request.conn.inputStream else request.conn.errorStream
             val text = stream?.let { IOUtils.readAsText(it) } ?: ""
             if (status / 100 != 2) {
+                var code = 0
                 val message = try {
-                    JSONObject(text).optString("message")
+                    val json = JSONObject(text)
+                    code = json.optInt("code")
+                    json.optString("message")
                 } catch (_: Exception) {
                     ""
                 }
-                throw IllegalStateException(if (message.isNotEmpty()) message else "Discord answered $status")
+                throw ApiError(if (message.isNotEmpty()) message else "Discord answered $status", code)
             }
             return JSONObject(text)
         } finally {
@@ -244,7 +281,13 @@ internal object FavoriteList {
     private const val FAVORITES = 15
     private const val LOAD_TRIES = 5
 
+    /** Discord's error code for a channel the account can't see. */
+    private const val MISSING_ACCESS = 50001
+
     /** FavoriteChannelType: a real channel, or a category of favorites. */
     private const val CHANNEL = 1
     private const val CATEGORY = 2
 }
+
+/** A refused request, with Discord's error code (0 when it gave none). */
+internal class ApiError(message: String, val code: Int) : IllegalStateException(message)
