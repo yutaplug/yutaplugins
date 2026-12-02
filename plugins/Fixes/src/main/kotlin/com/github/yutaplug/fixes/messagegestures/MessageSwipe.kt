@@ -1,0 +1,202 @@
+package com.github.yutaplug.fixes.messagegestures
+
+import android.graphics.Canvas
+import android.graphics.drawable.Drawable
+import android.view.HapticFeedbackConstants
+import android.view.MotionEvent
+import android.view.View
+import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.RecyclerView
+import com.aliucord.Utils
+import com.discord.models.message.Message
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
+import com.github.yutaplug.fixes.ThemeUi
+
+/**
+ * The swipe on one chat list. A finger put down on a message that can be replied to or edited keeps Discord's side
+ * panels from taking the gesture until it's clear which way it goes: left (the swipe) is kept, while up, down or
+ * right is handed back, so scrolling and swiping right to the channels work as before. During the swipe the
+ * message's rows slide left with the reply (or edit) icon showing beside them; letting go past [trigger] does it.
+ *
+ * Not while a side panel is open: then the chat itself has slid aside, and a tap on it should close the panel.
+ */
+internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemDecoration(), RecyclerView.OnItemTouchListener {
+    private val context = list.context
+    private val slop = ThemeUi.dp(context, 6).toFloat()
+    private val trigger = ThemeUi.dp(context, 64).toFloat()
+    private val farthest = ThemeUi.dp(context, 96).toFloat()
+    private val iconSize = ThemeUi.dp(context, 24)
+
+    private val replyIcon = icon("ic_reply_24dp")
+    private val editIcon = icon("ic_edit_24dp")
+
+    private var downX = 0f
+    private var downY = 0f
+
+    /** The message under the finger, while the gesture may still become a swipe. */
+    private var message: Message? = null
+    private var swiping = false
+    private var editing = false
+    private var shift = 0f
+    private var armed = false
+    private val rows = ArrayList<View>()
+
+    fun attach() {
+        list.addOnItemTouchListener(this)
+        list.addItemDecoration(this)
+    }
+
+    fun detach() {
+        list.removeOnItemTouchListener(this)
+        list.removeItemDecoration(this)
+        slideBack()
+    }
+
+    private fun icon(name: String): Drawable? {
+        val id = Utils.getResId(name, "drawable")
+        if (id == 0) return null
+        val drawable = ContextCompat.getDrawable(context, id)?.mutate() ?: return null
+        drawable.setTint(ThemeUi.color(context, "colorInteractiveNormal", 0xffb9bbbe.toInt()))
+        return drawable
+    }
+
+    override fun onInterceptTouchEvent(rv: RecyclerView, e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                reset()
+                downX = e.x
+                downY = e.y
+                val under = messageAt(e.x, e.y)
+                if (under != null && !chatSlidAside() && (QuickActions.canEdit(under) || QuickActions.canReply(under))) {
+                    message = under
+                    list.parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val target = message ?: return false
+                if (swiping) return true
+                val dx = e.x - downX
+                val dy = e.y - downY
+                if (-dx > slop && -dx > Math.abs(dy)) {
+                    begin(target)
+                    return true
+                }
+                // Scrolling, or a swipe to the right for the channels: theirs.
+                if (dx > slop || (Math.abs(dy) > slop && Math.abs(dy) >= Math.abs(dx))) handBack()
+                return false
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                if (!swiping) handBack()
+                return false
+            }
+        }
+        return false
+    }
+
+    override fun onTouchEvent(rv: RecyclerView, e: MotionEvent) {
+        if (!swiping) return
+        when (e.actionMasked) {
+            MotionEvent.ACTION_MOVE -> {
+                // A little resistance, and never further than [farthest].
+                shift = Math.max(-farthest, Math.min(0f, (e.x - downX) * 0.7f))
+                for (row in rows) row.translationX = shift
+                val past = -shift >= trigger
+                if (past && !armed) list.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                armed = past
+                list.invalidate()
+            }
+            MotionEvent.ACTION_UP -> {
+                val target = message
+                val act = armed
+                slideBack()
+                if (act && target != null) {
+                    if (editing) QuickActions.edit(target) else QuickActions.reply(target)
+                }
+                reset()
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                slideBack()
+                reset()
+            }
+        }
+    }
+
+    override fun onRequestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
+        // A view in the message (like a scrolling gallery) took the gesture.
+        if (disallowIntercept && !swiping) reset()
+    }
+
+    override fun onDrawOver(c: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+        if (!swiping || rows.isEmpty() || shift == 0f) return
+        val icon = (if (editing) editIcon else replyIcon) ?: return
+        var top = Int.MAX_VALUE
+        var bottom = Int.MIN_VALUE
+        for (row in rows) {
+            top = Math.min(top, row.top)
+            bottom = Math.max(bottom, row.bottom)
+        }
+        val centerX = (parent.width + shift / 2).toInt()
+        val centerY = (top + Math.min(bottom - top, ThemeUi.dp(context, 48)) / 2)
+        icon.setBounds(centerX - iconSize / 2, centerY - iconSize / 2, centerX + iconSize / 2, centerY + iconSize / 2)
+        icon.alpha = (255 * Math.min(1f, -shift / trigger)).toInt()
+        icon.draw(c)
+    }
+
+    private fun begin(target: Message) {
+        swiping = true
+        editing = QuickActions.canEdit(target)
+        rows.clear()
+        var i = 0
+        while (i < list.childCount) {
+            val child = list.getChildAt(i++)
+            if (messageOf(child)?.id == target.id) rows.add(child)
+        }
+    }
+
+    private fun messageAt(x: Float, y: Float): Message? = list.findChildViewUnder(x, y)?.let { messageOf(it) }
+
+    private fun messageOf(child: View): Message? {
+        val position = list.getChildAdapterPosition(child)
+        if (position == RecyclerView.NO_POSITION) return null
+        val adapter = list.adapter as? WidgetChatListAdapter ?: return null
+        return try {
+            QuickActions.messageOf(adapter.getItem(position))
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /** Whether a side panel is open: the chat (or a view holding it) has been moved sideways. */
+    private fun chatSlidAside(): Boolean {
+        var view: View? = list
+        while (view != null) {
+            if (Math.abs(view.translationX) > 1f) return true
+            view = view.parent as? View
+        }
+        return false
+    }
+
+    private fun handBack() {
+        if (message != null) list.parent?.requestDisallowInterceptTouchEvent(false)
+        message = null
+    }
+
+    private fun slideBack() {
+        for (row in rows) row.animate().translationX(0f).setDuration(SLIDE_BACK_MS).start()
+        rows.clear()
+        list.invalidate()
+    }
+
+    private fun reset() {
+        message = null
+        swiping = false
+        editing = false
+        armed = false
+        shift = 0f
+    }
+
+    private companion object {
+        const val SLIDE_BACK_MS = 150L
+    }
+}

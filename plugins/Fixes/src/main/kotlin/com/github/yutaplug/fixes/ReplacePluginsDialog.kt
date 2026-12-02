@@ -33,6 +33,9 @@ import java.lang.ref.WeakReference
  * with the same choices, so nothing picked so far is lost.
  */
 internal object ReplacePluginsDialog {
+    /** Whether "Uninstall instead of disabling" starts ticked: the settings' "Uninstall replaced plugins". */
+    @Volatile var uninstallByDefault = false
+
     private const val TAG = "FixesReplacePlugins"
 
     /** A plugin to ask about, and the option that replaces it. */
@@ -54,7 +57,7 @@ internal object ReplacePluginsDialog {
     /** One question, which outlives the dialog showing it when the screen is rebuilt. */
     private class Session(val choices: List<Choice>, val onAnswer: (Answer) -> Unit) {
         val chosen = LinkedHashSet<String>()
-        var uninstall = false
+        var uninstall = uninstallByDefault
         var answered = false
         var dialog: ConfirmDialog? = null
         var host: WeakReference<Activity>? = null

@@ -21,6 +21,7 @@ import com.discord.utilities.color.ColorCompat
 import com.discord.widgets.auth.WidgetAuthLanding
 import com.discord.widgets.settings.WidgetSettings
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 
 /**
  * An account switcher, like newer Discord's:
@@ -40,6 +41,19 @@ internal class AccountSwitcherFix :
         "Switch between your Discord accounts from the button in the settings' top bar. Accounts you log in to are " +
             "added by themselves, and switching never logs you out of the others.",
     ) {
+    override val fixActions
+        get() = listOf(
+            FixAction(
+                "Export accounts",
+                "Saves your accounts to a file in Downloads, to import them on another device. It holds their login " +
+                    "tokens, so keep it private.",
+            ) { context -> AccountsTransfer.export(context) },
+            FixAction(
+                "Import accounts",
+                "Adds the accounts from an exported file. Ones that were logged out since are left out.",
+            ) { context -> AccountsTransfer.import(context) },
+        )
+
     private val menuItemId = View.generateViewId()
     private val landingButtonId = View.generateViewId()
 
