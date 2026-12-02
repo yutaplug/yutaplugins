@@ -60,7 +60,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         linearLayout.setPadding(0, 0, 0, ThemeUi.dp(context, 16))
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
 
-        addReplacedPluginControls()
         val searchField = addSearchBox()
 
         val categories = Category.values()
@@ -81,6 +80,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             it.a(openTab)
             addView(it)
         }
+        addReplacedPluginControls()
         warning = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(warning)
         showConflictWarning()
@@ -90,7 +90,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     }
 
     /**
-     * At the very top: whether turning on an option uninstalls the plugin it replaces instead of disabling it, and a
+     * Under the tabs, kept small: whether turning on an option uninstalls the plugin it replaces instead of disabling it, and a
      * red button that uninstalls every installed plugin Fixes replaces, after a warning listing them.
      */
     private fun addReplacedPluginControls() {
@@ -99,8 +99,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             context,
             CheckedSetting.ViewType.SWITCH,
             "Uninstall replaced plugins",
-            "When you turn on an option that replaces a plugin, that plugin is uninstalled instead of only disabled. " +
-                "It's also the first choice when Fixes asks about plugins after starting.",
+            "Instead of disabling them when you turn on an option.",
         )
         uninstall.isChecked = plugin.uninstallReplaced
         uninstall.setOnCheckedListener { checked ->
@@ -115,13 +114,22 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             setTextColor(red)
             val icon = Utils.getResId("ic_delete_24dp", "drawable")
             if (icon != 0) {
-                setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(context, icon, red), null, null, null)
+                val size = ThemeUi.dp(context, 20)
+                val drawable = DrawableCompat.getDrawable(context, icon, red)
+                drawable?.setBounds(0, 0, size, size)
+                setCompoundDrawablesRelative(drawable, null, null, null)
             }
             val ripple = TypedValue()
             if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
                 background = context.getDrawable(ripple.resourceId)
             }
             isClickable = true
+            // Smaller than a full settings row: a compact line under the switch.
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minHeight = 0
+            minimumHeight = 0
+            val vertical = ThemeUi.dp(context, 8)
+            setPaddingRelative(paddingStart, vertical, paddingEnd, vertical)
         }
         remove.setOnClickListener {
             val installed = plugin.installedReplaced()

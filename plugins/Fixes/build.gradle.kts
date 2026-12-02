@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.17"
+version = "1.1.18"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.18
+        * Favorite channels: favoriting no longer fails with "Missing Access" when your favorites still hold a channel you can't open anymore (like one in a server you left); those are left out
+        * Favorite channels: channels favorited before 1.1.14 (which became pins) show again: "Pinned channels" turns on by itself if you have pins and never changed it
+        * Settings: "Uninstall replaced plugins" and "Remove all replaced plugins" moved under the tabs and made smaller
+
         # 1.1.17
         * Call time: new backport (replaces the TotalCallTime plugin). Server voice channels show how long their call has been going, under the channel name
         * Account switcher: export your accounts to a file and import them on another device, from its options

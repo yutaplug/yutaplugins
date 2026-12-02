@@ -82,7 +82,17 @@ internal class FavoriteChannelsFix :
         if (option === serverOption) super.onOptionChanged(option) else ChannelListParts.refreshList()
     }
 
-    private fun pinsShown() = isOptionOn(pinsOption)
+    /**
+     * Channels favorited before 1.1.14 became pins, and 1.1.16 put pins behind this option (off), so they vanished
+     * for those users. Whoever has pins and never set the option gets it on, and sees them again.
+     */
+    private fun pinsShown(): Boolean {
+        if (!settings.exists(PINS_KEY) && ChannelListParts.pinnedByGuild().isNotEmpty()) {
+            settings.setBool(PINS_KEY, true)
+            logger.info("You have pinned channels: turned Pinned channels on")
+        }
+        return isOptionOn(pinsOption)
+    }
 
     private var server: FavoritesServer? = null
 
