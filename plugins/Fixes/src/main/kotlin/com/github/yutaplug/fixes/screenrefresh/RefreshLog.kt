@@ -59,14 +59,20 @@ internal object RefreshLog {
     }
 
     /** Writes [text] to Downloads and returns the file name it got. */
-    fun saveToDownloads(context: Context, text: String, prefix: String = "screen-refresh-log"): String {
-        val name = "$prefix-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
+    fun saveToDownloads(
+        context: Context,
+        text: String,
+        prefix: String = "screen-refresh-log",
+        extension: String = "txt",
+        mime: String = "text/plain",
+    ): String {
+        val name = "$prefix-" + SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".$extension"
         val bytes = text.toByteArray(Charsets.UTF_8)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val resolver = context.contentResolver
             val values = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-                put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                put(MediaStore.MediaColumns.MIME_TYPE, mime)
                 put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
                 put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
@@ -88,7 +94,7 @@ internal object RefreshLog {
         if (!dir.isDirectory && !dir.mkdirs()) throw IOException("could not open Downloads")
         val out = File(dir, name)
         out.writeBytes(bytes)
-        MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf("text/plain"), null)
+        MediaScannerConnection.scanFile(context, arrayOf(out.absolutePath), arrayOf(mime), null)
         return out.name
     }
 }

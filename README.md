@@ -10,15 +10,12 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | --- | --- |
 | [**Fixes**](#fixes) | Fixes what's broken in Discord 126.21 and backports features from newer Discord, each toggleable on its own. See [below](#fixes). |
 | BetterMessageLogger | Keeps deleted messages and edit history visible in chats. |
-| BlockCalls | Silently ignores all incoming calls: no ringing screen, sound or notification. |
-| CopyUserInfo | Adds buttons to a profile's three-dots menu to copy a user's username, display name, bio, avatar and banner, or download their avatar and banner. |
 | CustomRPC | Set a custom Rich Presence from Aliucord settings. |
 | CustomTypingIndicator | Backports custom typing indicators: see other people's emojis and phrases in the typing bar, and pick your own. *Moving into Fixes.* |
 | DMActivities | Shows what your friends are playing and their custom statuses above your direct messages. |
 | DMButtonIcon | Change the Direct Messages button's icon to any Discord icon. |
 | FakeDecor | Set a custom avatar decoration. Shares its API with Vencord. |
 | FallbackFont | Use custom fonts for text, emoji and characters your device's fonts can't display. |
-| HideModActions | Shows only Manage User and group DM member removal in profile sheets. |
 | IRC | Recreates Discord desktop's IRC-style compact chat layout. |
 | LargeUploads | Uploads files over your upload limit to a file host and sends them as links. |
 | LocalBadges | Add badges to any user's profile, including your own, locally, from the profile's three-dots menu. Replaces CustomBadges. |
@@ -41,7 +38,6 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | Shop | Backports browsing the Discord Shop's collections and collectibles from User Settings. |
 | SquareServers | Makes server icons rounded squares, like the new Discord app. |
 | SuperReactions | Backports super reactions. |
-| SwipeToReplyAndEdit | Swipe a message from right to left to reply to it, or to edit your own. *Moving into Fixes.* |
 | Themes | Aliucord theme engine, compatible with Themer themes, that keeps working on modern Android. |
 | TranslateMessages | Translate messages from the message menu, or automatically, into the language you choose. |
 | TypingNotifications | Notifies you, in-app and with push notifications, whenever someone starts typing. |
@@ -56,17 +52,17 @@ Fixes is the main plugin of this repo. Every fix and feature in it can be turned
 - **Layout**: how the app looks, like hiding buttons you don't use. Off until you turn them on.
 - **Logs**: read the app's log or Discord's debug log in the app, and share, save or copy it with private data hidden.
 
-When a fix replaces a standalone plugin you have installed, Fixes offers to disable or uninstall that plugin.
+When a fix replaces a standalone plugin you have installed, Fixes offers to disable or uninstall that plugin. At the top of its settings, "Uninstall replaced plugins" makes turning on an option uninstall the plugin it replaces, and "Remove all replaced plugins" uninstalls all of them at once.
 
 ### What's in it
 
 **Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Tapping emojis and links.
 
-**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Pinned and favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups.
+**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups, Call time.
 
-**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying.
+**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying, Tap tap, Swipe to reply and edit, Skip Hold Up for links, Hide incoming calls, Copy user info.
 
-**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Skip Hold Up for links, Old audio player layout, Fixes in settings.
+**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings.
 
 ### The plan
 
@@ -76,5 +72,3 @@ Coming next:
 
 - **Fixes:** not being able to create threads.
 - **Backports:** server discovery, profile effects, playing embeds, recent profile pictures, new themes, custom typing indicators, profile visibility, and a screen share quality selector.
-- **Optional (Other):** tap tap, swipe to reply/edit and a bigger media picker. These replace TapTap and SwipeToReplyAndEdit.
-- **Settings:** export/import for the account switcher.

@@ -93,6 +93,13 @@ import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
 import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
+import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
+import com.github.yutaplug.fixes.messagegestures.TapTapFix
+import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
+import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
+import com.github.yutaplug.fixes.modactions.HideModActionsFix
+import com.github.yutaplug.fixes.calltime.CallTimeFix
+import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
@@ -184,6 +191,7 @@ class Fixes : Plugin() {
         DevicesFix(),
         SkinTonesFix(),
         MediaGroupsFix(),
+        CallTimeFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -204,6 +212,11 @@ class Fixes : Plugin() {
         HideBlockedMessagesFix(),
         NoNumberLinksFix(),
         NoCopyEmbedsFix(),
+        TapTapFix(),
+        SwipeToReplyFix(),
+        SkipLinkWarningFix(),
+        HideIncomingCallsFix(),
+        CopyUserInfoFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -215,7 +228,8 @@ class Fixes : Plugin() {
         FixesShortcutFix(),
         HideDmSearchFix(),
         HideCallButtonsFix(),
-        SkipLinkWarningFix(),
+        HideModActionsFix(),
+        BiggerMediaPickerFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
@@ -242,6 +256,7 @@ class Fixes : Plugin() {
         running = true
         OpenActivities.start()
         ReplacePluginsDialog.patch(patcher)
+        ReplacePluginsDialog.uninstallByDefault = uninstallReplaced
         fixes.forEach { it.attach(this, patcher) }
         migrateMarkdownSettings()
         importLegacySettings()
@@ -292,7 +307,8 @@ class Fixes : Plugin() {
         waiting.remove(fix)
         if (running) {
             if (enabled) {
-                disable(enabledReplaced(fix))
+                val replaced = enabledReplaced(fix)
+                if (uninstallReplaced) LegacyPlugins.uninstall(replaced, logger) else disable(replaced)
                 startFix(fix, Utils.appContext)
             } else {
                 stopFix(fix, Utils.appContext)
@@ -355,6 +371,14 @@ class Fixes : Plugin() {
         if (!running || answer.chosen.isEmpty()) return
         val plugins = answer.chosen.toList()
         val done = if (answer.uninstall) LegacyPlugins.uninstall(plugins, logger) else disable(plugins)
+        if (done.isNotEmpty()) {
+            Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
+        }
+        startUnblocked()
+    }
+
+    /** Starts the fixes that were on but waiting for a plugin they replace, now that it's out of the way. */
+    private fun startUnblocked() {
         val started = ArrayList<Fix>()
         for (fix in fixes) {
             if (fix.started || !isFixActive(fix)) continue
@@ -362,10 +386,25 @@ class Fixes : Plugin() {
             startFix(fix, Utils.appContext)
             if (fix.started) started.add(fix)
         }
-        if (done.isNotEmpty()) {
-            Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
-        }
         if (started.any { it.requiresRestart }) Utils.promptRestart()
+    }
+
+    /** The settings' "Uninstall replaced plugins": options turned on uninstall the plugins they replace. */
+    internal var uninstallReplaced: Boolean
+        get() = settings.getBool(UNINSTALL_REPLACED, false)
+        set(value) {
+            settings.setBool(UNINSTALL_REPLACED, value)
+            ReplacePluginsDialog.uninstallByDefault = value
+        }
+
+    /** Every installed plugin (enabled or not) that a Fixes option replaces, whether that option is on or not. */
+    internal fun installedReplaced(): List<String> = LegacyPlugins.installed(fixes.flatMap { it.replaces }.distinct())
+
+    /** Uninstalls every plugin Fixes replaces ([installedReplaced]). Returns the ones that were uninstalled. */
+    internal fun removeReplacedPlugins(): List<String> {
+        val done = LegacyPlugins.uninstall(installedReplaced(), logger)
+        if (running) startUnblocked()
+        return done
     }
 
     private fun keep(plugins: List<String>) {
@@ -476,5 +515,6 @@ class Fixes : Plugin() {
 
         /** Set by "Don't ask again" in the replacement dialog: no warning about replaced plugins in the settings. */
         const val HIDE_CONFLICT_WARNING = "hideReplaceWarning"
+        const val UNINSTALL_REPLACED = "uninstallReplacedPlugins"
     }
 }

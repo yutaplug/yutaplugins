@@ -22,6 +22,16 @@ internal object LegacyPlugins {
         return found
     }
 
+    /** The legacy plugin names (from [names]) that are installed, enabled or not. */
+    fun installed(names: Collection<String>): List<String> {
+        val wanted = names.associateBy { it.lowercase(Locale.ROOT) }
+        val found = ArrayList<String>()
+        for (name in PluginManager.plugins.keys.toList()) {
+            wanted[name.lowercase(Locale.ROOT)]?.let { if (it !in found) found.add(it) }
+        }
+        return found
+    }
+
     /** Stops and disables each legacy plugin (it stays installed). Returns the names that were disabled. */
     fun disable(names: Collection<String>, logger: Logger): List<String> {
         val disabled = ArrayList<String>()

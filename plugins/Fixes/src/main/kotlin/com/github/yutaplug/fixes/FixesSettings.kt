@@ -60,6 +60,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         linearLayout.setPadding(0, 0, 0, ThemeUi.dp(context, 16))
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
 
+        addReplacedPluginControls()
         val searchField = addSearchBox()
 
         val categories = Category.values()
@@ -86,6 +87,69 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(content)
         showTab(openTab)
+    }
+
+    /**
+     * At the very top: whether turning on an option uninstalls the plugin it replaces instead of disabling it, and a
+     * red button that uninstalls every installed plugin Fixes replaces, after a warning listing them.
+     */
+    private fun addReplacedPluginControls() {
+        val context = requireContext()
+        val uninstall = Utils.createCheckedSetting(
+            context,
+            CheckedSetting.ViewType.SWITCH,
+            "Uninstall replaced plugins",
+            "When you turn on an option that replaces a plugin, that plugin is uninstalled instead of only disabled. " +
+                "It's also the first choice when Fixes asks about plugins after starting.",
+        )
+        uninstall.isChecked = plugin.uninstallReplaced
+        uninstall.setOnCheckedListener { checked ->
+            plugin.uninstallReplaced = checked
+            // The notes under the options say "disables" or "uninstalls".
+            redraw()
+        }
+        addView(uninstall)
+        val red = ContextCompat.getColor(context, Utils.getResId("status_red", "color"))
+        val remove = TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
+            text = "Remove all replaced plugins"
+            setTextColor(red)
+            val icon = Utils.getResId("ic_delete_24dp", "drawable")
+            if (icon != 0) {
+                setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(context, icon, red), null, null, null)
+            }
+            val ripple = TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
+                background = context.getDrawable(ripple.resourceId)
+            }
+            isClickable = true
+        }
+        remove.setOnClickListener {
+            val installed = plugin.installedReplaced()
+            if (installed.isEmpty()) {
+                Utils.showToast("None of the plugins Fixes replaces are installed")
+                remove.visibility = View.GONE
+                return@setOnClickListener
+            }
+            val dialog = ConfirmDialog()
+            dialog.setTitle("Remove all replaced plugins?")
+                .setDescription(
+                    "This uninstalls ${names(installed)}, enabled or not, since options in Fixes replace " +
+                        (if (installed.size == 1) "it" else "them") + ". To use one again, you'll have to download " +
+                        "it again.",
+                )
+                .setIsDangerous(true)
+                .setOnOkListener {
+                    dialog.dismiss()
+                    val done = plugin.removeReplacedPlugins()
+                    Utils.showToast(if (done.isEmpty()) "Nothing could be uninstalled" else "Uninstalled " + done.joinToString(", "), true)
+                    if (plugin.installedReplaced().isEmpty()) remove.visibility = View.GONE
+                    showConflictWarning()
+                    redraw()
+                }
+                .show(parentFragmentManager, "FixesRemoveReplaced")
+        }
+        remove.visibility = if (plugin.installedReplaced().isEmpty()) View.GONE else View.VISIBLE
+        addView(remove)
     }
 
     /** Discord's own search box (as in its channel picker), above the tabs. Returns its text field. */
@@ -266,7 +330,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             }
             if (replaced.isNotEmpty()) {
                 val them = if (replaced.size == 1) "plugin is" else "plugins are"
-                append("\n\nYour ").append(names(replaced)).append(" $them enabled. Turning this on disables ")
+                append("\n\nYour ").append(names(replaced)).append(" $them enabled. Turning this on ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} ")
                 append(if (replaced.size == 1) "it." else "them.")
             }
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
@@ -313,7 +377,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         val parts = ArrayList<String>()
         fix.warning?.let { parts.add(it) }
         if (replaced.isNotEmpty()) {
-            parts.add("This disables the ${names(replaced)} plugin, since ${fix.title} replaces it.")
+            parts.add("This ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} the ${names(replaced)} plugin, since ${fix.title} replaces it.")
         }
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }

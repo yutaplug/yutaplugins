@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.16"
+version = "1.1.17"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.17
+        * Call time: new backport (replaces the TotalCallTime plugin). Server voice channels show how long their call has been going, under the channel name
+        * Account switcher: export your accounts to a file and import them on another device, from its options
+        * Other: new options Tap tap (double-tap a message to reply, or edit your own; replaces TapTap), Swipe to reply and edit (replaces SwipeToReplyAndEdit), Hide incoming calls (replaces BlockCalls) and Copy user info (replaces CopyUserInfo)
+        * Layout: new options Hide moderation buttons (replaces HideModActions), with a switch for Manage User, Timeout, Kick, Ban and Remove From Group, and Bigger media picker
+        * Skip Hold Up for links moved from Layout to Other
+        * Settings: "Uninstall replaced plugins" at the top uninstalls the plugins options replace instead of disabling them, and "Remove all replaced plugins" uninstalls all of them at once
+
         # 1.1.16
         * Media groups: fixed images disappearing from messages. It's a backport again, on by default (also for everyone it was turned off for), and GIFs play in the grid
         * Friend requests: fixed sending a friend request by username failing with "Invalid Form Body"
