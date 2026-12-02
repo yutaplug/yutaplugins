@@ -41,7 +41,10 @@ internal class LogRecord(val severity: Severity, val said: String, val trace: St
     /** Lowercased once, for searching. */
     val haystack: String = (said + (trace?.let { "\n$it" } ?: "")).lowercase(Locale.ROOT)
 
-    /** As it's written out: its level's letter, then what was said and the trace under it. */
+    /** What was said and the trace under it, as one entry is copied (its row already shows the level). */
+    fun text(): String = if (trace == null) said else "$said\n$trace"
+
+    /** As it's written out in a whole log: its level's letter, then [text]. */
     fun written(): String = buildString {
         append(severity.letter).append(' ').append(said)
         if (trace != null) append('\n').append(trace)

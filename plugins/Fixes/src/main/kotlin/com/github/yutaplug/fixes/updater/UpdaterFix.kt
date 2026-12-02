@@ -36,6 +36,8 @@ internal class UpdaterFix :
             "is checked before it replaces the old version. Asks to restart once updates are installed, and says " +
             "what was updated afterwards, with its changelog.",
     ) {
+    override val alsoReplaces get() = listOf("RawGitHubUpdater")
+
     private var entry: WeakReference<TextView>? = null
     private val entryListener = Runnable { entry?.get()?.let { label(it) } }
 

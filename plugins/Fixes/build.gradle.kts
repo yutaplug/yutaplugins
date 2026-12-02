@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.15"
+version = "1.1.16"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,19 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.16
+        * Media groups: fixed images disappearing from messages. It's a backport again, on by default (also for everyone it was turned off for), and GIFs play in the grid
+        * Friend requests: fixed sending a friend request by username failing with "Invalid Form Body"
+        * Favorite channels: favoriting a channel now moves it to a Favorites category at the top of its server and adds it to the Favorites server. Pinning channels is a separate option ("Pinned channels", off), which explains the difference. The "favorites are also pinned" option is gone
+        * Emoji skin tones: recently used emojis show in your skin tone too
+        * Soundboard: scrolling back up the list no longer closes the menu
+        * Logs: copying a log entry no longer adds its level letter in front
+        * Images stuck loading: removed, since it didn't fix images not showing
+        * Other: new options Paste GIFs into the chat box (a picked GIF's link goes in the chat box instead of being sent), Silent typing, No delete confirmation, Hide blocked messages, No number highlighting and No embed copying
+        * Layout: new options Hide DM search bar, Hide call buttons (with a switch for the DM top bar, the DM member list, profiles and the friends list), Skip Hold Up for links, and Fixes in settings (on), a Fixes row under Plugins in User Settings
+        * Settings: options that replace a plugin say so in bold under their description, and lists of plugins are separated by commas
+        * Friend nicknames now also replaces the FriendNicknames plugin, Text file previews the TextFilePreviews plugin, and the GitHub updater the RawGitHubUpdater plugin. Hide Find your friends no longer replaces LayoutController
+
         # 1.1.15
         * Markdown while typing: links show in the link color as you type (bare, <link> and [text](link)), and _ or * in a link no longer turns it italic or bold
         * Voice messages: fixed sending failing with "Invalid Form Body", and a failure now says which part Discord refused
@@ -31,7 +44,6 @@ aliucord {
         * Leaderboard messages: names of users that weren't loaded show once they are, instead of staying blank
         * Audio player: fixed the play and pause icons showing on top of each other while loading
         * Bot message layouts: fixed single wide images showing zoomed in
-        * Hide gift button keeps the attach button instead of folding it behind an arrow while typing
 
         # 1.1.13
         * Voice messages: new backport (replaces the VoiceMessages plugin). A microphone button by the chat box records a voice message or turns an audio file into one. It can sit inside the chat box, or be hidden and replaced by the /voice command

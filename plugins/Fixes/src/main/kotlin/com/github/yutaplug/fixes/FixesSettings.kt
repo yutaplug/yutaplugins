@@ -1,6 +1,10 @@
 package com.github.yutaplug.fixes
 
 import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
 import android.text.Editable
 import android.text.TextWatcher
 import android.util.TypedValue
@@ -248,12 +252,22 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private fun addFix(fix: Fix) {
         val context = requireContext()
         val replaced = plugin.enabledReplaced(fix)
-        val subtext = buildString {
+        val subtext = SpannableStringBuilder().apply {
             fix.disabledReason?.let { append("⚠ ").append(it).append("\n\n") }
             fix.warning?.let { append("⚠ ").append(it).append("\n\n") }
             append(fix.description)
+            // The plugins it takes the place of, in bold.
+            val plugins = fix.replacedPlugins.distinct()
+            if (plugins.isNotEmpty()) {
+                append("\n\n")
+                val start = length
+                append("Replaces ").append(names(plugins))
+                setSpan(StyleSpan(Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
             if (replaced.isNotEmpty()) {
-                append("\n\nReplaces the ").append(names(replaced)).append(" plugin you have enabled. Turning this on disables it.")
+                val them = if (replaced.size == 1) "plugin is" else "plugins are"
+                append("\n\nYour ").append(names(replaced)).append(" $them enabled. Turning this on disables ")
+                append(if (replaced.size == 1) "it." else "them.")
             }
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
         }
@@ -304,7 +318,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }
 
-    private fun names(plugins: List<String>): String = plugins.joinToString(" and ")
+    /** "A", "A and B", or "A, B and C": commas between plugin names, "and" only before the last. */
+    private fun names(plugins: List<String>): String =
+        if (plugins.size < 2) plugins.joinToString("") else plugins.dropLast(1).joinToString(", ") + " and " + plugins.last()
 
     /** A fix's own rows under its switch: its options and tools. */
     private fun addExtraRows(fix: Fix) {

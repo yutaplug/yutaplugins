@@ -864,7 +864,26 @@ internal class SoundboardSheet : BottomSheet() {
         recycler.layoutParams = LinearLayout.LayoutParams(-1, height)
         list = recycler
         addView(recycler)
+        letListScroll()
         build()
+    }
+
+    /**
+     * The sheet's content sits in Aliucord's own scroll view, which never scrolls (the list has a fixed height). The
+     * bottom sheet takes the first view that scrolls along with it as its scrolling part, and that was this one: so
+     * swiping down on the list to go back up dragged the whole sheet down and closed it. With nested scrolling off on
+     * the views around the list, the sheet finds the list instead: swipes on it scroll it, and only the search bar
+     * above it drags the sheet.
+     */
+    private fun letListScroll() {
+        var parent = linearLayout.parent
+        while (parent is View) {
+            if (parent is androidx.core.widget.NestedScrollView || parent is android.widget.ScrollView) {
+                parent.isNestedScrollingEnabled = false
+            }
+            parent = parent.parent
+        }
+        list?.isNestedScrollingEnabled = true
     }
 
     override fun onDestroyView() {

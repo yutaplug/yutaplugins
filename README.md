@@ -18,7 +18,7 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | DMButtonIcon | Change the Direct Messages button's icon to any Discord icon. |
 | FakeDecor | Set a custom avatar decoration. Shares its API with Vencord. |
 | FallbackFont | Use custom fonts for text, emoji and characters your device's fonts can't display. |
-| HideCallButtons | Hides the voice and video call buttons. |
+| HideCallButtons | Hides the voice and video call buttons. *Replaced by Fixes' "Hide call buttons".* |
 | HideModActions | Shows only Manage User and group DM member removal in profile sheets. |
 | IRC | Recreates Discord desktop's IRC-style compact chat layout. |
 | LargeUploads | Uploads files over your upload limit to a file host and sends them as links. |
@@ -61,13 +61,13 @@ When a fix replaces a standalone plugin you have installed, Fixes offers to disa
 
 ### What's in it
 
-**Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Images stuck loading, Tapping emojis and links.
+**Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Tapping emojis and links.
 
-**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Pinned and favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones.
+**Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Pinned and favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups.
 
-**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache.
+**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying.
 
-**Layout:** Media groups (off for now while a bug where media disappears is looked into), Hide gift button, Hide invite button, Hide Find your friends, Old audio player layout.
+**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Skip Hold Up for links, Old audio player layout, Fixes in settings.
 
 ### The plan
 
@@ -75,7 +75,7 @@ The goal is for Fixes to hold every essential fix and every backported feature, 
 
 Coming next:
 
-- **Fixes:** media groups breaking media display, not being able to create threads, and display names missing from leaderboards.
+- **Fixes:** not being able to create threads.
 - **Backports:** server discovery, profile effects, playing embeds, recent profile pictures, new themes, custom typing indicators, profile visibility, and a screen share quality selector.
-- **Optional (Other):** silent typing, no delete confirmation, tap tap and swipe to reply/edit, hide blocked messages, no number highlighting, no embed copying, paste GIFs, and a bigger media picker. These replace BetterSilentTyping, BestSilentTyping, 1ClickDelete, SwipeToReplyAndEdit, NoLinkify, NoCopyEmbeds and similar plugins.
+- **Optional (Other):** tap tap, swipe to reply/edit and a bigger media picker. These replace TapTap and SwipeToReplyAndEdit.
 - **Settings:** export/import for the account switcher.

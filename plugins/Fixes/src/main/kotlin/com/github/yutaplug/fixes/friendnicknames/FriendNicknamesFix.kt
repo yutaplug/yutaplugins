@@ -39,6 +39,8 @@ internal class FriendNicknamesFix :
         "Give friends a nickname only you see, from the ⋮ menu on their profile. It's shown in DMs and the friends " +
             "list, and saved to your account like on newer Discord.",
     ) {
+    override val alsoReplaces get() = listOf("FriendNicknames")
+
     /** Friends' nicknames by user id (only friends with one). */
     private val nicknames = ConcurrentHashMap<Long, String>()
 

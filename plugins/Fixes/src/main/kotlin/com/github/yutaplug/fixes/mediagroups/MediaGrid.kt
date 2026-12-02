@@ -13,6 +13,8 @@ import android.widget.ImageView
 import com.aliucord.Utils
 import com.discord.api.message.attachment.MessageAttachment
 import com.discord.api.message.attachment.MessageAttachmentType
+import com.discord.api.message.embed.EmbedType
+import com.discord.stores.StoreStream
 import com.discord.models.message.Message
 import com.discord.stores.StoreMessageState
 import com.discord.utilities.embed.EmbedResourceUtils
@@ -157,7 +159,10 @@ internal object MediaGrid {
         val hidden = isHidden(item, state)
         if (!hidden) {
             val preview = EmbedResourceUtils.INSTANCE.createRenderableEmbedMediaFromAttachment(item.attachment).a
-            MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, false), w, h)
+            // A GIF plays, like Discord's own attachments, when "Automatically play GIFs" is on: its animated original
+            // instead of a still frame. Videos show a still with the play button.
+            val play = !item.isVideo && EmbedResourceUtils.INSTANCE.isAnimated(EmbedType.IMAGE, preview) && autoplayGifs()
+            MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, play), w, h, play, null)
         }
 
         if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))
@@ -174,6 +179,12 @@ internal object MediaGrid {
             leftMargin = x
             topMargin = y
         })
+    }
+
+    private fun autoplayGifs(): Boolean = try {
+        StoreStream.getUserSettings().isAutoPlayGifsEnabled
+    } catch (_: Throwable) {
+        true
     }
 
     private fun playBadge(context: Context): View = ImageView(context).apply {

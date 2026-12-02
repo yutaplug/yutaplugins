@@ -53,11 +53,30 @@ internal object FavoriteList {
                 }
             }
         }
-        Utils.threadPool.execute {
+        Utils.threadPool.execute { load() }
+    }
+
+    /**
+     * Reads the favorites, trying again a few times: at startup this can run before Discord has logged in, and the
+     * request is refused (401), which left the favorites unknown until the next restart.
+     */
+    private fun load() {
+        var attempt = 0
+        while (running) {
             try {
                 changed(ProtoMessage.read(request("GET", null)).child(FAVORITES) ?: ProtoMessage.EMPTY)
+                if (attempt > 0) logger.info("Loaded your favorite channels on try ${attempt + 1}")
+                return
             } catch (e: Throwable) {
-                logger.warn("Couldn't load your favorite channels: ${e.message}")
+                if (++attempt >= LOAD_TRIES) {
+                    logger.warn("Couldn't load your favorite channels: ${e.message}")
+                    return
+                }
+                try {
+                    Thread.sleep(attempt * 3_000L)
+                } catch (_: InterruptedException) {
+                    return
+                }
             }
         }
     }
@@ -223,6 +242,7 @@ internal object FavoriteList {
     private const val VERSIONS = 1
     private const val DATA_VERSION = 3
     private const val FAVORITES = 15
+    private const val LOAD_TRIES = 5
 
     /** FavoriteChannelType: a real channel, or a category of favorites. */
     private const val CHANNEL = 1
