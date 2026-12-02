@@ -16,6 +16,7 @@ Each item says which settings tab (`Category`) it belongs to, what it replaces, 
 
 - [ ] **Can't create threads**
   - Unknown cause. Find out whether it's a 126.21 API change or something a fix breaks. Then it becomes an Essential fix.
+  - Forum posts with tags had a Forum tags bug (fixed in 1.1.20); check whether threads in text channels still fail.
 
 ## 3. Backports (Backports tab)
 
@@ -57,7 +58,7 @@ Each is its own fix, off by default.
 - [x] **Layout toggles**: Hide DM search bar, Hide call buttons (DM top bar, DM member list, profiles, friends list; also replaces `HideCallButtons`), Skip Hold Up for links (also replaces `AlwaysTrust`), each also replacing `LayoutController`, and Fixes in settings (on by default), a Fixes row under Plugins in User Settings.
 - [x] **"Replaces X" in bold** under the description of every option that replaces a plugin (`Fix.replacedPlugins`, `Fix.PLUGIN_IDS`), and plugin lists separated by commas.
 - [x] **Tap tap** (Other, `messagegestures/TapTapFix`, id `TapTap`): double-tap a message (two `onMessageClicked` on it) to reply, or edit your own ("Edit your own messages", on); "Open the keyboard" (off). Shares `QuickActions` with the swipe.
-- [x] **Swipe to reply and edit** (Other, `messagegestures/SwipeToReplyFix` + `MessageSwipe`, id `SwipeToReplyAndEdit`): swipe a message right to left to reply, or edit your own. The standalone plugin was deleted from the repo.
+- [x] **Swipe to reply and edit** (Other, `messagegestures/SwipeToReplyFix` + `MessageSwipe`, id `SwipeToReplyAndEdit`): swipe a message right to left to reply; swipe your own further to edit it ("Edit own messages right away", off, edits with a short swipe). The standalone plugin was deleted from the repo.
 - [x] **Account switcher export/import** (`accounts/AccountsTransfer`): the fix's options page exports the saved accounts (with a warning about the tokens) to `discord-accounts-*.json` in Downloads, and imports such a file, checking each token with `/users/@me`.
 - [x] **Skip Hold Up for links** moved from Layout to Other.
 - [x] **Hide incoming calls** (Other, `blockcalls/`, id `BlockCalls`): calls ringing you aren't added to `StoreCallsIncoming` (no ringing screen or sound), and `CALL_RING` pushes aren't shown. The BlockCalls plugin was deleted from the repo.
@@ -73,3 +74,4 @@ Each is its own fix, off by default.
 - [x] **Hide invite in member list** (Layout, `layout/HideMemberListInviteFix`).
 - [x] **Voice message quality** (Voice messages' Quality option: 32, 64 or 96 kbps; 64 by default).
 - [x] **Friend requests**: accepting fixed; **Fixes in settings** row sometimes missing (hook order); **Media groups** grids left in chat after turning it off.
+- [x] **Forum posts with tags** failing with "network error" (Forum tags set the tags argument to null, which 126.21's request rejects before sending); Discord's own reason is now shown and logged when it refuses a post.

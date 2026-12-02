@@ -5,18 +5,29 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.patcher.Hook
 import com.discord.widgets.chat.list.WidgetChatList
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import java.util.WeakHashMap
 
 /**
- * Swiping a message from right to left replies to it, or edits it when it's yours. Each chat list gets a
- * [MessageSwipe] once its screen is shown (`WidgetChatList.onViewBoundOrOnResume`, where Discord sets up the list).
+ * Swiping a message from right to left replies to it; swiping your own one further edits it (or a short swipe
+ * already does, with [instantEdit]). Each chat list gets a [MessageSwipe] once its screen is shown
+ * (`WidgetChatList.onViewBoundOrOnResume`, where Discord sets up the list).
  */
 internal class SwipeToReplyFix :
     Fix(
         "SwipeToReplyAndEdit",
         "Swipe to reply and edit",
-        "Swipe a message from right to left to reply to it, or to edit it when it's yours.",
+        "Swipe a message from right to left to reply to it. Swipe your own message further to edit it.",
     ) {
+    private val instantEdit = FixOption(
+        "swipeInstantEdit",
+        "Edit own messages right away",
+        "A short swipe on your own message edits it instead of replying.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(instantEdit)
+
     private val swipes = WeakHashMap<RecyclerView, MessageSwipe>()
 
     override fun start(context: Context) {
@@ -25,7 +36,7 @@ internal class SwipeToReplyFix :
             Hook { call ->
                 val list = WidgetChatList.`access$getAdapter$p`(call.thisObject as WidgetChatList)?.recycler ?: return@Hook
                 if (swipes.containsKey(list)) return@Hook
-                swipes[list] = MessageSwipe(list).also { it.attach() }
+                swipes[list] = MessageSwipe(list) { isOptionOn(instantEdit) }.also { it.attach() }
             },
         )
     }
