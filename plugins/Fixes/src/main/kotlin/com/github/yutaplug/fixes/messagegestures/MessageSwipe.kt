@@ -16,15 +16,23 @@ import com.github.yutaplug.fixes.ThemeUi
  * The swipe on one chat list. A finger put down on a message that can be replied to or edited keeps Discord's side
  * panels from taking the gesture until it's clear which way it goes: left (the swipe) is kept, while up, down or
  * right is handed back, so scrolling and swiping right to the channels work as before. During the swipe the
- * message's rows slide left with the reply (or edit) icon showing beside them; letting go past [trigger] does it.
+ * message's rows slide left with the reply icon showing beside them; letting go past [trigger] replies. On your own
+ * message, swiping on past [editTrigger] turns it into the edit icon, and letting go there edits; with
+ * [instantEdit] (or when it can't be replied to), [trigger] already edits it.
  *
  * Not while a side panel is open: then the chat itself has slid aside, and a tap on it should close the panel.
  */
-internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemDecoration(), RecyclerView.OnItemTouchListener {
+internal class MessageSwipe(
+    private val list: RecyclerView,
+    private val instantEdit: () -> Boolean,
+) : RecyclerView.ItemDecoration(), RecyclerView.OnItemTouchListener {
     private val context = list.context
     private val slop = ThemeUi.dp(context, 6).toFloat()
     private val trigger = ThemeUi.dp(context, 64).toFloat()
-    private val farthest = ThemeUi.dp(context, 96).toFloat()
+    private val editTrigger = ThemeUi.dp(context, 136).toFloat()
+    private val shortFarthest = ThemeUi.dp(context, 96).toFloat()
+    private val longFarthest = ThemeUi.dp(context, 168).toFloat()
+    private var farthest = shortFarthest
     private val iconSize = ThemeUi.dp(context, 24)
 
     private val replyIcon = icon("ic_reply_24dp")
@@ -37,6 +45,10 @@ internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemD
     private var message: Message? = null
     private var swiping = false
     private var editing = false
+
+    /** Whether this swipe replies first and edits only when pulled further: your own message, without [instantEdit]. */
+    private var twoStep = false
+    private var editOnly = false
     private var shift = 0f
     private var armed = false
     private val rows = ArrayList<View>()
@@ -102,8 +114,11 @@ internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemD
                 shift = Math.max(-farthest, Math.min(0f, (e.x - downX) * 0.7f))
                 for (row in rows) row.translationX = shift
                 val past = -shift >= trigger
-                if (past && !armed) list.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                val edit = editOnly || (twoStep && -shift >= editTrigger)
+                // A tick each time letting go would do something else: reply, then edit.
+                if (past && (!armed || edit != editing)) list.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 armed = past
+                editing = edit
                 list.invalidate()
             }
             MotionEvent.ACTION_UP -> {
@@ -145,7 +160,11 @@ internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemD
 
     private fun begin(target: Message) {
         swiping = true
-        editing = QuickActions.canEdit(target)
+        val canEdit = QuickActions.canEdit(target)
+        editOnly = canEdit && (!QuickActions.canReply(target) || instantEdit())
+        twoStep = canEdit && !editOnly
+        editing = editOnly
+        farthest = if (twoStep) longFarthest else shortFarthest
         rows.clear()
         var i = 0
         while (i < list.childCount) {
@@ -192,6 +211,8 @@ internal class MessageSwipe(private val list: RecyclerView) : RecyclerView.ItemD
         message = null
         swiping = false
         editing = false
+        twoStep = false
+        editOnly = false
         armed = false
         shift = 0f
     }

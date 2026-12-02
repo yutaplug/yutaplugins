@@ -18,7 +18,10 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.utilities.permissions.PermissionUtils
+import com.discord.utilities.error.Error
 import com.discord.utilities.rest.RestAPI
+import com.discord.utilities.rest.RestAPIAbortMessages
+import com.discord.utilities.threads.ThreadUtils
 import com.discord.widgets.channels.list.WidgetChannelsListItemThreadActions
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemThreadDraftForm
 import com.discord.widgets.chat.list.entries.ChatListEntry
@@ -72,6 +75,33 @@ internal class ForumTagsFix :
                 Int::class.javaPrimitiveType!!, Int::class.javaObjectType, Array<MultipartBody.Part>::class.java,
             ),
             PreHook { call -> addTags(call.args) },
+        )
+
+        // 126.21 says "network error" for any refusal it has no text for: logs Discord's answer, and shows its message.
+        patcher.patch(
+            ThreadUtils::class.java,
+            "handleThreadCreateError",
+            arrayOf(Context::class.java, Error::class.java, Long::class.javaPrimitiveType!!),
+            PreHook { call ->
+                try {
+                    val error = call.args[1] as Error
+                    val response = error.response
+                    logger.warn(
+                        "Creating a post in ${call.args[2]} failed: ${error.type}, code ${response?.code}, " +
+                            "\"${response?.message}\", fields ${response?.messages}, body ${error.bodyText}",
+                        error.throwable,
+                    )
+                    val reason = response?.message?.trim().orEmpty()
+                    val known = response != null && RestAPIAbortMessages.getAbortCodeMessageResId(response.code) != null
+                    if (!known && reason.isNotEmpty() && response?.code != SLOWMODE) {
+                        val fields = response?.messages?.values?.flatten().orEmpty().joinToString(" ")
+                        Utils.showToast("Couldn't create the post: $reason" + if (fields.isNotEmpty()) " ($fields)" else "")
+                        call.result = null
+                    }
+                } catch (e: Throwable) {
+                    logger.error("Couldn't read the post error", e)
+                }
+            },
         )
 
         patcher.patch(
@@ -136,16 +166,27 @@ internal class ForumTagsFix :
         }
     }
 
-    /** Puts the post in `payload_json` with its tags, when tags were picked for this forum. */
+    /**
+     * When tags were picked, sends the post's fields in one `payload_json` part with its tags, which Discord then
+     * reads instead of 126.21's form fields (the files stay their own parts).
+     *
+     * 126.21 posts to `threads?has_message=true`, which takes the first message's content and stickers at the top
+     * level: a nested `message` object is ignored there, and Discord refuses the post as an empty message (50006).
+     *
+     * The tags argument must stay non-null: `RestAPI.createThreadWithMessage` checks its arguments, and a null made it
+     * throw before sending, which 126.21 showed as "network error" (every post in a forum that requires tags).
+     */
     private fun addTags(args: Array<Any?>) {
         val forumId = args[0] as Long
         val tags = ForumTagSheet.drafts.remove(forumId)?.takeIf { it.isNotEmpty() } ?: return
         val payload = JSONObject()
             .put("name", args[1] as String?)
-            .put("content", args[2] as String?)
+            .put("content", args[2] as String? ?: "")
             .put("applied_tags", JSONArray(tags.map { it.toString() }))
             .put("type", args[5] as Int)
-        (args[4] as? List<*>)?.takeIf { it.isNotEmpty() }?.let { stickers -> payload.put("sticker_ids", JSONArray(stickers.map { it.toString() })) }
+        (args[4] as? List<*>)?.takeIf { it.isNotEmpty() }?.let { stickers ->
+            payload.put("sticker_ids", JSONArray(stickers.map { it.toString() }))
+        }
         (args[6] as Int?)?.let { payload.put("auto_archive_duration", it) }
         val part = MultipartBody.Part.a(
             Headers.j.c("Content-Disposition", "form-data; name=\"payload_json\""),
@@ -154,7 +195,12 @@ internal class ForumTagsFix :
         @Suppress("UNCHECKED_CAST")
         val parts = args[7] as Array<MultipartBody.Part>?
         args[7] = (parts?.toList().orEmpty() + part).toTypedArray()
-        args[3] = null
+        logger.info(
+            "Creating a post in $forumId: ${tags.size} tags, ${parts?.size ?: 0} files, " +
+                "${(args[4] as? List<*>)?.size ?: 0} stickers, payload keys ${payload.keys().asSequence().toList()}",
+        )
+        // An empty list (never null): no applied_tags form fields, and the argument check passes.
+        args[3] = emptyList<Long>()
         Utils.mainThread.post { refreshTagRows() }
     }
 
@@ -213,5 +259,8 @@ internal class ForumTagsFix :
     private companion object {
         /** Forum channel flag: a post needs at least one tag. */
         const val REQUIRE_TAG = 1L shl 4
+
+        /** Slowmode: 126.21 handles it itself (it starts the cooldown). */
+        const val SLOWMODE = 20016
     }
 }

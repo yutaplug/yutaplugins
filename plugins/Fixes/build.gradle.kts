@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.19"
+version = "1.1.20"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.20
+        * Forum tags: fixed creating a forum post with tags failing with "network error". When Discord refuses a new post, its own reason is shown instead of "network error"
+        * Swipe to reply and edit: swiping your own message now replies to it, and swiping it further edits it. The new option "Edit own messages right away" (off) brings back editing with a short swipe
+
         # 1.1.19
         * Message apps: new backport (replaces the MessageApps plugin). Apps in the message menu and the profile ⋮ menu lists apps' message and user commands in a sheet, with apps that have several actions grouped (an option) and a search bar at the bottom
         * Server discovery: new backport (replaces the ServerDiscovery plugin). A Discover button under Add a Server in the server list: browse featured servers by category, search, preview and join
