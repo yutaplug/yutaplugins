@@ -17,6 +17,7 @@ import android.widget.RelativeLayout
 import com.aliucord.api.CommandsAPI
 import com.aliucord.utils.RxUtils.subscribe
 import rx.Subscription
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
@@ -62,6 +63,28 @@ internal class VoiceMessagesFix :
 
     override val fixOptions get() = listOf(insideOption, hiddenOption)
 
+    private val qualityChoice = FixChoice(
+        "voiceMessageQuality",
+        "Quality",
+        "How good voice messages sound. Higher quality makes bigger files, so the longest message gets shorter " +
+            "(to stay under Discord's 10 MB upload limit).",
+        listOf(
+            "Standard (32 kbps, like Discord's apps)" to "32",
+            "High (64 kbps)" to "64",
+            "Very high (96 kbps)" to "96",
+        ),
+        VoiceFormat.DEFAULT_KBPS.toString(),
+    )
+
+    override val fixChoices get() = listOf(qualityChoice)
+
+    /** The quality applies to the next recording or file, so the fix doesn't need to restart. */
+    override fun onChoiceChanged(choice: FixChoice) = applyQuality()
+
+    private fun applyQuality() {
+        VoiceFormat.kbps = choiceOf(qualityChoice).toIntOrNull() ?: VoiceFormat.DEFAULT_KBPS
+    }
+
     /** Each chat box's buttons, kept to update them when an option changes and to remove them on stop. */
     private class ChatBox(
         val bar: RelativeLayout,
@@ -76,6 +99,7 @@ internal class VoiceMessagesFix :
     private var commandOn = false
 
     override fun start(context: Context) {
+        applyQuality()
         patcher.patch(
             FlexInputFragment::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
             Hook { call ->

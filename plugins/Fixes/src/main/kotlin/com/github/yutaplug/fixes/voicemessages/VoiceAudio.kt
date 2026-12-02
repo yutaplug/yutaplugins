@@ -23,14 +23,27 @@ internal class VoiceClip(val file: File, val mime: String, val fileName: String,
 internal class VoiceError(message: String) : Exception(message)
 
 /**
- * What official clients send: one channel at 48 kHz, Opus at 32 kbps in an Ogg file. Android only encodes Opus and
- * writes Ogg from Android 10; older phones send AAC in an MP4 (.m4a) file, which Discord plays as a voice message too.
+ * One channel at 48 kHz, Opus in an Ogg file, as official clients send (they use 32 kbps; the bitrate here is the
+ * fix's Quality option, [kbps]). Android only encodes Opus and writes Ogg from Android 10; older phones send AAC in an
+ * MP4 (.m4a) file, which Discord plays as a voice message too.
  */
 internal object VoiceFormat {
     const val SAMPLE_RATE = 48_000
 
-    /** Longest message made here. */
-    const val MAX_SECONDS = 20 * 60
+    /** The Opus bitrate picked in the fix's options, in kbps. */
+    @Volatile var kbps = DEFAULT_KBPS
+
+    /** The encoder's bitrate: [kbps] for Opus; AAC needs more for the same quality, so it gets 32 kbps more. */
+    val bitRate get() = (if (opus) kbps else kbps + 32) * 1000
+
+    /**
+     * Longest message made here: 20 minutes, or less at a high bitrate so the file stays under Discord's 10 MB upload
+     * limit without Nitro (with some room for the file's own overhead).
+     */
+    val maxSeconds get() = Math.min(20 * 60, (UPLOAD_LIMIT_BITS / bitRate).toInt())
+
+    const val DEFAULT_KBPS = 64
+    private const val UPLOAD_LIMIT_BITS = 9_500_000L * 8
 
     val opus: Boolean by lazy {
         Build.VERSION.SDK_INT >= 29 && try {
@@ -59,11 +72,20 @@ internal class ClipEncoder(private val file: File) {
         val opus = VoiceFormat.opus
         val type = if (opus) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
         val format = MediaFormat.createAudioFormat(type, VoiceFormat.SAMPLE_RATE, 1)
-        format.setInteger(MediaFormat.KEY_BIT_RATE, if (opus) 32_000 else 64_000)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, VoiceFormat.bitRate)
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
         if (!opus) format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         codec = MediaCodec.createEncoderByType(type)
         try {
+            // Android's Opus encoder doesn't run at its best by default; its highest complexity costs little for one
+            // voice channel and sounds clearer at the same bitrate.
+            if (opus) {
+                try {
+                    val range = codec.codecInfo.getCapabilitiesForType(type).encoderCapabilities?.complexityRange
+                    if (range != null) format.setInteger(MediaFormat.KEY_COMPLEXITY, range.upper)
+                } catch (_: Throwable) {
+                }
+            }
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
             muxer = MediaMuxer(file.path, if (opus) MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
@@ -326,7 +348,7 @@ internal class VoiceRecorder(private val file: File) {
                     val read = record.read(buffer, 0, buffer.size)
                     if (read < 0) throw VoiceError("The microphone stopped working")
                     if (read > 0) resampler.write(buffer, read)
-                    if (clip.seconds >= VoiceFormat.MAX_SECONDS) running = false
+                    if (clip.seconds >= VoiceFormat.maxSeconds) running = false
                 }
             } catch (e: Throwable) {
                 failure = e
@@ -392,8 +414,8 @@ internal object AudioFileConverter {
                 t++
             }
             if (format == null) throw VoiceError("That file has no audio")
-            if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > VoiceFormat.MAX_SECONDS * 1_000_000L) {
-                throw VoiceError("Voice messages can be up to ${VoiceFormat.MAX_SECONDS / 60} minutes long")
+            if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > VoiceFormat.maxSeconds * 1_000_000L) {
+                throw VoiceError("Voice messages can be up to ${VoiceFormat.maxSeconds / 60} minutes long")
             }
             extractor.selectTrack(trackIndex)
             val type = format.getString(MediaFormat.KEY_MIME)!!
@@ -467,8 +489,8 @@ internal object AudioFileConverter {
                     }
                     codec.releaseOutputBuffer(index, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
-                    if (clip.seconds > VoiceFormat.MAX_SECONDS) {
-                        throw VoiceError("Voice messages can be up to ${VoiceFormat.MAX_SECONDS / 60} minutes long")
+                    if (clip.seconds > VoiceFormat.maxSeconds) {
+                        throw VoiceError("Voice messages can be up to ${VoiceFormat.maxSeconds / 60} minutes long")
                     }
                 }
             }

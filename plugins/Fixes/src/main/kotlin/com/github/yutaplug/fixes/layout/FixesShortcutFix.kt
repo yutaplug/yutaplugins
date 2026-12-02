@@ -6,13 +6,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import com.aliucord.Utils
-import com.aliucord.patcher.Hook
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.widgets.settings.WidgetSettings
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixesSettings
 import com.github.yutaplug.fixes.ThemeUi
 import com.lytefast.flexinput.R
+import de.robv.android.xposed.XC_MethodHook
 
 /**
  * A Fixes row in the Aliucord section of User Settings, right after Plugins, that opens Fixes' settings. Aliucord
@@ -28,13 +28,19 @@ internal class FixesShortcutFix :
     override val enabledByDefault get() = true
 
     override fun start(context: Context) {
+        // Aliucord's CoreFeatures adds the Plugins row in its own after-hook. Hooks of the same priority run in an
+        // order AliuHook picks at random (by identity hash) for each app start, so at the default priority this one
+        // sometimes ran first, found no Plugins row and added nothing. After-hooks run lowest priority first, so the
+        // highest priority runs last.
         patcher.patch(
             WidgetSettings::class.java.getDeclaredMethod("onViewBound", View::class.java),
-            Hook { call ->
-                try {
-                    addRow(call.args[0] as View)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add Fixes to the settings", e)
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    try {
+                        addRow(call.args[0] as View)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't add Fixes to the settings", e)
+                    }
                 }
             },
         )

@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Super Reaction: a smiling face with burst lines at its top-right and bottom-left, like newer Discord's button. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- The face, with its eyes and smile cut out. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M5,12 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z M8.6,10.4 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z M13.1,10.4 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z M8.4,13.2 Q12,17.8 15.6,13.2 Q12,15.1 8.4,13.2 Z" />
+    <!-- Burst lines. -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.7"
+        android:strokeLineCap="round"
+        android:pathData="M18.2,4.2 L20.2,2.2 M19.8,5.8 L21.8,3.8 M5.8,19.8 L3.8,21.8 M4.2,18.2 L2.2,20.2" />
+</vector>

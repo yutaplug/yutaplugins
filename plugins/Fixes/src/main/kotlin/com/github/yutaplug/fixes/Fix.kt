@@ -103,11 +103,11 @@ internal abstract class Fix(
             "FavoriteChannels", "FixEditUpdates", "FixEmotes", "FontScaleFix", "ForumTagFix", "ForwardMessages",
             "FriendFix", "FullBio", "GameMentions", "GifDownloadFix", "HideBlockedMessages", "HideCallButtons",
             "ImageDescriptions", "InstantMessages", "KeepChannelScroll", "Logcat", "MarkdownFix", "MessageBookmarks",
-            "MessageLinkFix", "MessageReminders", "MessageWidthFix", "NativeFriendNicknames", "NewEmojis", "NewLinks",
-            "NoCopyEmbeds", "NoLinkify", "Notifications", "ProfileIdentity", "QRCodeLogin", "ReportForm",
-            "ReportRaid", "SearchHistoryFix", "ServerNicknameFix", "ServerSettingsFix", "ServerSheetFix",
-            "SettingsFix", "StickerPaste", "SwipeToReplyAndEdit", "TapTap", "Time", "ValidUser", "VoiceChannelMenu",
-            "VoiceMessages",
+            "MessageApps", "MessageLinkFix", "MessageReminders", "MessageWidthFix", "NativeFriendNicknames", "NewEmojis",
+            "NewLinks", "NoCopyEmbeds", "NoLinkify", "Notifications", "ProfileIdentity", "QRCodeLogin", "ReportForm",
+            "ReportRaid", "SearchHistoryFix", "ServerDiscovery", "ServerNicknameFix", "ServerSettingsFix",
+            "ServerSheetFix", "SettingsFix", "StickerPaste", "SuperReactions", "SwipeToReplyAndEdit", "TapTap", "Time",
+            "ValidUser", "VoiceChannelMenu", "VoiceMessages",
         )
     }
 

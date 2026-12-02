@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.18"
+version = "1.1.19"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,17 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.19
+        * Message apps: new backport (replaces the MessageApps plugin). Apps in the message menu and the profile ⋮ menu lists apps' message and user commands in a sheet, with apps that have several actions grouped (an option) and a search bar at the bottom
+        * Server discovery: new backport (replaces the ServerDiscovery plugin). A Discover button under Add a Server in the server list: browse featured servers by category, search, preview and join
+        * Super reactions: new backport (replaces the SuperReactions plugin). Super reactions show as their own chips in their colors, tapping one adds or removes yours, and a button next to the emoji picker's search bar sends the picked emoji as a super reaction (needs Nitro)
+        * Friend requests: fixed accepting friend requests
+        * Voice messages: higher quality by default (64 kbps), with a Quality option (32, 64 or 96 kbps)
+        * Fixes in settings: the Fixes row no longer sometimes goes missing, like after turning Media groups off
+        * Media groups: turning it off no longer leaves grouped images showing on top of other images in chat
+        * Previewing a server no longer opens an empty "Top things to do here" sheet
+        * Layout: new options Reactions sheet (on), which shows who reacted in a bottom sheet with tabs for super reactions and opens profiles when tapped (replaces the OpenProfileInReactions plugin), and Hide invite in member list
+
         # 1.1.18
         * Favorite channels: favoriting no longer fails with "Missing Access" when your favorites still hold a channel you can't open anymore (like one in a server you left); those are left out
         * Favorite channels: channels favorited before 1.1.14 (which became pins) show again: "Pinned channels" turns on by itself if you have pins and never changed it

@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.FrameLayout
 import androidx.constraintlayout.solver.widgets.ConstraintWidget
 import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.stores.StoreStream
@@ -15,6 +16,7 @@ import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
+import java.util.WeakHashMap
 
 /**
  * Media groups, like newer Discord: a message's images and videos are shown together as one grid instead of one under
@@ -29,6 +31,9 @@ internal class MediaGroupsFix :
             "the bottom, and you can swipe between them. Works with spoilers.",
     ) {
     override val alsoReplaces get() = listOf("GroupMedia")
+
+    /** The chat rows a grid was added to (weakly, so rows Discord drops can go), for [stop] to clean up. */
+    private val gridRows = WeakHashMap<ConstraintLayout, Boolean>()
 
     override fun start(context: Context) {
         // Only the first media row of a message stays; it draws the whole group.
@@ -54,6 +59,8 @@ internal class MediaGroupsFix :
                     configureRow(row.itemView, call.args[1] as AttachmentEntry)
                 } catch (e: Throwable) {
                     logger.error("Couldn't draw a media group", e)
+                    // The row is reused for other messages: a grid left showing would cover their media.
+                    row.itemView.findViewWithTag<View>(GRID_TAG)?.visibility = View.GONE
                 }
             },
         )
@@ -70,7 +77,24 @@ internal class MediaGroupsFix :
         )
     }
 
-    override fun stop(context: Context) {}
+    /**
+     * Takes the grids out of the chat rows they were added to. Discord reuses those rows for other messages, and with
+     * the hooks gone nothing would hide them anymore: a grid would stay over every image later shown in its row.
+     */
+    override fun stop(context: Context) {
+        val rows = synchronized(gridRows) { ArrayList(gridRows.keys).also { gridRows.clear() } }
+        if (rows.isEmpty()) return
+        Utils.mainThread.post {
+            val lists = HashSet<RecyclerView>()
+            for (row in rows) {
+                val grid = row.findViewWithTag<View>(GRID_TAG) ?: continue
+                row.removeView(grid)
+                (row.parent as? RecyclerView)?.let { lists.add(it) }
+            }
+            // Discord draws the rows again with its own media, which the grid had hidden.
+            for (list in lists) list.adapter?.notifyDataSetChanged()
+        }
+    }
 
     private fun inlineMedia() = try {
         StoreStream.getUserSettings().isAttachmentMediaInline
@@ -125,6 +149,7 @@ internal class MediaGroupsFix :
             val params = ConstraintLayout.LayoutParams(inline.layoutParams as ConstraintLayout.LayoutParams)
             params.widget = ConstraintWidget()
             layout.addView(grid, params)
+            synchronized(gridRows) { gridRows[layout] = true }
         }
         grid.visibility = View.VISIBLE
         val state = entry.messageState

@@ -39,11 +39,16 @@ import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
 import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
 import com.github.yutaplug.fixes.layout.FixesShortcutFix
+import com.github.yutaplug.fixes.messageapps.MessageAppsFix
+import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
+import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
 import com.github.yutaplug.fixes.layout.HideCallButtonsFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
+import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
+import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
@@ -179,6 +184,9 @@ class Fixes : Plugin() {
         AudioPlayerFix(),
         NewEmojisFix(),
         ForwardFix(),
+        MessageAppsFix(),
+        ServerDiscoveryFix(),
+        SuperReactionsFix(),
         BookmarksFix(),
         RemindersFix(),
         CloseDmFix(),
@@ -223,6 +231,8 @@ class Fixes : Plugin() {
     private val layout: List<Fix> = listOf(
         HideGiftButtonFix(),
         HideInviteButtonFix(),
+        HideMemberListInviteFix(),
+        ReactionsSheetFix(),
         HideFindFriendsFix(),
         OldAudioLayoutFix(),
         FixesShortcutFix(),

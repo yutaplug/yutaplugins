@@ -115,9 +115,11 @@ internal class FriendRequestsFix :
                 putCaptcha(json, ADD_CAPTCHA_KEY.get(body), ADD_CAPTCHA_TOKEN.get(body))
             }
             is RestAPIParams.UserRelationship -> {
-                val type = REL_TYPE.get(body) ?: return null
-                if (type != FRIEND) return null
-                json.put("type", type)
+                // Accepting a request and Add Friend on a profile send no type (Discord's default, a friend);
+                // only other types (blocking) are left alone.
+                val type = REL_TYPE.get(body) as Int?
+                if (type != null && type != FRIEND) return null
+                if (type != null) json.put("type", type)
                 REL_FRIEND_TOKEN.get(body)?.let { json.put("friend_token", it) }
                 json.put("confirm_stranger_request", true)
                 putCaptcha(json, REL_CAPTCHA_KEY.get(body), REL_CAPTCHA_TOKEN.get(body))
