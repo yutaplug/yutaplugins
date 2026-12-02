@@ -9,10 +9,8 @@ import com.discord.utilities.user.UserUtils
 import com.discord.utilities.view.extensions.ViewExtensions
 import com.discord.widgets.friends.WidgetFriendsAddById
 import com.github.yutaplug.fixes.Fix
-import com.github.yutaplug.fixes.GsonFields
-import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
-import com.google.gson.stream.JsonReader
-import com.google.gson.stream.JsonWriter
+import okhttp3.RequestBody
+import org.json.JSONObject
 import java.util.Locale
 import java.util.regex.Pattern
 
@@ -24,7 +22,7 @@ import java.util.regex.Pattern
  *  - Accepting a request (and adding a friend by profile) sends `confirm_stranger_request: true`, which Discord
  *    now wants for people you share nothing with; newer Discord sends it once you confirm.
  *
- * Both are done where 126.21 writes those request bodies, Gson's reflective adapter.
+ * Both bodies are written by this fix where Retrofit turns them into JSON.
  */
 internal class FriendRequestsFix :
     Fix(
@@ -64,57 +62,75 @@ internal class FriendRequestsFix :
             PreHook { call -> if (call.args[0] == NO_TAG) call.result = "" },
         )
 
-        addBody.start(patcher)
-        acceptBody.start(patcher)
+        // Both request bodies are written where Retrofit turns them into JSON, once per request: Gson builds
+        // their adapters when the REST API is set up, before Fixes starts, so changing the adapters did nothing.
+        patcher.patch(
+            i0.e0.a.b::class.java.getDeclaredMethod("convert", Any::class.java),
+            PreHook { call ->
+                try {
+                    val json = requestJson(call.args[0]) ?: return@PreHook
+                    call.result = RequestBody.create(i0.e0.a.b.a, json.toString().toByteArray(Charsets.UTF_8))
+                } catch (e: Throwable) {
+                    logger.error("Couldn't write the friend request", e)
+                }
+            },
+        )
+
+        // Discord's answer to a refused request, in the log: 126.21 only shows its own text for the error's code
+        // under the box, and the HTTP log has no body, so a failure couldn't be told apart.
+        patcher.patch(
+            Class.forName("com.discord.widgets.friends.WidgetFriendsAddById\$sendFriendRequest\$2")
+                .getDeclaredMethod("call", com.discord.utilities.error.Error::class.java),
+            PreHook { call ->
+                try {
+                    val error = call.args[0] as com.discord.utilities.error.Error
+                    val response = error.response
+                    logger.warn(
+                        "Discord refused the friend request: code ${response?.code}, ${response?.message}, " +
+                            "fields ${response?.messages}, body ${error.bodyText}",
+                    )
+                } catch (e: Throwable) {
+                    logger.warn("Couldn't read why the friend request was refused: $e")
+                }
+            },
+        )
     }
 
     override fun stop(context: Context) {
-        addBody.stop()
-        acceptBody.stop()
         patcher.unpatchAll()
     }
 
-    // region request bodies
-    // Changed through the fields of Gson's adapters for the two bodies (see GsonFields), not by hooking Gson's write.
-
-    /** Add Friend's body: its `discriminator` is written as null for [NO_TAG]. */
-    private val addBody by lazy {
-        GsonFields(logger, { names -> names.size <= 4 && names.contains("discriminator") && names.contains("username") }) { fields ->
-            val tag = fields["discriminator"] ?: return@GsonFields
-            fields["discriminator"] = NoTagField(tag)
+    /**
+     * The JSON for a body this fix changes, or null to let Gson write it as usual:
+     *  - Add Friend without a tag ([NO_TAG]): `discriminator: null`, as newer Discord sends it.
+     *  - A relationship request that makes you friends: `confirm_stranger_request: true`.
+     */
+    private fun requestJson(body: Any?): JSONObject? {
+        val json = JSONObject()
+        when (body) {
+            is RestAPIParams.UserRelationship.Add -> {
+                if (ADD_TAG.getInt(body) != NO_TAG) return null
+                json.put("username", ADD_NAME.get(body))
+                json.put("discriminator", JSONObject.NULL)
+                putCaptcha(json, ADD_CAPTCHA_KEY.get(body), ADD_CAPTCHA_TOKEN.get(body))
+            }
+            is RestAPIParams.UserRelationship -> {
+                val type = REL_TYPE.get(body) ?: return null
+                if (type != FRIEND) return null
+                json.put("type", type)
+                REL_FRIEND_TOKEN.get(body)?.let { json.put("friend_token", it) }
+                json.put("confirm_stranger_request", true)
+                putCaptcha(json, REL_CAPTCHA_KEY.get(body), REL_CAPTCHA_TOKEN.get(body))
+            }
+            else -> return null
         }
+        return json
     }
 
-    /** Accepting a request (or adding by profile): `confirm_stranger_request: true` when it makes you friends. */
-    private val acceptBody by lazy {
-        GsonFields(logger, { names -> names.size <= 4 && names.contains("type") && names.any { it == "friend_token" || it == "friendToken" } }) { fields ->
-            fields["confirm_stranger_request"] = ConfirmStrangerField()
-        }
+    private fun putCaptcha(json: JSONObject, key: Any?, token: Any?) {
+        if (key != null) json.put("captcha_key", key)
+        if (token != null) json.put("captcha_rqtoken", token)
     }
-
-    private class NoTagField(private val tag: ReflectiveTypeAdapterFactory.a) : ReflectiveTypeAdapterFactory.a("discriminator", true, true) {
-        override fun a(reader: JsonReader, value: Any) = tag.a(reader, value)
-
-        override fun b(writer: JsonWriter, value: Any) {
-            // s() is JsonWriter.nullValue() in Discord's renamed Gson.
-            if (value is RestAPIParams.UserRelationship.Add && DISCRIMINATOR.getInt(value) == NO_TAG) writer.s() else tag.b(writer, value)
-        }
-
-        override fun c(value: Any) = tag.c(value)
-    }
-
-    private class ConfirmStrangerField : ReflectiveTypeAdapterFactory.a("confirm_stranger_request", true, false) {
-        override fun a(reader: JsonReader, value: Any) {}
-
-        override fun b(writer: JsonWriter, value: Any) {
-            // I() is JsonWriter.value(boolean) in Discord's renamed Gson.
-            writer.I(true)
-        }
-
-        override fun c(value: Any) = value is RestAPIParams.UserRelationship && RELATIONSHIP_TYPE.get(value) == FRIEND
-    }
-
-    // endregion
 
     /** What Add Friend's Send button does, also for usernames without a tag. */
     private fun sendFromAddFriend(screen: WidgetFriendsAddById, captcha: CaptchaHelper.CaptchaPayload?): Any? {
@@ -146,7 +162,15 @@ internal class FriendRequestsFix :
             CaptchaHelper.CaptchaPayload::class.java,
         ).apply { isAccessible = true }
 
-        val DISCRIMINATOR = RestAPIParams.UserRelationship.Add::class.java.getDeclaredField("discriminator").apply { isAccessible = true }
-        val RELATIONSHIP_TYPE = RestAPIParams.UserRelationship::class.java.getDeclaredField("type").apply { isAccessible = true }
+        private fun field(cls: Class<*>, name: String) = cls.getDeclaredField(name).apply { isAccessible = true }
+
+        val ADD_NAME = field(RestAPIParams.UserRelationship.Add::class.java, "username")
+        val ADD_TAG = field(RestAPIParams.UserRelationship.Add::class.java, "discriminator")
+        val ADD_CAPTCHA_KEY = field(RestAPIParams.UserRelationship.Add::class.java, "captchaKey")
+        val ADD_CAPTCHA_TOKEN = field(RestAPIParams.UserRelationship.Add::class.java, "captchaRqtoken")
+        val REL_TYPE = field(RestAPIParams.UserRelationship::class.java, "type")
+        val REL_FRIEND_TOKEN = field(RestAPIParams.UserRelationship::class.java, "friendToken")
+        val REL_CAPTCHA_KEY = field(RestAPIParams.UserRelationship::class.java, "captchaKey")
+        val REL_CAPTCHA_TOKEN = field(RestAPIParams.UserRelationship::class.java, "captchaRqtoken")
     }
 }

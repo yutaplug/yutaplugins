@@ -15,7 +15,6 @@ internal class HideFindFriendsFix :
         "Hide Find your friends",
         "Hides the Find your friends card (syncing your contacts) at the top of the friends list.",
     ) {
-    override val alsoReplaces get() = listOf("LayoutController")
 
     override fun start(context: Context) {
         val sections = FriendsListViewModel.ListSections::class.java.declaredConstructors.first {

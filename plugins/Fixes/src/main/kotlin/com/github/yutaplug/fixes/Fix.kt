@@ -58,7 +58,7 @@ internal abstract class Fix(
         internal set
 
     /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential and Backports. */
-    val enabledByDefault: Boolean get() = category == Category.ESSENTIAL || category == Category.BACKPORTS
+    open val enabledByDefault: Boolean get() = category == Category.ESSENTIAL || category == Category.BACKPORTS
 
     val settings: SettingsAPI get() = plugin.settings
     val resources: Resources? get() = plugin.resources
@@ -84,6 +84,30 @@ internal abstract class Fix(
 
     /** Every standalone plugin this fix replaces. */
     val replaces: List<String> get() = listOf(id) + alsoReplaces
+
+    /**
+     * The plugins shown as replaced in the fix's description ("Replaces X"): [alsoReplaces], and [id] when it's a
+     * real plugin's name ([PLUGIN_IDS]). A brand-new fix's id is only its setting's key, so it isn't shown.
+     */
+    val replacedPlugins: List<String> get() = (if (id in PLUGIN_IDS) listOf(id) else emptyList()) + alsoReplaces
+
+    companion object {
+        /**
+         * Fix ids that are the names of real standalone plugins, from this repo's history, Fixes' changelog and
+         * CLAUDE.md. Add a new fix's id here when it replaces a plugin of the same name.
+         */
+        val PLUGIN_IDS = setOf(
+            "1ClickDelete", "AccountSwitcher", "AudioPlayer", "BetterSilentTyping", "Bio300", "CloseDMs",
+            "ComponentsV2", "ConnectionInfo", "CopyWithMarkdown", "DMPins", "DaveVoice", "Devices",
+            "FavoriteChannels", "FixEditUpdates", "FixEmotes", "FontScaleFix", "ForumTagFix", "ForwardMessages",
+            "FriendFix", "FullBio", "GameMentions", "GifDownloadFix", "HideBlockedMessages", "HideCallButtons",
+            "ImageDescriptions", "InstantMessages", "KeepChannelScroll", "Logcat", "MarkdownFix", "MessageBookmarks",
+            "MessageLinkFix", "MessageReminders", "MessageWidthFix", "NativeFriendNicknames", "NewEmojis", "NewLinks",
+            "NoCopyEmbeds", "NoLinkify", "Notifications", "ProfileIdentity", "QRCodeLogin", "ReportForm",
+            "ReportRaid", "SearchHistoryFix", "ServerNicknameFix", "ServerSettingsFix", "ServerSheetFix",
+            "SettingsFix", "StickerPaste", "Time", "ValidUser", "VoiceChannelMenu", "VoiceMessages",
+        )
+    }
 
     /** Switches shown on this fix's options page ([FixOptionsPage]), opened from its row in the settings. */
     open val fixOptions: List<FixOption> get() = emptyList()

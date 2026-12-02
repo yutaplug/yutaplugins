@@ -51,7 +51,7 @@ internal object LogOutput {
     fun copyOne(context: Context, record: LogRecord) {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("Log entry", LogSecrets.hide(record.written())))
+            clipboard.setPrimaryClip(ClipData.newPlainText("Log entry", LogSecrets.hide(record.text())))
             Utils.showToast("Copied")
         } catch (e: Throwable) {
             Utils.showToast("Couldn't copy it: ${e.message ?: e.javaClass.simpleName}", true)

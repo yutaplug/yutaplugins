@@ -41,6 +41,8 @@ internal class TextPreviewFix :
         "Shows the first lines of text files sent in chat (like .txt, .log, code and config files) under their card. " +
             "Tap the preview to see more.",
     ) {
+    override val alsoReplaces get() = listOf("TextFilePreviews")
+
     /** Texts read so far, by file address; an empty string for a file that isn't text. */
     private val texts = LruCache<String, String>(40)
 

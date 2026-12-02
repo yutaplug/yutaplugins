@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.mediagroups
 import android.content.Context
 import android.view.View
 import android.widget.FrameLayout
+import androidx.constraintlayout.solver.widgets.ConstraintWidget
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
@@ -26,8 +27,6 @@ internal class MediaGroupsFix :
         "Media groups",
         "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
             "the bottom, and you can swipe between them. Works with spoilers.",
-        warning = "Media groups is turned off for now: images and videos may disappear from the chat with it on. " +
-            "Only turn it on to help test it. If an image disappears, send your log from the Logs tab.",
     ) {
     override val alsoReplaces get() = listOf("GroupMedia")
 
@@ -120,8 +119,12 @@ internal class MediaGroupsFix :
                 tag = GRID_TAG
                 id = View.generateViewId()
             }
-            // Placed where Discord's inline media goes, with its margins.
-            layout.addView(grid, ConstraintLayout.LayoutParams(inline.layoutParams as ConstraintLayout.LayoutParams))
+            // Placed where Discord's inline media goes, with its margins. The copy keeps the media's own layout widget
+            // (ConstraintLayout's copy constructor shares it), so it gets a new one: shared, the hidden grid made the
+            // media's widget hidden too, and a single image later shown in this reused row was laid out with no size.
+            val params = ConstraintLayout.LayoutParams(inline.layoutParams as ConstraintLayout.LayoutParams)
+            params.widget = ConstraintWidget()
+            layout.addView(grid, params)
         }
         grid.visibility = View.VISIBLE
         val state = entry.messageState

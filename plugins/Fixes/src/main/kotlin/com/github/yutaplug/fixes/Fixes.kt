@@ -38,10 +38,14 @@ import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
 import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
 import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
+import com.github.yutaplug.fixes.layout.FixesShortcutFix
+import com.github.yutaplug.fixes.layout.HideCallButtonsFix
+import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
 import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
+import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
 import com.github.yutaplug.fixes.logs.DebugPageSwapFix
 import com.github.yutaplug.fixes.logs.ImageLoadLog
@@ -74,7 +78,6 @@ import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
 import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
-import com.github.yutaplug.fixes.stuckimages.StuckImagesFix
 import com.github.yutaplug.fixes.taptargets.TapTargetsFix
 import com.github.yutaplug.fixes.textpreview.TextPreviewFix
 import com.github.yutaplug.fixes.audioplayer.AudioPlayerFix
@@ -84,6 +87,12 @@ import com.github.yutaplug.fixes.inapppopups.InAppPopupsFix
 import com.github.yutaplug.fixes.voicemessages.VoiceMessagesFix
 import com.github.yutaplug.fixes.expandedsheets.ExpandedSheetsFix
 import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
+import com.github.yutaplug.fixes.pastegifs.PasteGifsFix
+import com.github.yutaplug.fixes.silenttyping.SilentTypingFix
+import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
+import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
+import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
+import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
@@ -134,7 +143,6 @@ class Fixes : Plugin() {
         ForumPostSwipe(),
         InAppPopupsFix(),
         PluginsFilterFix(),
-        StuckImagesFix(),
         TapTargetsFix(),
         DebugPageSwapFix(),
     )
@@ -175,6 +183,7 @@ class Fixes : Plugin() {
         VoiceMessagesFix(),
         DevicesFix(),
         SkinTonesFix(),
+        MediaGroupsFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -189,16 +198,24 @@ class Fixes : Plugin() {
         VideoZoomFix(),
         // Was Essential; made optional and off for everyone.
         GifPickerCacheFix(),
+        PasteGifsFix(),
+        SilentTypingFix(),
+        NoDeleteConfirmFix(),
+        HideBlockedMessagesFix(),
+        NoNumberLinksFix(),
+        NoCopyEmbedsFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
     private val layout: List<Fix> = listOf(
-        // A backport, but off for everyone (and only for testing) while images disappearing is looked into.
-        MediaGroupsFix(),
         HideGiftButtonFix(),
         HideInviteButtonFix(),
         HideFindFriendsFix(),
         OldAudioLayoutFix(),
+        FixesShortcutFix(),
+        HideDmSearchFix(),
+        HideCallButtonsFix(),
+        SkipLinkWarningFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
@@ -228,7 +245,7 @@ class Fixes : Plugin() {
         fixes.forEach { it.attach(this, patcher) }
         migrateMarkdownSettings()
         importLegacySettings()
-        turnOffOnce("MediaGroups", MEDIA_GROUPS_TURNED_OFF)
+        mediaGroupsBackOn()
         turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
         OldAudioLayoutFix.carryOverOption(settings)
         ImageLoadLog.patch(patcher)
@@ -430,6 +447,16 @@ class Fixes : Plugin() {
         settings.setBool(doneKey, true)
     }
 
+    /**
+     * Media groups was turned off for everyone while images could disappear with it ([MEDIA_GROUPS_TURNED_OFF]). That's
+     * fixed and it's a backport again, on by default: whoever it was turned off for gets it back on, once.
+     */
+    private fun mediaGroupsBackOn() {
+        if (settings.getBool(MEDIA_GROUPS_BACK_ON, false)) return
+        if (settings.getBool(MEDIA_GROUPS_TURNED_OFF, false)) settings.setBool("enabled_MediaGroups", true)
+        settings.setBool(MEDIA_GROUPS_BACK_ON, true)
+    }
+
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
 
     private companion object {
@@ -437,6 +464,9 @@ class Fixes : Plugin() {
 
         /** Set once Media groups was turned off for everyone (images could disappear with it). */
         const val MEDIA_GROUPS_TURNED_OFF = "mediaGroupsTurnedOff"
+
+        /** Set once Media groups was turned back on for those it was turned off for. */
+        const val MEDIA_GROUPS_BACK_ON = "mediaGroupsBackOn"
 
         /** Set once the GIF and sticker cache was turned off for everyone (it became optional). */
         const val GIF_CACHE_TURNED_OFF = "gifCacheTurnedOff"

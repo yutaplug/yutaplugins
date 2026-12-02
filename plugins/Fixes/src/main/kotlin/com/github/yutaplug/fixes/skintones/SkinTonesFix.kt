@@ -57,10 +57,9 @@ internal class SkinTonesFix :
         patcher.patch(
             companion.declaredMethods.first { it.name == "buildEmojiListItems" },
             PreHook { call ->
-                if (tone.isEmpty()) return@PreHook
                 @Suppress("UNCHECKED_CAST")
                 val emojis = call.args[0] as? Collection<Emoji> ?: return@PreHook
-                call.args[0] = emojis.map { toned(it) }
+                call.args[0] = inChosenTone(emojis)
             },
         )
         // Emoji suggestions while typing (":thumbs…") show and insert the toned emoji too.
@@ -113,6 +112,7 @@ internal class SkinTonesFix :
         tone = ""
         rebuildPickers()
         synchronized(lastStates) { lastStates.clear() }
+        parentsByToned = null
     }
 
     // region tones
@@ -122,6 +122,47 @@ internal class SkinTonesFix :
         val unicode = emoji as? ModelEmojiUnicode ?: return emoji
         if (!unicode.isHasDiversity) return emoji
         return inTone(unicode, tone) ?: emoji
+    }
+
+    /**
+     * A picker list in the chosen tone. Recently used and favorites can hold an emoji already in a tone (once one was
+     * sent in it), which has no tones of its own: it's shown as its base emoji in the chosen tone, like the others,
+     * and with the default yellow as the base. An emoji that then shows up twice is listed once, where it came first.
+     */
+    private fun inChosenTone(emojis: Collection<Emoji>): List<Emoji> {
+        val listed = HashSet<String>()
+        val result = ArrayList<Emoji>(emojis.size)
+        for (emoji in emojis) {
+            val shown = toned(baseOf(emoji))
+            if (listed.add(shown.uniqueId)) result.add(shown)
+        }
+        return result
+    }
+
+    /** The emoji [emoji] is a skin tone of, or [emoji] itself. */
+    private fun baseOf(emoji: Emoji): Emoji {
+        val unicode = emoji as? ModelEmojiUnicode ?: return emoji
+        if (unicode.isHasDiversity) return emoji
+        val surrogates = unicode.surrogates ?: return emoji
+        var toned = false
+        for (modifier in MODIFIERS) if (surrogates.contains(modifier)) toned = true
+        if (!toned) return emoji
+        return parents()[surrogates] ?: emoji
+    }
+
+    /** Each toned emoji's characters, to the emoji it's a tone of. Built once, from the emojis' own tone lists. */
+    @Volatile private var parentsByToned: Map<String, ModelEmojiUnicode>? = null
+
+    private fun parents(): Map<String, ModelEmojiUnicode> {
+        parentsByToned?.let { return it }
+        val map = HashMap<String, ModelEmojiUnicode>()
+        for (emoji in StoreStream.getEmojis().unicodeEmojiSurrogateMap.values) {
+            if (!emoji.isHasDiversity) continue
+            for (child in emoji.diversityChildren ?: continue) child.surrogates?.let { map[it] = emoji }
+        }
+        // Only kept once the emojis were there (they load after startup).
+        if (map.isNotEmpty()) parentsByToned = map
+        return map
     }
 
     private fun inTone(emoji: ModelEmojiUnicode, modifier: String): ModelEmojiUnicode? {

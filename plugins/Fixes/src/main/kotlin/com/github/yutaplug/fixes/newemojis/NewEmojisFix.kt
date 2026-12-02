@@ -27,8 +27,6 @@ internal class NewEmojisFix :
         // The list is read once when the app starts.
         requiresRestart = true,
     ) {
-    override val alsoReplaces get() = listOf("NewEmojis_")
-
     /** 🥺: 126.21 has its own (older) picture of it; this loads today's, like current Discord. */
     private val newPleading = FixOption(
         "newEmojisNewPleading",
