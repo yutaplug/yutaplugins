@@ -18,7 +18,6 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | DMButtonIcon | Change the Direct Messages button's icon to any Discord icon. |
 | FakeDecor | Set a custom avatar decoration. Shares its API with Vencord. |
 | FallbackFont | Use custom fonts for text, emoji and characters your device's fonts can't display. |
-| HideCallButtons | Hides the voice and video call buttons. *Replaced by Fixes' "Hide call buttons".* |
 | HideModActions | Shows only Manage User and group DM member removal in profile sheets. |
 | IRC | Recreates Discord desktop's IRC-style compact chat layout. |
 | LargeUploads | Uploads files over your upload limit to a file host and sends them as links. |
