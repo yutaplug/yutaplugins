@@ -35,7 +35,7 @@ internal class MarkAllReadSheet(private val owner: MarkAllReadFix? = null) : Bot
         dmsRow.isEnabled = false
         serversRow.isEnabled = false
 
-        fix.unread { dms, servers ->
+        fix.unread { dms, servers, serverChannels ->
             if (!open) return@unread
             dmsRow.text = withCount("Mark All DMs as Read", dms.size)
             serversRow.text = withCount("Mark All Servers as Read", servers.size)
@@ -58,7 +58,7 @@ internal class MarkAllReadSheet(private val owner: MarkAllReadFix? = null) : Bot
                     return@setOnClickListener
                 }
                 busy(serversRow, dmsRow, "Marking servers as read…")
-                fix.markServers(servers) { failed ->
+                fix.markServers(servers, serverChannels) { failed ->
                     val marked = servers.size - failed
                     Utils.showToast(
                         when {

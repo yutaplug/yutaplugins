@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.23"
+version = "1.1.24"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.24
+        * Mark all as read: marking all servers as read also marks their forum posts and threads as read (they stayed unread)
+
         # 1.1.23
         * Reverse image search: new (replaces the ReverseImageSearch plugin). Hold a picture in the fullscreen viewer, or pick Search Image in a message's menu, to find where it comes from with TinEye, in a sheet in the app. Tap a result to open its page, or hold it to copy the link
         * Mark all as read: new (replaces the ReadAll and ReadAllButton plugins). Hold the Direct Messages button at the top of the server list to mark all your DMs, or all your servers, as read

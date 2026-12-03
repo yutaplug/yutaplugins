@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.fragment.app.FragmentActivity
+import com.aliucord.Http
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.utils.RxUtils.await
@@ -18,6 +19,8 @@ import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import rx.Observable
 import rx.Subscription
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -62,15 +65,19 @@ internal class MarkAllReadFix :
         run++
     }
 
-    /** The unread DMs and servers right now, on the main thread: [done] gets (DM channel ids, server ids). */
-    fun unread(done: (List<Long>, List<Long>) -> Unit) {
+    /**
+     * The unread DMs and servers right now, on the main thread: [done] gets (DM channel ids, server ids, the servers'
+     * unread channels). Those channels include threads and forum posts (126.21 counts the active ones you can see),
+     * which aren't in the channel store, so everything that isn't a known DM counts as a server's.
+     */
+    fun unread(done: (List<Long>, List<Long>, List<Long>) -> Unit) {
         Utils.threadPool.execute {
             val readStates = StoreStream.getReadStates()
             val channels = latest(readStates.unreadChannelIds).orEmpty()
             val guilds = latest(readStates.unreadGuildIds).orEmpty()
             val store = StoreStream.getChannels()
-            val dms = channels.filter { id -> store.getChannel(id)?.let { ChannelUtils.B(it) } == true }
-            Utils.mainThread.post { done(dms, guilds.toList()) }
+            val (dms, inServers) = channels.partition { id -> store.getChannel(id)?.let { ChannelUtils.B(it) } == true }
+            Utils.mainThread.post { done(dms, guilds.toList(), inServers) }
         }
     }
 
@@ -93,10 +100,15 @@ internal class MarkAllReadFix :
         Utils.mainThread.post(next)
     }
 
-    /** Marks [guildIds] as read one after another. [done] gets how many failed, on the main thread. */
-    fun markServers(guildIds: List<Long>, done: (Int) -> Unit) {
+    /**
+     * Marks [guildIds] as read. Their unread [channelIds] (threads and forum posts too, which Discord's server-wide
+     * ack leaves unread) go first, up to their newest message, through the bulk ack newer Discord uses; then each
+     * server's own ack, for the rest (like events). [done] gets how many servers failed, on the main thread.
+     */
+    fun markServers(guildIds: List<Long>, channelIds: List<Long>, done: (Int) -> Unit) {
         val mine = run
         Utils.threadPool.execute {
+            ackChannels(channelIds)
             var failed = 0
             for (guildId in guildIds) {
                 if (mine != run) return@execute
@@ -108,6 +120,35 @@ internal class MarkAllReadFix :
                 Thread.sleep(GAP_MS)
             }
             Utils.mainThread.post { done(failed) }
+        }
+    }
+
+    /**
+     * `POST /read-states/ack-bulk` for [channelIds], each set to its newest message as 126.21 knows it (the id it
+     * compares to find unreads). Sent [BULK_SIZE] at a time; Discord answers with the acks as gateway events, which
+     * update the unread state here. Off the main thread.
+     */
+    private fun ackChannels(channelIds: List<Long>) {
+        val newest = StoreStream.getMessagesMostRecent().mostRecentIds
+        val entries = channelIds.mapNotNull { id ->
+            val message = newest[id] ?: return@mapNotNull null
+            if (message <= 0L) null else JSONObject().put("channel_id", id.toString()).put("message_id", message.toString())
+        }
+        var from = 0
+        while (from < entries.size) {
+            val until = Math.min(from + BULK_SIZE, entries.size)
+            val body = JSONObject().put("read_states", JSONArray(entries.subList(from, until)))
+            try {
+                Http.Request.newDiscordRNRequest("/read-states/ack-bulk", "POST").use { request ->
+                    request.setHeader("Content-Type", "application/json")
+                    val response = request.executeWithBody(body.toString())
+                    if (!response.ok()) logger.warn("Couldn't mark channels as read: HTTP ${response.statusCode}")
+                }
+            } catch (e: Throwable) {
+                logger.warn("Couldn't mark channels as read: ${e.message}")
+            }
+            from = until
+            if (from < entries.size) Thread.sleep(GAP_MS)
         }
     }
 
@@ -136,5 +177,6 @@ internal class MarkAllReadFix :
 
     private companion object {
         const val GAP_MS = 250L
+        const val BULK_SIZE = 100
     }
 }
