@@ -24,6 +24,60 @@ internal object ActivityLauncher {
     private val giveUp = Runnable { stopWaiting()?.let { Utils.showToast("Couldn't start ${it.name}: Discord didn't answer") } }
     private var waitingApp: ActivityApp? = null
 
+    /** The nonce of the Entry Point interaction being waited for, which a failure names. */
+    private var waitingNonce: String? = null
+
+    /** Main thread: reacts to Discord's answers for activities started here or for this app elsewhere. */
+    fun follow() {
+        ActivityInstances.onInteractionFailed = { nonce, reason -> onFailed(nonce, reason) }
+        ActivityInstances.onSessionJoined = { instance -> openStartedElsewhere(instance) }
+    }
+
+    private fun onFailed(nonce: String, reason: Int) {
+        if (nonce != waitingNonce) return
+        val app = stopWaiting() ?: return
+        logger.warn("Discord couldn't start ${app.name}: reason $reason")
+        Utils.showToast("Couldn't start ${app.name}: ${failureText(reason)}")
+    }
+
+    /**
+     * Discord put this app's session in an activity it didn't start itself: an app's Play button in a chat (its
+     * interaction answered with LAUNCH_ACTIVITY), which 126.21 knows nothing about. Newer Discord opens it then.
+     */
+    private fun openStartedElsewhere(instance: ActivityInstance) {
+        if (ActivityWindow.openInstanceId == instance.compositeId) return
+        if (waitingFor == Pair(instance.applicationId, instance.channelId)) return
+        Utils.threadPool.execute {
+            val app = ActivityApi.app(instance.applicationId) ?: return@execute
+            Utils.mainThread.post {
+                if (ActivityWindow.openInstanceId == instance.compositeId) return@post
+                // Still in it: not left again in the meantime.
+                val session = ActivityApi.sessionId() ?: return@post
+                if (ActivityInstances.get(instance.compositeId)?.sessionIds?.contains(session) != true) return@post
+                val front = OpenActivities.front() as? FragmentActivity ?: return@post
+                ActivityWindow.open(front, app, ActivityInstances.get(instance.compositeId) ?: instance)
+            }
+        }
+    }
+
+    /** Discord's INTERACTION_FAILURE reasons for activities (docs.discord.food), in words. */
+    private fun failureText(reason: Int): String = when (reason) {
+        2 -> "Discord didn't answer in time"
+        3 -> "unknown app"
+        4, 19 -> "it can't be played in this channel"
+        6, 15, 16 -> "it isn't available on this platform"
+        7 -> "it isn't available to you or this server yet"
+        8 -> "it can't be played in this kind of channel"
+        9 -> "it can't be played in an AFK channel"
+        10 -> "this server is too big for it"
+        11 -> "it's age-restricted"
+        12 -> "you don't meet this server's verification level"
+        13, 18 -> "you don't have permission"
+        14 -> "this app isn't an activity"
+        20 -> "it isn't available in your region"
+        else -> "Discord couldn't launch it (reason $reason)"
+    }
+
     /** Whether you're in [channelId]'s call, which starting or joining an activity there needs. */
     fun inCall(channelId: Long): Boolean = try {
         StoreStream.getVoiceChannelSelected().selectedVoiceChannelId == channelId
@@ -75,7 +129,7 @@ internal object ActivityLauncher {
             val command = entryPoint(app, channelId, guildId)
             Utils.mainThread.post {
                 if (command != null) {
-                    send(screen, app, channelId, me) { ActivityApi.runEntryPoint(app.id, command, channelId, guildId) }
+                    send(screen, app, channelId, me) { ActivityApi.runEntryPoint(app.id, command, channelId, guildId, it) }
                 } else {
                     offerToAdd(screen, app, channelId, guildId, me)
                 }
@@ -119,7 +173,7 @@ internal object ActivityLauncher {
                             failed != null -> Utils.showToast("Couldn't add ${app.name}: $failed")
                             command == null -> Utils.showToast("${app.name} can't be started in this chat")
                             else -> send(screen, app, channelId, me) {
-                                ActivityApi.runEntryPoint(app.id, command, channelId, guildId)
+                                ActivityApi.runEntryPoint(app.id, command, channelId, guildId, it)
                             }
                         }
                     }
@@ -128,11 +182,16 @@ internal object ActivityLauncher {
             .show(screen.supportFragmentManager, "FixesActivityAdd")
     }
 
-    /** Runs [request] (which asks Discord to start the activity) and opens the activity once you're in it. */
-    private fun send(screen: FragmentActivity, app: ActivityApp, channelId: Long, me: Long, request: () -> Unit) {
+    /**
+     * Runs [request] (which asks Discord to start the activity, with the nonce it's given) and opens the activity once
+     * you're in it, or says why Discord refused it.
+     */
+    private fun send(screen: FragmentActivity, app: ActivityApp, channelId: Long, me: Long, request: (String) -> Unit) {
         stopWaiting()
         waitingFor = Pair(app.id, channelId)
         waitingApp = app
+        val nonce = ActivityApi.newNonce()
+        waitingNonce = nonce
         val listener: (ActivityInstance) -> Unit = { changed ->
             if (changed.applicationId == app.id && changed.channelId == channelId && changed.userIds.contains(me)) {
                 stopWaiting()
@@ -146,7 +205,7 @@ internal object ActivityLauncher {
         Utils.showToast("Starting ${app.name}…")
         Utils.threadPool.execute {
             try {
-                request()
+                request(nonce)
             } catch (e: Throwable) {
                 logger.warn("Couldn't start ${app.name} in $channelId: ${e.message}")
                 Utils.mainThread.post {
@@ -165,6 +224,7 @@ internal object ActivityLauncher {
         waitListener?.let { ActivityInstances.listeners.remove(it) }
         waitListener = null
         waitingFor = null
+        waitingNonce = null
         val app = waitingApp
         waitingApp = null
         return app

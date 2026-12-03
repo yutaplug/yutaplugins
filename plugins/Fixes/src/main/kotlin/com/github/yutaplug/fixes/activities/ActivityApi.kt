@@ -79,8 +79,9 @@ internal object ActivityApi {
     /**
      * Runs an app's Entry Point command (`POST /interactions`, an APPLICATION_COMMAND whose command is type 4), which
      * is how an activity is started in a text channel or DM: Discord (or the app) answers by launching it there.
+     * Returns the interaction's nonce, which an INTERACTION_FAILURE for it names.
      */
-    fun runEntryPoint(applicationId: Long, command: JSONObject, channelId: Long, guildId: Long?) {
+    fun runEntryPoint(applicationId: Long, command: JSONObject, channelId: Long, guildId: Long?, nonce: String): String {
         val data = JSONObject()
             .put("version", command.optString("version"))
             .put("id", command.optString("id"))
@@ -94,10 +95,11 @@ internal object ActivityApi {
             .put("application_id", applicationId.toString())
             .put("channel_id", channelId.toString())
             .put("data", data)
-            .put("nonce", newNonce())
+            .put("nonce", nonce)
         if (guildId != null) body.put("guild_id", guildId.toString())
         sessionId()?.let { body.put("session_id", it) }
         call("/interactions", "POST", body)
+        return nonce
     }
 
     /** Adds the app to your account (a user install with its commands), so its Entry Point can be used anywhere. */
@@ -107,7 +109,7 @@ internal object ActivityApi {
     }
 
     /** A snowflake for now, as Discord's own nonces are. */
-    private fun newNonce(): String =
+    fun newNonce(): String =
         (((System.currentTimeMillis() - DISCORD_EPOCH) shl 22) or (Math.random() * (1 shl 22)).toLong()).toString()
 
     const val ENTRY_POINT = 4
@@ -141,7 +143,8 @@ internal object ActivityApi {
         }
     }
 
-    private fun sessionId(): String? = try {
+    /** This app's gateway session, which Discord names in an activity's participants. */
+    fun sessionId(): String? = try {
         StoreApplicationInteractions.`access$getSessionId$p`(StoreStream.getInteractions())
     } catch (_: Throwable) {
         null

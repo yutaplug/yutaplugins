@@ -28,7 +28,7 @@ internal class ActivityButtonsSheet(private val fix: ActivitiesFix? = null) : Bo
                 setPaddingRelative(paddingStart, paddingTop, paddingEnd, 0)
             },
         )
-        for (option in listOf(owner.chatHidden, owner.callHidden)) addView(toggle(owner, option))
+        for (option in listOf(owner.chatHidden, owner.callHidden, owner.pickerHidden)) addView(toggle(owner, option))
         addView(
             android.widget.TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply {
                 text = "They can be shown again in Fixes' settings, under Activities."

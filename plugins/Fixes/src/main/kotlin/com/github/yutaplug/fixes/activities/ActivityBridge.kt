@@ -140,6 +140,7 @@ internal class ActivityBridge(
                     answer(cmd, nonce, null)
                 }
                 "OPEN_EXTERNAL_LINK" -> openLink(cmd, nonce, args.optString("url"))
+                "INITIATE_IMAGE_UPLOAD" -> uploadImage(cmd, nonce)
                 "GET_SKUS_EMBEDDED" -> answer(cmd, nonce, JSONObject().put("skus", JSONArray()))
                 "GET_ENTITLEMENTS_EMBEDDED" -> answer(cmd, nonce, JSONObject().put("entitlements", JSONArray()))
                 "SHARE_LINK" -> answer(cmd, nonce, JSONObject().put("success", false).put("didCopyLink", false).put("didSendMessage", false))
@@ -297,6 +298,37 @@ internal class ActivityBridge(
                 false
             }
             answer(cmd, nonce, JSONObject().put("opened", opened))
+        }
+    }
+
+    /**
+     * INITIATE_IMAGE_UPLOAD (like adding a picture in Whiteboard): the picker, then the image uploaded to Discord for
+     * the app, answered with its address.
+     */
+    private fun uploadImage(cmd: String, nonce: String) {
+        Utils.mainThread.post {
+            val screen = host.screen()
+            if (screen == null) {
+                fail(cmd, nonce, ERROR_INVALID_PAYLOAD, "No screen to pick an image on")
+                return@post
+            }
+            ActivityFiles.pick(screen, "image/*") { picked ->
+                if (picked == null) {
+                    fail(cmd, nonce, ERROR_INVALID_PAYLOAD, "No image was picked")
+                    return@pick
+                }
+                val context = screen.applicationContext
+                Utils.threadPool.execute {
+                    try {
+                        val url = ActivityFiles.uploadImage(context, app.id, picked)
+                        answer(cmd, nonce, JSONObject().put("image_url", url))
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't upload an image for ${app.name}", e)
+                        Utils.showToast("Couldn't upload the image")
+                        fail(cmd, nonce, ERROR_INVALID_PAYLOAD, e.message ?: "Upload failed")
+                    }
+                }
+            }
         }
     }
 

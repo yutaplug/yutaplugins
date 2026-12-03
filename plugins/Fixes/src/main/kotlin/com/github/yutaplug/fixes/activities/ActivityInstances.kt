@@ -19,6 +19,8 @@ internal class ActivityInstance(
     val channelId: Long,
     val guildId: Long?,
     val userIds: List<Long>,
+    /** The gateway sessions playing it, one per device: tells this app apart from your other devices. */
+    val sessionIds: List<String> = emptyList(),
 )
 
 /**
@@ -43,7 +45,16 @@ internal object ActivityInstances {
         @SerializedName("guild_id") val guildId: Long? = null,
     )
 
-    class ParticipantJson(@SerializedName("user_id") val userId: Long = 0)
+    class ParticipantJson(
+        @SerializedName("user_id") val userId: Long = 0,
+        @SerializedName("session_id") val sessionId: String? = null,
+    )
+
+    /** INTERACTION_FAILURE: an interaction (like an Entry Point command) Discord couldn't carry out, and why. */
+    class FailureJson(
+        @SerializedName("nonce") val nonce: String? = null,
+        @SerializedName("reason_code") val reasonCode: Int = 0,
+    )
 
     class GuildJson(
         @SerializedName("id") val id: Long = 0,
@@ -58,11 +69,24 @@ internal object ActivityInstances {
     /** Told (on the main thread) about each instance that changed; one with no users has ended. */
     val listeners = CopyOnWriteArrayList<(ActivityInstance) -> Unit>()
 
+    /**
+     * Told (on the main thread, after [listeners]) when Discord puts this app's session in an instance it wasn't in:
+     * an activity started for you elsewhere, like by an app's Play button in a chat.
+     */
+    var onSessionJoined: ((ActivityInstance) -> Unit)? = null
+
+    /** Told (on the main thread) the nonce and reason of each failed interaction. */
+    var onInteractionFailed: ((String, Int) -> Unit)? = null
+
     @Volatile private var listening = false
 
     fun start() {
         listening = true
         GatewayAPI.onEvent("EMBEDDED_ACTIVITY_UPDATE_V2", InstanceJson::class.java) { if (listening) take(it) }
+        GatewayAPI.onEvent("INTERACTION_FAILURE", FailureJson::class.java) { failure ->
+            val nonce = failure.nonce ?: return@onEvent
+            if (listening) Utils.mainThread.post { onInteractionFailed?.invoke(nonce, failure.reasonCode) }
+        }
         GatewayAPI.onEvent("READY", ReadyJson::class.java) { ready ->
             if (!listening) return@onEvent
             byId.clear()
@@ -79,7 +103,7 @@ internal object ActivityInstances {
     fun stop() {
         listening = false
         try {
-            val ours = setOf(InstanceJson::class.java, ReadyJson::class.java, GuildJson::class.java)
+            val ours = setOf(InstanceJson::class.java, ReadyJson::class.java, GuildJson::class.java, FailureJson::class.java)
             val registered = GatewayAPI::class.java.getMethod("getRegisteredEventListeners").invoke(GatewayAPI) as MutableList<*>
             val typeOf = Class.forName("com.aliucord.api.GatewayAPI\$RegisteredEventListener").getMethod("getType")
             registered.removeAll { it != null && typeOf.invoke(it) in ours }
@@ -87,6 +111,8 @@ internal object ActivityInstances {
         }
         byId.clear()
         listeners.clear()
+        onSessionJoined = null
+        onInteractionFailed = null
     }
 
     /** The activities running in [channelId], most players first. */
@@ -101,8 +127,14 @@ internal object ActivityInstances {
 
     private fun take(json: InstanceJson) {
         val instance = convert(json) ?: return
+        val before = byId[instance.compositeId]
         if (instance.userIds.isEmpty()) byId.remove(instance.compositeId) else byId[instance.compositeId] = instance
-        Utils.mainThread.post { for (listener in listeners) listener(instance) }
+        val session = ActivityApi.sessionId()
+        val joinedNow = session != null && session in instance.sessionIds && before?.sessionIds?.contains(session) != true
+        Utils.mainThread.post {
+            for (listener in listeners) listener(instance)
+            if (joinedNow) onSessionJoined?.invoke(instance)
+        }
     }
 
     private fun convert(json: InstanceJson): ActivityInstance? {
@@ -114,8 +146,10 @@ internal object ActivityInstances {
         val composite = json.compositeId ?: if (raw.startsWith("i-")) raw else "i-$raw-$locationId"
         val own = if (raw.startsWith("i-")) raw.removePrefix("i-").substringBefore('-') else raw
         val users = json.participants?.map { it.userId }?.filter { it != 0L } ?: json.users?.toList().orEmpty()
+        val sessions = json.participants?.mapNotNull { it.sessionId }.orEmpty()
         return ActivityInstance(
             json.applicationId, own, composite, json.launchId, locationId, location.channelId, location.guildId, users,
+            sessions,
         )
     }
 }

@@ -52,10 +52,11 @@ internal object VoiceSender {
         val reference: MessageReference? = reply?.messageReference
         val repliedId: Long? = reference?.c()
         if (reply != null && reference != null && repliedId != null) {
+            // 126.21's MessageReference getters: a() is the channel, b() the server, c() the message.
             val json = JSONObject()
-                .put("channel_id", (reference.b() ?: channelId).toString())
+                .put("channel_id", (reference.a() ?: channelId).toString())
                 .put("message_id", repliedId.toString())
-            val guildId: Long? = reference.a()
+            val guildId: Long? = reference.b()
             if (guildId != null) json.put("guild_id", guildId.toString())
             message.put("message_reference", json)
             message.put(

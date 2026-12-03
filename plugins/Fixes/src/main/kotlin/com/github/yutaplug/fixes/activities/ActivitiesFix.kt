@@ -1,49 +1,43 @@
 package com.github.yutaplug.fixes.activities
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.Color
 import android.os.Bundle
 import android.view.LayoutInflater
-import android.view.Menu
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import androidx.appcompat.widget.Toolbar
+import android.widget.TextView
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
-import androidx.core.content.res.ResourcesCompat
+import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.aliucord.utils.RxUtils.subscribe
-import com.discord.app.AppFragment
 import com.discord.app.AppTransitionActivity
 import com.discord.stores.StoreStream
-import com.discord.utilities.color.ColorCompat
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
 import com.discord.widgets.voice.model.CallModel
-import com.discord.widgets.voice.fullscreen.WidgetCallFullscreen
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
-import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import rx.Subscription
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.WeakHashMap
 
 /**
  * Activities (games and apps played together, like Wordle), which 126.21 can't run. A controller button opens
- * [ActivitiesSheet], with what's running in the channel and what can be started: in the call screen's toolbar, in a
- * voice channel's sheet, and in the chat box (text channels and DMs play them in the chat, voice channels in the
+ * [ActivitiesSheet], with what's running in the channel and what can be started: a row in the call controls' list, in
+ * a voice channel's sheet, and in the chat box (text channels and DMs play them in the chat, voice channels in the
  * call). The activity plays in [ActivityWindow], full size or minimized to a small window while you use the app.
  */
 internal class ActivitiesFix :
@@ -56,10 +50,11 @@ internal class ActivitiesFix :
     ) {
     private val sheetButtons = WeakHashMap<WidgetVoiceBottomSheet, WeakReference<View>>()
     private val sheetButtonId = View.generateViewId()
-    private val menuItemId = View.generateViewId()
     private val chatButtonId = View.generateViewId()
-    private val controlsButtonId = View.generateViewId()
-    private val controlsButtons = ArrayList<WeakReference<ImageView>>()
+    private val controlsRowId = View.generateViewId()
+
+    /** The rows added to the call controls' expanded lists, to update and take out again. */
+    private val controlsRows: MutableSet<TextView> = Collections.newSetFromMap(WeakHashMap())
 
     /** The chat boxes' buttons, with what keeps each in step with the gift button beside it. */
     private class ChatButton(val button: View, val gift: View, val listener: ViewTreeObserver.OnGlobalLayoutListener)
@@ -67,8 +62,8 @@ internal class ActivitiesFix :
     private val chatButtons = ArrayList<ChatButton>()
     private val subscriptions = ArrayList<Subscription>()
 
-    /** Whether each call controls button would show if not hidden (connected, where activities can be played). */
-    private val controlsUsable = WeakHashMap<ImageView, Boolean>()
+    /** Whether each call controls row would show if not hidden (connected, where activities can be played). */
+    private val controlsUsable = WeakHashMap<TextView, Boolean>()
 
     val chatHidden = FixOption(
         "activitiesChatButtonHidden",
@@ -78,13 +73,21 @@ internal class ActivitiesFix :
     )
     val callHidden = FixOption(
         "activitiesCallButtonHidden",
-        "Hide the call buttons",
-        "No controller in the call controls or the call screen's top bar. Activities can still be started from the " +
-            "chat box or a voice channel's sheet.",
+        "Hide the call button",
+        "No Activities row in the call controls' list (with Deafen and Invite). Activities can still be started " +
+            "from the chat box or a voice channel's sheet.",
         false,
     )
 
-    override val fixOptions get() = listOf(chatHidden, callHidden)
+    val pickerHidden = FixOption(
+        "activitiesPickerTabHidden",
+        "Hide the + menu tab",
+        "No Activities tab in the chat box's + menu, next to the gallery, files, camera and polls. Applies the next " +
+            "time the menu opens.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(chatHidden, callHidden, pickerHidden)
 
     override val alsoReplaces get() = listOf("ActivitiesV2")
 
@@ -95,12 +98,9 @@ internal class ActivitiesFix :
         updateCommand()
         refreshChatButtons()
         val hideCall = isOptionOn(callHidden)
-        for (ref in controlsButtons) {
-            val button = ref.get() ?: continue
-            button.visibility = if (!hideCall && controlsUsable[button] == true) View.VISIBLE else View.GONE
+        for (row in controlsRows) {
+            row.visibility = if (!hideCall && controlsUsable[row] == true) View.VISIBLE else View.GONE
         }
-        OpenActivities.front()?.findViewById<Toolbar>(Utils.getResId("action_bar_toolbar", "id"))?.menu
-            ?.findItem(menuItemId)?.isVisible = !hideCall
     }
 
     fun setOption(option: FixOption, on: Boolean) {
@@ -138,6 +138,9 @@ internal class ActivitiesFix :
 
     override fun start(context: Context) {
         ActivityInstances.start()
+        ActivityLauncher.follow()
+        ActivityPrefs.settings = settings
+        PickerTab.install(this)
         updateCommand()
 
         patcher.patch(
@@ -151,30 +154,12 @@ internal class ActivitiesFix :
             },
         )
 
-        // The call screen sets its toolbar's menu each time its state changes; the item is added each time after.
-        patcher.patch(
-            AppFragment::class.java.getDeclaredMethod(
-                "setActionBarOptionsMenu",
-                Int::class.javaPrimitiveType!!,
-                rx.functions.Action2::class.java,
-                rx.functions.Action1::class.java,
-            ),
-            Hook { call ->
-                val screen = call.thisObject as? WidgetCallFullscreen ?: return@Hook
-                try {
-                    addMenuItem(screen, call.result as Toolbar? ?: return@Hook)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add Activities to the call screen", e)
-                }
-            },
-        )
-
         // The call controls at the bottom of the call screen; their public configureUI runs on every call change.
         patcher.patch(
             VoiceControlsSheetView::class.java.declaredMethods.first { it.name.startsWith("configureUI") },
             Hook { call ->
                 try {
-                    configureControlsButton(call.thisObject as VoiceControlsSheetView, call.args[0] as? CallModel ?: return@Hook)
+                    configureControlsRow(call.thisObject as VoiceControlsSheetView, call.args[0] as? CallModel ?: return@Hook)
                 } catch (e: Throwable) {
                     logger.error("Couldn't add Activities to the call controls", e)
                 }
@@ -221,15 +206,12 @@ internal class ActivitiesFix :
             (chat.button.parent as? ViewGroup)?.removeView(chat.button)
         }
         chatButtons.clear()
-        for (ref in controlsButtons) ref.get()?.let { button ->
-            (button.parent as? ViewGroup)?.let { row ->
-                row.removeOnLayoutChangeListener(rowFitter)
-                row.removeView(button)
-            }
-        }
-        controlsButtons.clear()
-        // The call screen's item goes away the next time it sets its menu.
-        (OpenActivities.front()?.findViewById<Toolbar>(Utils.getResId("action_bar_toolbar", "id")))?.menu?.removeItem(menuItemId)
+        for (row in controlsRows) (row.parent as? ViewGroup)?.removeView(row)
+        controlsRows.clear()
+    }
+
+    fun openSheetFrom(screen: FragmentActivity, channelId: Long) {
+        ActivitiesSheet(channelId).show(screen.supportFragmentManager, "FixesActivities")
     }
 
     private fun openSheet(context: Context, channelId: Long) {
@@ -270,95 +252,37 @@ internal class ActivitiesFix :
 
     // endregion
 
-    // region call screen
+    // region call controls
 
     /**
-     * A round Activities button in the call controls (camera, audio, mute, ..., disconnect), before Disconnect, like
-     * newer Discord's: a copy of the controls' own Invite button, colored like a button that isn't on.
+     * An Activities row in the call controls' expanded list (Screen Share, Deafen, ..., Invite), right after Invite: a
+     * copy of the Invite row from a fresh inflation of the controls, so it has the list's padding, font and white icon.
      */
-    private fun configureControlsButton(view: VoiceControlsSheetView, call: CallModel) {
-        val mute = view.findViewById<View>(Utils.getResId("mute_button", "id")) ?: return
-        val row = mute.parent as? ViewGroup ?: return
-        var button = row.findViewById<ImageView>(controlsButtonId)
-        if (button == null) {
+    private fun configureControlsRow(view: VoiceControlsSheetView, call: CallModel) {
+        val invite = view.findViewById<View>(Utils.getResId("invite_secondary_button", "id")) ?: return
+        val list = invite.parent as? ViewGroup ?: return
+        var row = list.findViewById<TextView>(controlsRowId)
+        if (row == null) {
             val holder = FrameLayout(view.context)
             LayoutInflater.from(view.context).inflate(Utils.getResId("voice_controls_sheet_view", "layout"), holder, true)
-            button = holder.findViewById(Utils.getResId("invite_button", "id")) ?: return
-            (button.parent as ViewGroup).removeView(button)
-            button.id = controlsButtonId
-            button.contentDescription = "Activities"
+            row = holder.findViewById(Utils.getResId("invite_secondary_button", "id")) ?: return
+            (row.parent as ViewGroup).removeView(row)
+            row.id = controlsRowId
+            row.text = "Activities"
             val icon = Utils.getResId("ic_controller_24dp", "drawable")
-            if (icon != 0) button.setImageResource(icon)
-            val disconnect = view.findViewById<View>(Utils.getResId("disconnect_button", "id"))
-            val index = row.indexOfChild(disconnect)
-            row.addView(button, if (index >= 0) index else row.childCount)
-            controlsButtons.add(WeakReference(button))
-            row.addOnLayoutChangeListener(rowFitter)
+            // The row's layout tints its icon white, and AppCompat reapplies that tint to a drawable set later.
+            if (icon != 0) {
+                row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
+            }
+            list.addView(row, list.indexOfChild(invite) + 1)
+            controlsRows.add(row)
         }
-        button.backgroundTintList = ColorStateList.valueOf(ColorCompat.getColor(view.context, Utils.getResId("white_alpha_24", "color")))
-        button.imageTintList = ColorStateList.valueOf(Color.WHITE)
         val channelId = call.channel.k()
         val usable = call.isConnected && ActivityLauncher.canPlayIn(channelId)
-        controlsUsable[button] = usable
-        button.visibility = if (usable && !isOptionOn(callHidden)) View.VISIBLE else View.GONE
-        button.setOnClickListener { v -> openSheet(v.context, channelId) }
-        button.setOnLongClickListener(longPress)
-    }
-
-    /**
-     * The controls' 60dp buttons are 12dp apart, so another one can push the outer ones off a narrow screen. When the
-     * row is wider than its space, the gaps get smaller, down to 4dp. (The soundboard shrinks the buttons too.)
-     */
-    private val rowFitter = View.OnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-        val row = v as ViewGroup
-        val parent = row.parent as? View ?: return@OnLayoutChangeListener
-        val available = parent.width - parent.paddingLeft - parent.paddingRight
-        if (available <= 0) return@OnLayoutChangeListener
-        var used = 0
-        var shown = 0
-        var i = 0
-        while (i < row.childCount) {
-            val child = row.getChildAt(i++)
-            if (child.visibility == View.GONE) continue
-            val params = child.layoutParams as? ViewGroup.MarginLayoutParams
-            used += child.measuredWidth + (params?.leftMargin ?: 0) + (params?.rightMargin ?: 0)
-            shown++
-        }
-        if (shown == 0 || used <= available) return@OnLayoutChangeListener
-        var widths = 0
-        i = 0
-        while (i < row.childCount) row.getChildAt(i++).takeIf { it.visibility != View.GONE }?.let { widths += it.measuredWidth }
-        val gap = Math.max(ThemeUi.dp(row.context, 4), (available - widths) / (2 * shown))
-        row.post {
-            var j = 0
-            while (j < row.childCount) {
-                val child = row.getChildAt(j++)
-                val params = child.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
-                if (params.leftMargin == gap && params.rightMargin == gap) continue
-                params.leftMargin = gap
-                params.rightMargin = gap
-                child.layoutParams = params
-            }
-        }
-    }
-
-    /** An Activities item in the call screen's toolbar, drawn like its others (a white icon on a dark circle). */
-    private fun addMenuItem(screen: WidgetCallFullscreen, toolbar: Toolbar) {
-        val menu = toolbar.menu ?: return
-        if (menu.findItem(menuItemId) != null || isOptionOn(callHidden)) return
-        val channelId = WidgetCallFullscreen.`access$getChannelId`(screen)
-        val item = menu.add(Menu.NONE, menuItemId, Menu.NONE, "Activities")
-        // Always in the bar: it's full, so "if room" put it out of sight in the overflow.
-        item.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
-        resources?.let { own ->
-            val id = own.getIdentifier("ic_call_toolbar_activities", "drawable", "com.github.yutaplug.fixes")
-            if (id != 0) item.icon = ResourcesCompat.getDrawable(own, id, null)
-        }
-        logger.debug("Added Activities to the call screen's toolbar ($channelId)")
-        item.setOnMenuItemClickListener {
-            openSheet(toolbar.context, channelId)
-            true
-        }
+        controlsUsable[row] = usable
+        row.visibility = if (usable && !isOptionOn(callHidden)) View.VISIBLE else View.GONE
+        row.setOnClickListener { v -> openSheet(v.context, channelId) }
+        row.setOnLongClickListener(longPress)
     }
 
     // endregion
