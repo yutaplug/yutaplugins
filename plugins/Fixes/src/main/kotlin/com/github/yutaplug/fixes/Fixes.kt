@@ -100,6 +100,7 @@ import com.github.yutaplug.fixes.silenttyping.SilentTypingFix
 import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
 import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
+import com.github.yutaplug.fixes.olderscroll.OlderMessagesScrollFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
@@ -164,6 +165,7 @@ class Fixes : Plugin() {
         TapTargetsFix(),
         DebugPageSwapFix(),
         RoleHeaderNames(),
+        OlderMessagesScrollFix(),
     )
 
     /** Features from newer Discord. On by default. */

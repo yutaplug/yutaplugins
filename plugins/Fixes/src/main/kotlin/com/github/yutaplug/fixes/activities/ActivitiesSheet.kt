@@ -113,18 +113,109 @@ internal class ActivitiesSheet(private val channelId: Long = 0L) : BottomSheet()
         status.visibility = if (status.text.isEmpty()) View.GONE else View.VISIBLE
         if (running.isNotEmpty()) {
             list.addView(section(context, "Playing now"))
-            for ((app, instance) in running) {
-                val players = instance.userIds.size
-                row(context, app, if (players == 1) "1 player · Tap to join" else "$players players · Tap to join")?.let { list.addView(it) }
-            }
+            show(
+                context,
+                running.map { (app, instance) ->
+                    val players = instance.userIds.size
+                    Pair(app, if (players == 1) "1 player · Tap to join" else "$players players · Tap to join")
+                },
+            )
         }
-        val others = shelf.orEmpty().filter { app -> loadedRunning.none { it.first.id == app.id } && matches(app, app.description) }
+        val startable = shelf.orEmpty().filter { app -> loadedRunning.none { it.first.id == app.id } && matches(app, app.description) }
+        // Favorites first, in the order they were favorited, then the rest in Discord's order.
+        val favoriteIds = ActivityPrefs.favorites()
+        val favorites = startable.filter { it.id in favoriteIds }.sortedBy { favoriteIds.indexOf(it.id) }
+        val others = startable.filter { it.id !in favoriteIds }
+        if (favorites.isNotEmpty()) {
+            list.addView(section(context, "Favorites"))
+            show(context, favorites.map { Pair(it, it.description) })
+        }
         if (others.isNotEmpty()) {
             list.addView(section(context, "Activities"))
-            for (app in others) row(context, app, app.description)?.let { list.addView(it) }
-        } else if (shelf != null && running.isEmpty()) {
+            show(context, others.map { Pair(it, it.description) })
+        }
+        if (favorites.isEmpty() && others.isEmpty() && shelf != null && running.isEmpty()) {
             status.visibility = View.VISIBLE
             status.text = if (wanted.isEmpty()) "No activities can be started here." else "No activities match \"$query\""
+        }
+    }
+
+    /** Activities (each with the line under its name) as rows, or as a grid of icons when that's picked. */
+    private fun show(context: Context, apps: List<Pair<ActivityApp, String>>) {
+        if (!ActivityPrefs.grid) {
+            for ((app, line) in apps) row(context, app, line)?.let { list.addView(it) }
+            return
+        }
+        val side = ThemeUi.dp(context, 8)
+        var index = 0
+        while (index < apps.size) {
+            val line = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(side, 0, side, 0)
+            }
+            var column = 0
+            while (column < GRID_COLUMNS) {
+                val cell = if (index < apps.size) cell(context, apps[index].first) else null
+                index++
+                // Empty spaces keep the last line's cells as wide as the others.
+                line.addView(
+                    cell ?: View(context),
+                    LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
+                )
+                column++
+            }
+            list.addView(line)
+        }
+    }
+
+    /** One activity in the grid: its icon, big, and its name under it, taken from the select menu sheet's row. */
+    private fun cell(context: Context, app: ActivityApp): View? {
+        val row = try {
+            LayoutInflater.from(context).inflate(Utils.getResId("widget_select_component_bottom_sheet_item", "layout"), list, false) as ViewGroup
+        } catch (e: Throwable) {
+            logger.error("Couldn't build a cell", e)
+            return null
+        }
+        val icon = row.findViewById<SimpleDraweeView>(Utils.getResId("select_component_sheet_item_icon", "id")) ?: return null
+        val title = row.findViewById<TextView>(Utils.getResId("select_component_sheet_item_title", "id")) ?: return null
+        row.removeView(icon)
+        row.removeView(title)
+        val box = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = android.view.Gravity.CENTER_HORIZONTAL
+            // The row's own pressed highlight.
+            background = row.background
+            val pad = ThemeUi.dp(context, 8)
+            setPadding(0, pad, 0, pad)
+        }
+        val size = ThemeUi.dp(context, 56)
+        MGImages.setRoundingParams(icon, ThemeUi.dp(context, 16).toFloat(), false, null, null, null)
+        MGImages.setImage(icon, app.iconUrl)
+        box.addView(icon, LinearLayout.LayoutParams(size, size))
+        title.text = app.name
+        title.maxLines = 2
+        title.ellipsize = TextUtils.TruncateAt.END
+        title.gravity = android.view.Gravity.CENTER_HORIZONTAL
+        title.setPadding(ThemeUi.dp(context, 4), ThemeUi.dp(context, 6), ThemeUi.dp(context, 4), 0)
+        title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 13f)
+        box.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        whenTapped(box, app)
+        return box
+    }
+
+    /** Tap to start or join; hold to add to or remove from favorites. */
+    private fun whenTapped(view: View, app: ActivityApp) {
+        view.isClickable = true
+        view.setOnClickListener {
+            val screen = activity ?: return@setOnClickListener
+            dismiss()
+            ActivityLauncher.start(screen, app, channelId)
+        }
+        view.setOnLongClickListener {
+            val now = ActivityPrefs.toggleFavorite(app.id)
+            Utils.showToast(if (now) "Added ${app.name} to favorites" else "Removed ${app.name} from favorites")
+            render()
+            true
         }
     }
 
@@ -159,7 +250,7 @@ internal class ActivitiesSheet(private val channelId: Long = 0L) : BottomSheet()
         null
     }
 
-    /** The select menu sheet's header: "Activities", and the channel. Its Select button isn't needed. */
+    /** The select menu sheet's header: "Activities", the channel, and its Select button as the Grid / List switch. */
     private fun header(context: Context, channelName: String): View? = try {
         val sheet = LayoutInflater.from(context)
             .inflate(Utils.getResId("widget_select_component_bottom_sheet", "layout"), null) as ViewGroup
@@ -170,10 +261,15 @@ internal class ActivitiesSheet(private val channelId: Long = 0L) : BottomSheet()
             text = channelName
             visibility = if (channelName.isEmpty()) View.GONE else View.VISIBLE
         }
-        // Kept (invisible) for the header's height.
-        header.findViewById<View>(Utils.getResId("widget_sheet_component_bottom_sheet_select", "id"))?.apply {
-            visibility = View.INVISIBLE
-            isClickable = false
+        header.findViewById<TextView>(Utils.getResId("widget_sheet_component_bottom_sheet_select", "id"))?.apply {
+            // Its width is 0 in the layout (it relies on the text it was given), so it's sized to its text here.
+            layoutParams = layoutParams.apply { width = ViewGroup.LayoutParams.WRAP_CONTENT }
+            text = if (ActivityPrefs.grid) "List" else "Grid"
+            setOnClickListener {
+                ActivityPrefs.grid = !ActivityPrefs.grid
+                text = if (ActivityPrefs.grid) "List" else "Grid"
+                render()
+            }
         }
         header
     } catch (e: Throwable) {
@@ -207,11 +303,12 @@ internal class ActivitiesSheet(private val channelId: Long = 0L) : BottomSheet()
             MGImages.setRoundingParams(icon, ThemeUi.dp(context, 12).toFloat(), true, null, null, null)
             MGImages.setImage(icon, app.iconUrl)
         }
-        row.setOnClickListener {
-            val screen = activity ?: return@setOnClickListener
-            dismiss()
-            ActivityLauncher.start(screen, app, channelId)
-        }
+        whenTapped(row, app)
         return row
+    }
+
+    private companion object {
+        /** Activities on each line of the grid. */
+        const val GRID_COLUMNS = 4
     }
 }

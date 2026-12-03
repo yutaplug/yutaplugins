@@ -42,6 +42,8 @@ Each is its own fix, off by default.
 
 ## Done
 
+- [x] **Voice message replies in servers** (1.1.22): `VoiceSender` read 126.21's `MessageReference` getters swapped (`a()` is the channel, `b()` the server), so replies in servers failed with "Cannot reply to a message in a different channel".
+- [x] **Scroll position when loading older messages** (Essential, `olderscroll/`, id `olderMessagesScroll`): a channel keeps at most 200 messages, so loading older ones drops the newest; with over 225 changed rows `DiffCreator` skipped the diff and `notifyDataSetChanged` moved the chat to another message. The chat list's diff (`MGRecyclerAdapterSimple$setData$1.call`) is now always computed when old and new rows overlap.
 - [x] **Favorite channels**: favorites (the settings protobuf's `favorites` section, `channellist/FavoriteList`) go in a Favorites category at the top of their server and in the Favorites server. The "Pinned channels" option (off) adds pins (the `FAVORITED` override flag) in a Pinned category under it. The old "Favorites are also pinned" option was removed. The DM pin icon sits at the row's right end.
 - [x] **Leaderboard display names**: users who aren't loaded show "Unknown User" and the row redraws once they arrive (it used to stay blank).
 - [x] **Audio player** play/pause overlapping while loading; **Components V2** single wide images shown zoomed in.
@@ -53,11 +55,11 @@ Each is its own fix, off by default.
 - [x] **Silent typing** (Other, `silenttyping/`, id `BetterSilentTyping`, also replaces `BestSilentTyping`).
 - [x] **No delete confirmation** (Other, `nodeleteconfirm/`, id `1ClickDelete`).
 - [x] **Hide blocked messages** (Other, `hideblocked/`, id `HideBlockedMessages`).
-- [x] **No number highlighting** (Other, `nolinkify/`, id `NoLinkify`): phone numbers aren't linkified; links and emails still are.
+- [x] **No number highlighting** (Other, `nolinkify/`, id `NoLinkify`): phone numbers aren't linkified (messages, channel topics: `TextView.setAutoLinkMask` and `LinkifiedTextView.setText`); links and emails still are.
 - [x] **No embed copying** (Other, `nocopyembeds/`, id `NoCopyEmbeds`): holding an embed's text doesn't copy it.
 - [x] **Layout toggles**: Hide DM search bar, Hide call buttons (DM top bar, DM member list, profiles, friends list; also replaces `HideCallButtons`), Skip Hold Up for links (also replaces `AlwaysTrust`), each also replacing `LayoutController`, and Fixes in settings (on by default), a Fixes row under Plugins in User Settings.
 - [x] **"Replaces X" in bold** under the description of every option that replaces a plugin (`Fix.replacedPlugins`, `Fix.PLUGIN_IDS`), and plugin lists separated by commas.
-- [x] **Tap tap** (Other, `messagegestures/TapTapFix`, id `TapTap`): double-tap a message (two `onMessageClicked` on it) to reply, or edit your own ("Edit your own messages", on); "Open the keyboard" (off). Shares `QuickActions` with the swipe.
+- [x] **Tap tap** (Other, `messagegestures/TapTapFix`, id `TapTap`): double-tap a message (two `onMessageClicked` on it) to reply, or edit your own ("Edit your own messages", on); "Open the keyboard" (off); "Delete messages" (off) asks to delete a message you can delete (Discord's `ManageMessageContext.from` and `MessageActionDialogs.showDeleteMessageConfirmation`). Shares `QuickActions` with the swipe.
 - [x] **Swipe to reply and edit** (Other, `messagegestures/SwipeToReplyFix` + `MessageSwipe`, id `SwipeToReplyAndEdit`): swipe a message right to left to reply; swipe your own further to edit it ("Edit own messages right away", off, edits with a short swipe). The standalone plugin was deleted from the repo.
 - [x] **Account switcher export/import** (`accounts/AccountsTransfer`): the fix's options page exports the saved accounts (with a warning about the tokens) to `discord-accounts-*.json` in Downloads, and imports such a file, checking each token with `/users/@me`.
 - [x] **Skip Hold Up for links** moved from Layout to Other.
@@ -75,7 +77,7 @@ Each is its own fix, off by default.
 - [x] **Voice message quality** (Voice messages' Quality option: 32, 64 or 96 kbps; 64 by default).
 - [x] **Friend requests**: accepting fixed; **Fixes in settings** row sometimes missing (hook order); **Media groups** grids left in chat after turning it off.
 - [x] **Forum posts with tags** failing with "network error" (Forum tags set the tags argument to null, which 126.21's request rejects before sending); Discord's own reason is now shown and logged when it refuses a post.
-- [x] **Activities** (Backports, `activities/`, id `Activities`, also replaces `ActivitiesV2`): start or join activities from the chat box, the call controls, the call screen's top bar or a voice channel's sheet; they run in a web view that can be minimized to a corner window.
+- [x] **Activities** (Backports, `activities/`, id `Activities`, also replaces `ActivitiesV2`): start or join activities from the chat box (button and + menu tab), a row in the call controls' list (after Invite) or a voice channel's sheet; they run in a web view that can be minimized to a corner window.
 - [x] **Role names in the member list** (Essential, `memberlistroles/`): a renamed role's header is remade with its new name.
 - [x] **Copy message link** (Essential, `messagelinkcopy/`, id `CopyUrlInsteadOfShare`): the message menu's Share row copies the message's link instead.
 - [x] **Plugin browser** (Essential, `pluginbrowser/`, also replaces `PluginRepo` and `PluginWeb`): Browse Plugins in the Aliucord settings section lists Aliucord's plugin repository with search, status, developer and sort filters, and installs, updates or uninstalls in place.

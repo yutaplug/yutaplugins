@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.pluginbrowser
 
 import android.content.Context
+import android.graphics.drawable.InsetDrawable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -62,7 +63,11 @@ internal class PluginBrowserFix :
         val compass = Utils.getResId("ic_compass", "drawable")
         if (compass != 0) {
             val color = ThemeUi.color(ctx, "colorInteractiveNormal", 0xFFB9BBBE.toInt())
-            entry.setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(ctx, compass, color), null, null, null)
+            val icon = DrawableCompat.getDrawable(ctx, compass, color)
+            // The compass is 20dp and the section's other icons 24dp: padded to their size so the text lines up.
+            val side = Math.max(0, (ThemeUi.dp(ctx, 24) - icon.intrinsicWidth) / 2)
+            val top = Math.max(0, (ThemeUi.dp(ctx, 24) - icon.intrinsicHeight) / 2)
+            entry.setCompoundDrawablesRelativeWithIntrinsicBounds(InsetDrawable(icon, side, top, side, top), null, null, null)
         }
         entry.isClickable = true
         entry.setOnClickListener { Utils.openPageWithProxy(it.context, PluginBrowserPage(plugin)) }

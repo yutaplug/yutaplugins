@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.21"
+version = "1.1.22"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,19 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.22
+        * Activities: in calls, Activities is now a row in the call controls' list (after Invite), instead of a round button and a second button in the top bar
+        * Activities: an Activities tab in the chat box's + menu, next to polls (an option hides it)
+        * Activities: starting an activity from its app in a chat now opens it: its Play button (like Wordle's) or its command (like /wordle). These used to do nothing
+        * Activities: pictures can be added in activities like Whiteboard, which failed with "image upload failed"
+        * Activities: a Grid button in the activities sheet shows them as a grid, and holding an activity adds it to Favorites, shown first
+        * Activities: when Discord can't start an activity in a chat, it says why right away instead of after 15 seconds
+        * Plugin browser: the Browse Plugins row's text lines up with the rows around it
+        * Scroll position when loading older messages: new fix. Scrolling up in a long chat no longer jumps you down to messages you've already read when older messages load
+        * Voice messages: fixed sending a voice message as a reply in a server, which failed with "Cannot reply to a message in a different channel"
+        * Tap tap: new option "Delete messages" (off). Double-tapping a message you can delete asks to delete it, with Discord's own confirmation (skipped with No delete confirmation)
+        * No number highlighting: phone numbers in messages are no longer turned into links (the option did nothing in chat), and the same goes for channel topics
+
         # 1.1.21
         * Plugin browser: new (replaces the PluginRepo and PluginWeb plugins). Browse Plugins in the Aliucord section of User Settings lists every plugin in Aliucord's plugin repository: search, filter by status or developer, sort, and install, update or uninstall in one tap without restarting. Plugins Fixes already replaces are hidden (a switch shows them)
         * Activities: new backport (replaces the ActivitiesV2 plugin). Start or join activities like Wordle from the controller in the chat box, in a call or in a voice channel's sheet, and minimize them to a small window. Hold a controller button to hide the chat box or call buttons

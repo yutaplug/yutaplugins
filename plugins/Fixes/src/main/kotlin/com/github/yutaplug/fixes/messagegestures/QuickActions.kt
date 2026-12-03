@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.messagegestures
 
 import android.app.Activity
 import androidx.fragment.app.FragmentActivity
+import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.ViewModelProvider
 import com.aliucord.Logger
 import com.aliucord.Utils
@@ -10,7 +11,9 @@ import com.discord.api.channel.ChannelUtils
 import com.discord.models.message.Message
 import com.discord.stores.StorePendingReplies
 import com.discord.stores.StoreStream
+import com.discord.utilities.permissions.ManageMessageContext
 import com.discord.widgets.chat.input.AppFlexInputViewModel
+import com.discord.widgets.chat.list.actions.MessageActionDialogs
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
@@ -18,6 +21,7 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.OpenActivities
+import java.lang.reflect.Proxy
 
 /**
  * Replying to and editing a message without its long-press menu, the way that menu's Reply and Edit rows do it, for
@@ -117,6 +121,60 @@ internal object QuickActions {
         preferEdit && canEdit(message) -> edit(message)
         canReply(message) -> reply(message)
         else -> false
+    }
+
+    /**
+     * Whether the message menu would show Delete Message for [message]: Discord's own `ManageMessageContext.from`,
+     * given what the menu gives it (your permissions, the server's 2FA level, DM, system DM and archived thread).
+     */
+    fun canDelete(message: Message): Boolean = try {
+        val channel = StoreStream.getChannels().getChannel(message.channelId)
+        val guild = channel?.let { StoreStream.getGuilds().getGuild(it.i()) }
+        val dm = channel != null && ChannelUtils.B(channel)
+        val systemDm = channel != null && ChannelUtils.E(channel)
+        val archived = channel?.B()?.b() == true
+        ManageMessageContext.from(
+            message,
+            StoreStream.getPermissions().permissionsByChannel[message.channelId],
+            StoreStream.getUsers().me,
+            guild?.mfaLevel,
+            dm,
+            systemDm,
+            archived,
+        ).canDelete
+    } catch (e: Throwable) {
+        logger.error("Couldn't check whether a message can be deleted", e)
+        false
+    }
+
+    /**
+     * Asks to delete [message] with the message menu's own confirmation (so No delete confirmation skips it too), which
+     * deletes it through `StoreMessages.deleteMessage`. False when there's no screen to show it on.
+     */
+    fun confirmDelete(message: Message, activity: Activity?): Boolean {
+        val screen = (activity ?: OpenActivities.front() ?: Utils.appActivity) as? FragmentActivity ?: return false
+        return try {
+            val confirm = MessageActionDialogs::class.java.declaredMethods.first {
+                it.name == "showDeleteMessageConfirmation" && it.parameterTypes.size == 4 &&
+                    it.parameterTypes[0] == FragmentManager::class.java && it.parameterTypes[2] == Message::class.java
+            }
+            // Discord's Function0, made as a proxy: Kotlin lambdas would go through renamed stdlib classes.
+            val done = confirm.parameterTypes[3].let { type ->
+                Proxy.newProxyInstance(type.classLoader, arrayOf(type)) { self, method, args ->
+                    when (method.name) {
+                        "equals" -> self === args?.getOrNull(0)
+                        "hashCode" -> System.identityHashCode(self)
+                        "toString" -> "TapTapDelete"
+                        else -> null
+                    }
+                }
+            }
+            confirm.invoke(MessageActionDialogs.INSTANCE, screen.supportFragmentManager, screen, message, done)
+            true
+        } catch (e: Throwable) {
+            logger.error("Couldn't ask to delete a message", e)
+            false
+        }
     }
 
     /** Opens the keyboard on the chat box, once the reply or edit has reached it. */

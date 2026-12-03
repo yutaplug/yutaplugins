@@ -66,6 +66,10 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
 
     private val instanceListener: (ActivityInstance) -> Unit = { changed -> onInstanceChanged(changed) }
 
+    /** The instance on screen, if any. */
+    val openInstanceId: String?
+        get() = bridge?.instance?.compositeId
+
     val isOpen: Boolean
         get() = web != null
 
@@ -161,7 +165,23 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             useWideViewPort = true
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
-        view.webChromeClient = WebChromeClient()
+        view.webChromeClient = object : WebChromeClient() {
+            // A plain file input in the activity: without this, Android's WebView does nothing when it's tapped.
+            override fun onShowFileChooser(
+                webView: WebView,
+                callback: android.webkit.ValueCallback<Array<Uri>>,
+                params: FileChooserParams,
+            ): Boolean {
+                val screen = host.get() as? FragmentActivity
+                if (screen == null) {
+                    callback.onReceiveValue(null)
+                    return true
+                }
+                val wanted = params.acceptTypes?.firstOrNull { it.contains('/') } ?: "*/*"
+                ActivityFiles.pick(screen, wanted) { picked -> callback.onReceiveValue(picked?.let { arrayOf(it) }) }
+                return true
+            }
+        }
         view.webViewClient = object : WebViewClient() {
             // The activity's frame may navigate itself; only the page around it stays put.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean = false
