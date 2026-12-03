@@ -21,6 +21,7 @@ import com.discord.api.channel.Channel
 import com.discord.api.channel.ChannelUtils
 import com.discord.stores.StoreChannels
 import com.discord.stores.StoreStream
+import com.discord.utilities.frecency.FrecencyTracker
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
@@ -33,9 +34,10 @@ import com.google.android.material.textfield.TextInputLayout
 import com.lytefast.flexinput.R
 
 /**
- * Where to forward a message: DMs, group DMs and text channels you can send in, favorites first, then the most recently
- * active. Each row has a star (favorite) and a checkbox, so several can be picked. Built from Discord's own pieces:
- * the share screen's comment and search fields, the invite sheet's button, and the group DM picker's rows.
+ * Where to forward a message: DMs, group DMs and text channels you can send in, favorites first, then those you opened
+ * most recently, then the most recently active. Each row has a star (favorite) and a checkbox, so several can be picked.
+ * Built from Discord's own pieces: the share screen's comment and search fields, the invite sheet's button, and the
+ * group DM picker's rows.
  */
 internal class ForwardSheet(
     private val fix: ForwardFix,
@@ -80,8 +82,10 @@ internal class ForwardSheet(
         noteField?.let { addView(it) }
         val search = take<TextInputLayout>(share, "external_share_search")
         if (search != null) {
-            search.hint = "Search"
-            search.editText?.hint = null
+            // A light grey placeholder in the field itself, like newer Discord (the search style has no floating label).
+            search.hint = null
+            search.editText?.hint = "Search"
+            search.editText?.setHintTextColor(ThemeUi.color(context, "colorTextMuted", 0xff72767d.toInt()))
             val pad = ThemeUi.dp(context, 16)
             search.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 .apply { setMargins(pad, 0, pad, ThemeUi.dp(context, 8)) }
@@ -145,9 +149,35 @@ internal class ForwardSheet(
                 }
             }
         }
-        // Most recent first: channel ids and message ids are both snowflakes, so they compare by time.
-        found.sortByDescending { Math.max(it.channel.l(), it.channel.k()) }
+        // Where you've been chatting first, most recent first (Discord's own history of the channels you open, as in
+        // its quick switcher), then the rest by their latest message: channel and message ids are both snowflakes,
+        // so they compare by time.
+        val visited = lastVisits()
+        found.sortWith(
+            Comparator { a, b ->
+                val byVisit = (visited[b.id] ?: 0L).compareTo(visited[a.id] ?: 0L)
+                if (byVisit != 0) byVisit else Math.max(b.channel.l(), b.channel.k()).compareTo(Math.max(a.channel.l(), a.channel.k()))
+            },
+        )
         return found
+    }
+
+    /** When you last opened each channel, from the history Discord keeps of them (`CHANNEL_HISTORY_V3`). */
+    private fun lastVisits(): Map<Long, Long> = try {
+        val tracker = StoreStream.getChannelsSelected().frecency
+        synchronized(tracker) {
+            @Suppress("UNCHECKED_CAST")
+            val history = FrecencyTracker.`access$getHistory$p`(tracker) as Map<Long, List<Long>>
+            val out = HashMap<Long, Long>(history.size)
+            for ((channelId, times) in history) {
+                var latest = 0L
+                for (time in times) if (time > latest) latest = time
+                out[channelId] = latest
+            }
+            out
+        }
+    } catch (e: Throwable) {
+        emptyMap()
     }
 
     private fun showList() {

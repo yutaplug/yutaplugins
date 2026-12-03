@@ -26,7 +26,14 @@ internal class SwipeToReplyFix :
         false,
     )
 
-    override val fixOptions get() = listOf(instantEdit)
+    private val ownOnly = FixOption(
+        "swipeOwnOnly",
+        "Only my own messages",
+        "Only your own messages can be swiped (to reply, or further to edit); other people's are left alone.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(instantEdit, ownOnly)
 
     private val swipes = WeakHashMap<RecyclerView, MessageSwipe>()
 
@@ -36,7 +43,7 @@ internal class SwipeToReplyFix :
             Hook { call ->
                 val list = WidgetChatList.`access$getAdapter$p`(call.thisObject as WidgetChatList)?.recycler ?: return@Hook
                 if (swipes.containsKey(list)) return@Hook
-                swipes[list] = MessageSwipe(list) { isOptionOn(instantEdit) }.also { it.attach() }
+                swipes[list] = MessageSwipe(list, { isOptionOn(instantEdit) }, { isOptionOn(ownOnly) }).also { it.attach() }
             },
         )
     }

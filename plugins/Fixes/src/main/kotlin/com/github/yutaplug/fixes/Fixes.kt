@@ -6,6 +6,7 @@ import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.api.CommandsAPI
 import com.aliucord.api.SettingsAPI
 import com.aliucord.entities.Plugin
+import com.github.yutaplug.fixes.activities.ActivitiesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
@@ -60,6 +61,8 @@ import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
 import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
+import com.github.yutaplug.fixes.messagelinkcopy.CopyLinkFix
+import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
 import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
@@ -98,6 +101,7 @@ import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
 import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
+import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
 import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
@@ -150,6 +154,8 @@ class Fixes : Plugin() {
         ReadOnlyKeyboardFix(),
         EditUpdatesFix(),
         CopyRawFix(),
+        CopyLinkFix(),
+        PluginBrowserFix(),
         EmojiNamesFix(),
         FullBioFix(),
         ForumPostSwipe(),
@@ -157,6 +163,7 @@ class Fixes : Plugin() {
         PluginsFilterFix(),
         TapTargetsFix(),
         DebugPageSwapFix(),
+        RoleHeaderNames(),
     )
 
     /** Features from newer Discord. On by default. */
@@ -187,6 +194,7 @@ class Fixes : Plugin() {
         MessageAppsFix(),
         ServerDiscoveryFix(),
         SuperReactionsFix(),
+        ActivitiesFix(),
         BookmarksFix(),
         RemindersFix(),
         CloseDmFix(),

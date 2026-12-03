@@ -75,3 +75,8 @@ Each is its own fix, off by default.
 - [x] **Voice message quality** (Voice messages' Quality option: 32, 64 or 96 kbps; 64 by default).
 - [x] **Friend requests**: accepting fixed; **Fixes in settings** row sometimes missing (hook order); **Media groups** grids left in chat after turning it off.
 - [x] **Forum posts with tags** failing with "network error" (Forum tags set the tags argument to null, which 126.21's request rejects before sending); Discord's own reason is now shown and logged when it refuses a post.
+- [x] **Activities** (Backports, `activities/`, id `Activities`, also replaces `ActivitiesV2`): start or join activities from the chat box, the call controls, the call screen's top bar or a voice channel's sheet; they run in a web view that can be minimized to a corner window.
+- [x] **Role names in the member list** (Essential, `memberlistroles/`): a renamed role's header is remade with its new name.
+- [x] **Copy message link** (Essential, `messagelinkcopy/`, id `CopyUrlInsteadOfShare`): the message menu's Share row copies the message's link instead.
+- [x] **Plugin browser** (Essential, `pluginbrowser/`, also replaces `PluginRepo` and `PluginWeb`): Browse Plugins in the Aliucord settings section lists Aliucord's plugin repository with search, status, developer and sort filters, and installs, updates or uninstalls in place.
+- [x] **Reactions sheet**: tapping the open tab's emoji (or holding any) opens Discord's emoji sheet. **Swipe to reply and edit**: "Only my own messages" option. **Forward**: recently opened channels first. **Media groups** viewer: the thumbnail strip hides with the top bar.
