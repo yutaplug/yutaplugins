@@ -26,8 +26,12 @@ internal object CommandIndex {
     sealed class Place {
         class Server(val guildId: Long, val channelId: Long) : Place()
 
-        /** [botId] is the other person in a 1:1 DM when that's a bot (its own commands are usable there). */
-        class Private(val channelId: Long, val botId: Long) : Place()
+        /**
+         * [botId] is the other person in a 1:1 DM when that's a bot (its own commands are usable there). [hasIndex]:
+         * whether the channel has its own command index, which only a bot's DM and a group DM have (the apps added
+         * to it); a DM with a person has none.
+         */
+        class Private(val channelId: Long, val botId: Long, val hasIndex: Boolean) : Place()
     }
 
     private class Cached(val at: Long, val json: JSONObject?)
@@ -83,9 +87,12 @@ internal object CommandIndex {
                 }
             }
             is Place.Private -> {
-                // In a bot's DM: that bot's commands. In a group DM: the apps added to it.
-                add(byId, load("/channels/${place.channelId}/application-command-index", refresh), commandType) { cmd, _ ->
-                    inContext(cmd, BOT_DM) || inContext(cmd, PRIVATE_CHANNEL)
+                // In a bot's DM: that bot's commands. In a group DM: the apps added to it. A DM with a person has
+                // no index of its own; asking for one anyway cost a request that failed and was asked again.
+                if (place.hasIndex) {
+                    add(byId, load("/channels/${place.channelId}/application-command-index", refresh), commandType) { cmd, _ ->
+                        inContext(cmd, BOT_DM) || inContext(cmd, PRIVATE_CHANNEL)
+                    }
                 }
                 add(byId, load(USER_INDEX, refresh), commandType) { cmd, app ->
                     userInstalled(cmd) && (
@@ -189,8 +196,10 @@ internal object CommandIndex {
                         write(route, text)
                         return Got(json, true)
                     }
-                    // No index here (a DM with a person, or a place you can't use commands in): no commands.
-                    status == 403 || status == 404 -> {
+                    // No index here (a place you can't use commands in, or any other refusal but a rate limit): no
+                    // commands, remembered like an answer, so it isn't asked again and again.
+                    status / 100 == 4 && status != 429 -> {
+                        if (status != 403 && status != 404) logger.warn("$route: HTTP $status")
                         cache[route] = Cached(SystemClock.elapsedRealtime(), null)
                         return Got(null, true)
                     }

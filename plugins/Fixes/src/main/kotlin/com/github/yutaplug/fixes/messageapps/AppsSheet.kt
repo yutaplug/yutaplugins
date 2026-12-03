@@ -305,9 +305,35 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
             container.addView(column, index, params)
             dialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             BottomSheetBehavior.from(container).state = BottomSheetBehavior.STATE_EXPANDED
+            liftAboveKeyboard(column)
         } catch (e: Throwable) {
             logger.warn("Couldn't place the search box: $e")
         }
+    }
+
+    /**
+     * Keeps the search box above the keyboard. The sheet's window is laid out edge to edge, so resizing it for the
+     * keyboard doesn't move the sheet: the part of the window the keyboard covers is measured instead, and the
+     * column gets that much bottom padding (the list above the search box, weighted, shrinks to make room).
+     */
+    private fun liftAboveKeyboard(column: LinearLayout) {
+        val decor = dialog?.window?.decorView ?: return
+        val visible = android.graphics.Rect()
+        val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            decor.getWindowVisibleDisplayFrame(visible)
+            val covered = decor.height - visible.bottom
+            // Small gaps are the navigation bar, which the sheet already sits above.
+            val lift = if (covered > ThemeUi.dp(column.context, 100)) covered else 0
+            if (column.paddingBottom != lift) column.setPadding(0, 0, 0, lift)
+        }
+        decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        column.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+
+            override fun onViewDetachedFromWindow(v: View) {
+                decor.viewTreeObserver.removeOnGlobalLayoutListener(listener)
+            }
+        })
     }
 
     // endregion

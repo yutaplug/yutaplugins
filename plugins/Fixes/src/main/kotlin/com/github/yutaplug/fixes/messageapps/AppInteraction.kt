@@ -31,7 +31,9 @@ internal class AppTarget(
         val channel: Channel? = StoreStream.getChannels().getChannel(channelId)
         // In a bot's own DM, that bot's commands are usable too.
         val other = if (channel != null && channel.D() == DM) ChannelUtils.a(channel) else null
-        return CommandIndex.Place.Private(channelId, if (other != null && other.isBot) other.id else 0L)
+        val botId = if (other != null && other.isBot) other.id else 0L
+        // Unknown channel: asked for its index, in case it has one.
+        return CommandIndex.Place.Private(channelId, botId, hasIndex = channel == null || channel.D() != DM || botId != 0L)
     }
 
     private companion object {

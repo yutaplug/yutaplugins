@@ -52,13 +52,42 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** The tab shown when not searching. */
     private var openTab = 0
 
+    /** The search box and tabs, kept at the top while the options scroll (see [pinnedArea]). */
+    private lateinit var pinned: LinearLayout
+
+    /**
+     * A place under the page's toolbar, in its app bar, for the search box and tabs: the app bar doesn't scroll
+     * with the page (its toolbar has no scroll flags), so they stay on screen while the options scroll under them.
+     * Falls back to the top of the scrolling list if the page's layout isn't the expected one.
+     */
+    private fun pinnedArea(background: Int): LinearLayout {
+        val context = requireContext()
+        val area = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = PINNED_TAG
+            setBackgroundColor(background)
+            setPadding(0, 0, 0, ThemeUi.dp(context, 4))
+        }
+        val appBar = headerBar.parent as? com.google.android.material.appbar.AppBarLayout
+        if (appBar == null) {
+            addView(area)
+            return area
+        }
+        // The same view can be bound again: drop the last copy.
+        appBar.findViewWithTag<View>(PINNED_TAG)?.let { appBar.removeView(it) }
+        appBar.addView(area, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        return area
+    }
+
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle("Fixes")
         setActionBarSubtitle("Plugin settings")
         val context = requireContext()
         linearLayout.setPadding(0, 0, 0, ThemeUi.dp(context, 16))
-        linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
+        val background = ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY)
+        linearLayout.setBackgroundColor(background)
+        pinned = pinnedArea(background)
 
         val searchField = addSearchBox()
 
@@ -78,7 +107,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 if (searching.isNotEmpty()) searchField?.setText("") else showTab(index)
             }
             it.a(openTab)
-            addView(it)
+            pinned.addView(it)
         }
         addReplacedPluginControls()
         warning = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -182,7 +211,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 }
             })
             val side = ThemeUi.dp(context, 12)
-            addView(box)
+            pinned.addView(box)
             (box.layoutParams as? ViewGroup.MarginLayoutParams)?.setMargins(side, side, side, ThemeUi.dp(context, 4))
             field
         } catch (error: Throwable) {
@@ -463,5 +492,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private companion object {
         const val OPEN_TAB = "settingsOpenTab"
         const val LOGS_TITLE = "Logs"
+        const val PINNED_TAG = "FixesSettingsPinned"
     }
 }

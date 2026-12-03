@@ -70,6 +70,7 @@ internal class CopyInfoSheet(private val info: ProfileInfo? = null) : BottomShee
         copy("Username", profile.username)
         copy("Display Name", profile.displayName)
         copy("Bio", profile.bio)
+        copy("Status", CustomStatus.of(profile.userId))
         copy("Profile Picture URL", profile.avatarUrl)
         if (profile.hasAvatar) download("Profile Picture", profile.avatarUrl, "$stem-avatar")
         copy("Banner URL", profile.bannerUrl)

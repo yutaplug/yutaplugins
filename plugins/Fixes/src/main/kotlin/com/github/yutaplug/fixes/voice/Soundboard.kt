@@ -29,7 +29,6 @@ import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.ImageView
-import android.widget.SeekBar
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -50,7 +49,6 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.api.channel.ChannelUtils
 import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
-import com.discord.views.calls.VolumeSliderView
 import com.discord.api.premium.PremiumTier
 import com.discord.models.user.MeUser
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
@@ -137,6 +135,7 @@ internal class Soundboard(
         registerEvents()
         highlights.onChange = { sheet?.get()?.takeIf { it.isAdded }?.redrawTiles() }
         highlights.start()
+        soundSettings.start()
 
         // The call controls at the bottom of the call screen (video, audio output, mute, disconnect). Its public
         // configureUI runs on every call state change; the button goes before the audio output button.
@@ -289,8 +288,9 @@ internal class Soundboard(
         } catch (_: Throwable) {
             false
         }
-        // Deafened, or "Mute Soundboard" in the call controls: not heard, but still shown as playing.
-        val silent = deafened || muted
+        // Deafened, Mute Soundboard in Voice settings, or this person muted in their profile: not heard, but still
+        // shown as playing.
+        val silent = deafened || muted || soundSettings.mutes(e.userId)
         val volume = (e.soundVolume ?: 1f).coerceIn(0f, 1f) * volumePercent / 100f
         Utils.threadPool.execute {
             val file = try {
@@ -601,60 +601,34 @@ internal class Soundboard(
         button.layoutParams = params
     }
 
-    // region options: "Mute Soundboard" and "Soundboard Volume", in the call controls' expanded list
-
-    private val muted get() = settings.getBool(MUTED_KEY, false)
-    private val volumePercent get() = Math.max(0, Math.min(100, settings.getInt(VOLUME_KEY, 100)))
+    // region options: the Voice Changer row in the call controls' expanded list
 
     /**
-     * Adds the soundboard's options under Deafen in the controls' expanded list, as copies of that list's own rows:
-     * a "Mute Soundboard" row like Deafen, and a "Soundboard Volume" label and slider like the stream volume ones.
+     * The soundboard's own settings: Mute Soundboard and its volume in Voice settings, and Mute Soundboard per person
+     * in their profile sheet ([SoundboardSettings]). They were rows here, which made the list longer than the screen.
      */
+    private val soundSettings = SoundboardSettings(patcher, settings, logger)
+
+    private val muted get() = soundSettings.mutedAll
+    private val volumePercent get() = soundSettings.volumePercent
+
+    /** Adds "Voice Changer" under Deafen in the controls' expanded list, as a copy of the Deafen row. */
+    @Suppress("UNUSED_PARAMETER")
     private fun configureOptions(view: VoiceControlsSheetView, usable: Boolean) {
         val deafen = view.findViewById<View>(Utils.getResId("deafen_secondary_button", "id")) ?: return
         val list = deafen.parent as? ViewGroup ?: return
-        var muteRow = list.findViewWithTag<TextView>(MUTE_TAG)
-        var volumeLabel = list.findViewWithTag<TextView>(VOLUME_LABEL_TAG)
-        var slider = list.findViewWithTag<View>(VOLUME_SLIDER_TAG)
         var voiceRow = list.findViewWithTag<TextView>(VOICE_TAG)
-        if (muteRow == null || volumeLabel == null || slider == null || voiceRow == null) {
-            for (old in listOfNotNull<View>(muteRow, volumeLabel, slider, voiceRow)) list.removeView(old)
+        if (voiceRow == null) {
             val holder = FrameLayout(view.context)
             LayoutInflater.from(view.context).inflate(Utils.getResId("voice_controls_sheet_view", "layout"), holder, true)
-            muteRow = holder.findViewById(Utils.getResId("deafen_secondary_button", "id")) ?: return
-            volumeLabel = holder.findViewById(Utils.getResId("stream_volume_label", "id")) ?: return
-            slider = holder.findViewById(Utils.getResId("stream_volume_slider", "id")) ?: return
-            // A second copy of the Deafen row, from another inflation.
-            val holder2 = FrameLayout(view.context)
-            LayoutInflater.from(view.context).inflate(Utils.getResId("voice_controls_sheet_view", "layout"), holder2, true)
-            voiceRow = holder2.findViewById(Utils.getResId("deafen_secondary_button", "id")) ?: return
-            var at = list.indexOfChild(deafen) + 1
-            for ((copy, tag) in listOf(voiceRow to VOICE_TAG, muteRow to MUTE_TAG, volumeLabel to VOLUME_LABEL_TAG, slider to VOLUME_SLIDER_TAG)) {
-                (copy.parent as ViewGroup).removeView(copy)
-                copy.id = View.generateViewId()
-                copy.tag = tag
-                list.addView(copy, at++)
-                options.add(copy)
-            }
-            volumeLabel.text = "Soundboard Volume"
-            soundboardIcon(view.context)?.let { muteRow.setCompoundDrawablesRelativeWithIntrinsicBounds(it, null, null, null) }
-            val seek = slider.findViewById<SeekBar>(Utils.getResId("volume_slider_seek_bar", "id"))
-            seek?.max = 100
-            seek?.progress = volumePercent
-            (slider as? VolumeSliderView)?.setOnVolumeChange { value: Float, _: Boolean ->
-                settings.setInt(VOLUME_KEY, Math.round(value))
-            }
-        }
-        muteRow.text = if (muted) "Unmute Soundboard" else "Mute Soundboard"
-        muteRow.setOnClickListener {
-            settings.setBool(MUTED_KEY, !muted)
-            muteRow.text = if (muted) "Unmute Soundboard" else "Mute Soundboard"
+            voiceRow = holder.findViewById(Utils.getResId("deafen_secondary_button", "id")) ?: return
+            (voiceRow.parent as ViewGroup).removeView(voiceRow)
+            voiceRow.id = View.generateViewId()
+            voiceRow.tag = VOICE_TAG
+            list.addView(voiceRow, list.indexOfChild(deafen) + 1)
+            options.add(voiceRow)
         }
         configureVoiceChanger(voiceRow)
-        val visibility = if (usable) View.VISIBLE else View.GONE
-        muteRow.visibility = visibility
-        volumeLabel.visibility = visibility
-        slider.visibility = visibility
     }
 
     /** "Voice Changer: <effect>": picks the effect of [VoiceChanger], which applies right away, also mid-call. */
@@ -816,11 +790,6 @@ internal class Soundboard(
         private const val MAX_CACHED_SOUNDS = 100
         private const val MAX_PCM_BYTES = 8 * 1024 * 1024
         private const val REFRESH_DELAY_MS = 250L
-        private const val MUTED_KEY = "soundboard.muted"
-        private const val VOLUME_KEY = "soundboard.volume"
-        private const val MUTE_TAG = "yutaplug.soundboard.mute"
-        private const val VOLUME_LABEL_TAG = "yutaplug.soundboard.volumeLabel"
-        private const val VOLUME_SLIDER_TAG = "yutaplug.soundboard.volume"
         private const val VOICE_TAG = "yutaplug.voiceChanger"
     }
 }
