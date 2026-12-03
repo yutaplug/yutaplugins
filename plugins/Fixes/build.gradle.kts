@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.22"
+version = "1.1.23"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,22 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.23
+        * Reverse image search: new (replaces the ReverseImageSearch plugin). Hold a picture in the fullscreen viewer, or pick Search Image in a message's menu, to find where it comes from with TinEye, in a sheet in the app. Tap a result to open its page, or hold it to copy the link
+        * Mark all as read: new (replaces the ReadAll and ReadAllButton plugins). Hold the Direct Messages button at the top of the server list to mark all your DMs, or all your servers, as read
+        * Recent avatars: new (replaces the RecentProfilePictures plugin). Changing your avatar in User Profile shows your six most recent profile pictures, synced with Discord. Tap one to use it again, or hold it to remove it from the list
+        * Zoom into videos: pinching and dragging now follow your fingers (they barely moved the video, and pinching couldn't zoom back out), and the video controls have zoom in and zoom out buttons
+        * Settings: the search box and tabs stay at the top while you scroll through the options
+        * Copy user info: copy someone's custom status too
+        * Delete app replies: new. Delete an app's reply to a command or app you used, in servers and DMs, like in newer Discord
+        * Message apps: the search box in the Apps sheet stays above the keyboard
+        * Slash commands: commands in DMs load faster. A DM with a person no longer asks Discord for a command list it doesn't have, which failed and was asked again
+        * Creating threads: new. Create threads whenever you have the permission, also in read-only channels (the Create button was missing there), and send messages in threads with the Send Messages in Threads permission
+        * Channel list spacing: new (Layout). Less space between categories and between channels in the channel list, each set on its own
+        * Fully collapse categories: new (Layout). Collapsed categories also hide their voice channels with people in them, with an optional small voice icon on the category while someone's there
+        * Voice and video calls: the soundboard's settings moved out of the call controls, which got longer than the screen and pushed Activities out of view. Mute Soundboard and Soundboard Volume are in Voice settings, and you can mute one person's sounds from their profile in a call
+        * Activities: the activity's bar shows who's playing, as small avatars next to the leave button
+
         # 1.1.22
         * Activities: in calls, Activities is now a row in the call controls' list (after Invite), instead of a round button and a second button in the top bar
         * Activities: an Activities tab in the chat box's + menu, next to polls (an option hides it)

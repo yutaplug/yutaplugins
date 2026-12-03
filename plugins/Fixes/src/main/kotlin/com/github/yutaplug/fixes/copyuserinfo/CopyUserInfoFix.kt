@@ -21,7 +21,7 @@ internal class CopyUserInfoFix :
     Fix(
         "CopyUserInfo",
         "Copy user info",
-        "Adds Copy User Info to the ⋮ menu of profiles: copy someone's username, display name, bio, or their " +
+        "Adds Copy User Info to the ⋮ menu of profiles: copy someone's username, display name, bio, custom status, or their " +
             "profile picture's or banner's link, or download them. Their server nickname, bio, profile picture and " +
             "banner too, when they have them.",
     ) {

@@ -14,9 +14,7 @@ Each item says which settings tab (`Category`) it belongs to, what it replaces, 
 
 ## 2. Bugs to investigate
 
-- [ ] **Can't create threads**
-  - Unknown cause. Find out whether it's a 126.21 API change or something a fix breaks. Then it becomes an Essential fix.
-  - Forum posts with tags had a Forum tags bug (fixed in 1.1.20); check whether threads in text channels still fail.
+(Nothing right now.)
 
 ## 3. Backports (Backports tab)
 
@@ -24,7 +22,6 @@ Each one replaces the standalone plugin of the same name in this repo.
 
 - [ ] **Profile effects**: replaces `ProfileEffects`.
 - [ ] **Playing embeds** (in-app video/media embed players): replaces `PlayEmbeds`.
-- [ ] **Recent profile pictures** (recent avatars when changing your avatar): replaces `RecentProfilePictures`.
 - [ ] **New themes** (newer Discord color themes): replaces `NewThemes`.
 - [ ] **Custom typing indicators**: replaces `CustomTypingIndicator`.
 - [ ] **Profile visibility**: newer Discord's profile privacy/visibility settings. Check docs.discord.food for the fields and the settings proto.
@@ -82,3 +79,6 @@ Each is its own fix, off by default.
 - [x] **Copy message link** (Essential, `messagelinkcopy/`, id `CopyUrlInsteadOfShare`): the message menu's Share row copies the message's link instead.
 - [x] **Plugin browser** (Essential, `pluginbrowser/`, also replaces `PluginRepo` and `PluginWeb`): Browse Plugins in the Aliucord settings section lists Aliucord's plugin repository with search, status, developer and sort filters, and installs, updates or uninstalls in place.
 - [x] **Reactions sheet**: tapping the open tab's emoji (or holding any) opens Discord's emoji sheet. **Swipe to reply and edit**: "Only my own messages" option. **Forward**: recently opened channels first. **Media groups** viewer: the thumbnail strip hides with the top bar.
+- [x] **Creating threads** (1.1.23, Essential, `threadperms/`, id `threadPermissions`): 126.21 gated threads behind retired rollout experiments and server features (`2021-08_threads_permissions`, `NEW_THREAD_PERMISSIONS`, `THREADS_ENABLED`, ...) and fell back to the old rule that creating a thread needs Send Messages in the channel, so read-only channels had no Create button. The flags are answered "on".
+- [x] **Recent avatars** (1.1.23, Backports, `recentavatars/`, id `RecentProfilePictures`): the avatar sheet in User Profile shows the six recent avatars from `/users/@me/avatars`; picking one saves with `avatar_id`, holding one deletes it. The RecentProfilePictures plugin was deleted from the repo.
+- [x] **1.1.23 others**: Reverse image search (Other, TinEye, replaces `ReverseImageSearch`), Mark all as read (Other, replaces `ReadAll` and `ReadAllButton`; ReadAll deleted from the repo), Delete app replies (Backports), Channel list spacing and Fully collapse categories (Layout), soundboard settings moved to Voice settings and per-person in profiles, players' avatars in the activity window, video zoom gestures fixed with zoom buttons, sticky search and tabs in Fixes' settings, custom status in Copy user info, faster commands in DMs, Apps sheet search above the keyboard. The ProfileIdentity plugin (replaced by Display name and pronouns) was deleted from the repo.

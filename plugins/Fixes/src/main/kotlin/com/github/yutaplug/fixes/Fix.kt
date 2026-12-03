@@ -107,7 +107,7 @@ internal abstract class Fix(
             "NewLinks", "NoCopyEmbeds", "NoLinkify", "Notifications", "ProfileIdentity", "QRCodeLogin", "ReportForm",
             "ReportRaid", "SearchHistoryFix", "ServerDiscovery", "ServerNicknameFix", "ServerSettingsFix",
             "ServerSheetFix", "SettingsFix", "StickerPaste", "SuperReactions", "SwipeToReplyAndEdit", "TapTap", "Time",
-            "ValidUser", "VoiceChannelMenu", "VoiceMessages",
+            "ValidUser", "VoiceChannelMenu", "VoiceMessages", "ReverseImageSearch", "ReadAll", "RecentProfilePictures",
         )
     }
 

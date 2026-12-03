@@ -101,6 +101,11 @@ import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
 import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
 import com.github.yutaplug.fixes.olderscroll.OlderMessagesScrollFix
+import com.github.yutaplug.fixes.imagesearch.ReverseImageSearchFix
+import com.github.yutaplug.fixes.appresponses.DeleteAppResponsesFix
+import com.github.yutaplug.fixes.markallread.MarkAllReadFix
+import com.github.yutaplug.fixes.threadperms.ThreadPermissionsFix
+import com.github.yutaplug.fixes.recentavatars.RecentAvatarsFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
@@ -110,6 +115,8 @@ import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
 import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
+import com.github.yutaplug.fixes.layout.ChannelSpacingFix
+import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
@@ -132,6 +139,7 @@ class Fixes : Plugin() {
         SavedSettings(),
         InAppLinks(),
         ArchivedThreadsFix(),
+        ThreadPermissionsFix(),
         MentionedUsersFix(),
         ClearedSearchHistory(),
         ServerSheetLayout(),
@@ -194,9 +202,11 @@ class Fixes : Plugin() {
         NewEmojisFix(),
         ForwardFix(),
         MessageAppsFix(),
+        DeleteAppResponsesFix(),
         ServerDiscoveryFix(),
         SuperReactionsFix(),
         ActivitiesFix(),
+        RecentAvatarsFix(),
         BookmarksFix(),
         RemindersFix(),
         CloseDmFix(),
@@ -232,6 +242,8 @@ class Fixes : Plugin() {
         NoCopyEmbedsFix(),
         TapTapFix(),
         SwipeToReplyFix(),
+        ReverseImageSearchFix(),
+        MarkAllReadFix(),
         SkipLinkWarningFix(),
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
@@ -250,6 +262,8 @@ class Fixes : Plugin() {
         HideCallButtonsFix(),
         HideModActionsFix(),
         BiggerMediaPickerFix(),
+        ChannelSpacingFix(),
+        CollapsedCategoriesFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout

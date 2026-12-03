@@ -59,6 +59,12 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
     private var bridge: ActivityBridge? = null
     private var host = WeakReference<Activity>(null)
 
+    /** The players' avatars in the full-size bar, between the name and Leave. */
+    private var playersRow: LinearLayout? = null
+
+    /** Avatars shown in the bar before "+N". */
+    private const val MAX_AVATARS = 4
+
     private var minimized = false
     private var lockState = 1
     private var savedOrientation: Int? = null
@@ -85,6 +91,7 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
         bridge = newBridge
         web = makeWebView(context, newBridge, app, instance)
         buildViews(screen, app)
+        showPlayers(instance.userIds)
         attach(screen)
         ActivityInstances.listeners.add(instanceListener)
         startFollowing(screen)
@@ -284,6 +291,12 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             setPadding(ThemeUi.dp(context, 8), 0, ThemeUi.dp(context, 8), 0)
         }
         row.addView(title, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val players = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        playersRow = players
+        row.addView(players, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         row.addView(
             icon(context, "ic_close_white_24dp", 0xFFED4245.toInt(), pad).apply {
                 contentDescription = "Leave ${app.name}"
@@ -292,6 +305,51 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             LinearLayout.LayoutParams(size, size),
         )
         return row
+    }
+
+    /**
+     * Who's playing, as small overlapping round avatars (Discord's own, from its user summary pile), like the players
+     * newer Discord shows on an activity: at most [MAX_AVATARS], then "+N" for the rest. Main thread.
+     */
+    private fun showPlayers(userIds: List<Long>) {
+        val row = playersRow ?: return
+        val context = row.context
+        row.removeAllViews()
+        val users = StoreStream.getUsers().users
+        val size = ThemeUi.dp(context, 24)
+        val overlap = ThemeUi.dp(context, 6)
+        val ring = ThemeUi.color(context, "colorBackgroundTertiary", Color.DKGRAY)
+        for ((index, userId) in userIds.take(MAX_AVATARS).withIndex()) {
+            val copy = android.view.LayoutInflater.from(context)
+                .inflate(Utils.getResId("view_user_summary_item", "layout"), FrameLayout(context), false)
+            val avatar = copy.findViewById<com.facebook.drawee.view.SimpleDraweeView>(Utils.getResId("avatar", "id")) ?: continue
+            (avatar.parent as ViewGroup).removeView(avatar)
+            val user = users[userId]
+            val url = if (user != null) {
+                com.discord.utilities.icon.IconUtils.getForUser(user, false, ThemeUi.dp(context, 48))
+            } else {
+                "https://cdn.discordapp.com/embed/avatars/${(userId shr 22) % 6}.png"
+            }
+            com.discord.utilities.images.MGImages.setImage(avatar, url)
+            // A ring in the bar's color keeps overlapping avatars apart.
+            com.discord.utilities.images.MGImages.setRoundingParams(avatar, 0f, true, null, ring, ThemeUi.dp(context, 2).toFloat())
+            avatar.contentDescription = user?.username
+            row.addView(
+                avatar,
+                LinearLayout.LayoutParams(size, size).apply { if (index > 0) marginStart = -overlap },
+            )
+        }
+        val rest = userIds.size - MAX_AVATARS
+        if (rest > 0) {
+            row.addView(
+                TextView(context, null, 0, R.i.UiKit_TextView_Semibold).apply {
+                    text = "+$rest"
+                    setPadding(ThemeUi.dp(context, 6), 0, 0, 0)
+                },
+            )
+        }
+        row.contentDescription = if (userIds.size == 1) "1 player" else "${userIds.size} players"
+        row.visibility = if (userIds.isEmpty()) View.GONE else View.VISIBLE
     }
 
     private fun icon(context: Context, name: String, color: Int, padding: Int): ImageView = ImageView(context).apply {
@@ -480,5 +538,6 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             return
         }
         current.participantsChanged(changed)
+        showPlayers(changed.userIds)
     }
 }

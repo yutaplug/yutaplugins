@@ -312,7 +312,7 @@ internal class SlashCommandsFix :
         if (type != DM && type != GROUP_DM) return null
         val other = if (type == DM) com.discord.api.channel.ChannelUtils.a(channel) else null
         val botId = if (other != null && other.isBot) other.id else 0L
-        return CommandIndex.Place.Private(channel.k(), botId)
+        return CommandIndex.Place.Private(channel.k(), botId, hasIndex = type == GROUP_DM || botId != 0L)
     }
 
     private fun positive(id: Long?) = id != null && id > 0
