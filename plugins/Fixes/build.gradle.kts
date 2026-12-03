@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.20"
+version = "1.1.21"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,16 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.21
+        * Plugin browser: new (replaces the PluginRepo and PluginWeb plugins). Browse Plugins in the Aliucord section of User Settings lists every plugin in Aliucord's plugin repository: search, filter by status or developer, sort, and install, update or uninstall in one tap without restarting. Plugins Fixes already replaces are hidden (a switch shows them)
+        * Activities: new backport (replaces the ActivitiesV2 plugin). Start or join activities like Wordle from the controller in the chat box, in a call or in a voice channel's sheet, and minimize them to a small window. Hold a controller button to hide the chat box or call buttons
+        * Copy message link: new (replaces the CopyUrlInsteadOfShare plugin). Share in the message menu is now Copy Message Link
+        * Role names in the member list: new. A renamed role no longer keeps its old name in the member list until a restart
+        * Reactions sheet: tapping the open reaction's emoji (or holding any) shows the emoji's details
+        * Swipe to reply and edit: new option "Only my own messages"
+        * Forward messages: DMs and channels you opened recently are listed first, after your starred ones
+        * Media groups: the thumbnails in the viewer hide along with the top bar when you tap the picture
+
         # 1.1.20
         * Forum tags: fixed creating a forum post with tags failing with "network error". When Discord refuses a new post, its own reason is shown instead of "network error"
         * Swipe to reply and edit: swiping your own message now replies to it, and swiping it further edits it. The new option "Edit own messages right away" (off) brings back editing with a short swipe

@@ -57,7 +57,7 @@ internal object QuickActions {
 
     private fun isSent(message: Message): Boolean = !message.isLocal && !message.isFailed
 
-    private fun isOwn(message: Message): Boolean = try {
+    fun isOwn(message: Message): Boolean = try {
         message.author?.id == StoreStream.getUsers().me.id
     } catch (_: Throwable) {
         false

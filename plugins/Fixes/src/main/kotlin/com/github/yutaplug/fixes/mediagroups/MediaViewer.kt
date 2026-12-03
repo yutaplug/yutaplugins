@@ -14,6 +14,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
@@ -176,6 +177,36 @@ internal object MediaViewer {
         // Keeps the current thumbnail in view in a long strip.
         val current = selected
         if (current != null) strip.post { strip.scrollTo(Math.max(0, current.left - (strip.width - current.width) / 2), 0) }
+        followTopBar(container, strip, bottom)
+    }
+
+    /**
+     * Hides the strip along with Discord's top bar (a tap on the media slides it away, another brings it back): the
+     * strip slides off the bottom as far as the bar has slid off the top. Read from the bar's position on each frame,
+     * so it follows Discord's animation, and works the same with animations off.
+     */
+    private fun followTopBar(container: FrameLayout, strip: View, bottomMargin: Int) {
+        val bar = container.findViewById<View>(Utils.getResId("action_bar_toolbar_layout", "id")) ?: return
+        val listener = ViewTreeObserver.OnPreDrawListener {
+            val height = bar.height
+            val hidden = if (height > 0) Math.min(1f, Math.max(0f, -bar.translationY / height)) else 0f
+            val slide = hidden * (strip.height + bottomMargin)
+            if (strip.translationY != slide) strip.translationY = slide
+            val alpha = 1f - hidden
+            if (strip.alpha != alpha) strip.alpha = alpha
+            // Its thumbnails can't be tapped while it's away.
+            val visibility = if (hidden >= 1f) View.INVISIBLE else View.VISIBLE
+            if (strip.visibility != visibility) strip.visibility = visibility
+            true
+        }
+        strip.viewTreeObserver.addOnPreDrawListener(listener)
+        strip.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) {}
+
+            override fun onViewDetachedFromWindow(v: View) {
+                v.viewTreeObserver.removeOnPreDrawListener(listener)
+            }
+        })
     }
 
     // endregion

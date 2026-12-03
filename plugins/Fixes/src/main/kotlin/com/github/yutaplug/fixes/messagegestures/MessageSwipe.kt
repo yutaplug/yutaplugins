@@ -25,6 +25,8 @@ import com.github.yutaplug.fixes.ThemeUi
 internal class MessageSwipe(
     private val list: RecyclerView,
     private val instantEdit: () -> Boolean,
+    /** Only your own messages can be swiped; others' are left to scrolling and the side panels. */
+    private val ownOnly: () -> Boolean,
 ) : RecyclerView.ItemDecoration(), RecyclerView.OnItemTouchListener {
     private val context = list.context
     private val slop = ThemeUi.dp(context, 6).toFloat()
@@ -79,7 +81,9 @@ internal class MessageSwipe(
                 downX = e.x
                 downY = e.y
                 val under = messageAt(e.x, e.y)
-                if (under != null && !chatSlidAside() && (QuickActions.canEdit(under) || QuickActions.canReply(under))) {
+                if (under != null && !chatSlidAside() && (!ownOnly() || QuickActions.isOwn(under)) &&
+                    (QuickActions.canEdit(under) || QuickActions.canReply(under))
+                ) {
                     message = under
                     list.parent?.requestDisallowInterceptTouchEvent(true)
                 }

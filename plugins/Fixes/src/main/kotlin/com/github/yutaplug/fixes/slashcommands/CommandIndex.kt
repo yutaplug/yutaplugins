@@ -121,7 +121,7 @@ internal object CommandIndex {
         while (i < list.length()) {
             val cmd = list.optJSONObject(i++) ?: continue
             // One kind at a time: slash commands (1) for the picker, user and message commands (2, 3) for Message
-            // apps. Activity entry points (4) are never listed.
+            // apps, activity Entry Points (4) for Activities in a chat.
             if (cmd.optInt("type", SLASH) != commandType) continue
             val app = apps[cmd.optString("application_id")] ?: continue
             if (!keep(cmd, app)) continue

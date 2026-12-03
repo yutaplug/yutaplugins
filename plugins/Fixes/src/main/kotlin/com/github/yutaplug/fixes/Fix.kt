@@ -98,8 +98,8 @@ internal abstract class Fix(
          */
         val PLUGIN_IDS = setOf(
             "1ClickDelete", "AccountSwitcher", "AudioPlayer", "BetterSilentTyping", "Bio300", "CloseDMs",
-            "ComponentsV2", "ConnectionInfo", "CopyWithMarkdown", "DMPins", "DaveVoice", "Devices",
-            "BlockCalls", "CopyUserInfo", "HideModActions", "TotalCallTime",
+            "ComponentsV2", "ConnectionInfo", "CopyUrlInsteadOfShare", "CopyWithMarkdown", "DMPins", "DaveVoice",
+            "Devices", "BlockCalls", "CopyUserInfo", "HideModActions", "TotalCallTime",
             "FavoriteChannels", "FixEditUpdates", "FixEmotes", "FontScaleFix", "ForumTagFix", "ForwardMessages",
             "FriendFix", "FullBio", "GameMentions", "GifDownloadFix", "HideBlockedMessages", "HideCallButtons",
             "ImageDescriptions", "InstantMessages", "KeepChannelScroll", "Logcat", "MarkdownFix", "MessageBookmarks",

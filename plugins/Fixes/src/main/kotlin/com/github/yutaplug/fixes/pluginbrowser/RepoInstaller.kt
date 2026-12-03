@@ -1,0 +1,155 @@
+package com.github.yutaplug.fixes.pluginbrowser
+
+import com.aliucord.Constants
+import com.aliucord.Http
+import com.aliucord.Logger
+import com.aliucord.PluginManager
+import com.aliucord.Utils
+import com.aliucord.entities.Plugin
+import java.io.File
+
+/**
+ * Installs, updates and removes plugins from the repository the way Aliucord's own downloader does: the zip goes in
+ * Aliucord's plugins folder under the plugin's name, and is loaded and started at once, without a restart.
+ */
+internal object RepoInstaller {
+    private val logger = Logger("Fixes/PluginBrowser")
+
+    /** The plugin named [name] as Aliucord has it loaded, unless it's one of Aliucord's built-in ones. */
+    fun loaded(name: String): Plugin? = PluginManager.plugins[name]?.takeIf { !isCore(it) }
+
+    fun isBuiltIn(name: String): Boolean = PluginManager.plugins[name]?.let { isCore(it) } ?: false
+
+    /** Aliucord's built-in plugins extend its `CorePlugin`, which plugins can't name (it's internal). */
+    private fun isCore(plugin: Plugin): Boolean {
+        var type: Class<*>? = plugin.javaClass
+        while (type != null) {
+            if (type.name == "com.aliucord.entities.CorePlugin") return true
+            type = type.superclass
+        }
+        return false
+    }
+
+    /** The plugin's zip, where Aliucord loads it from. */
+    private fun zipOf(name: String): File = File(Constants.PLUGINS_PATH, "${loaded(name)?.__filename ?: name}.zip")
+
+    fun isInstalled(name: String): Boolean = loaded(name) != null || zipOf(name).exists()
+
+    /** The installed version, or null when it isn't installed or loaded (e.g. in safe mode). */
+    fun installedVersion(name: String): String? = loaded(name)?.manifest?.version
+
+    /**
+     * Downloads [plugin] and loads it in place of the version installed, if any. [done] runs on the main thread with
+     * whether it worked.
+     */
+    fun install(plugin: RepoPlugin, done: (Boolean) -> Unit) {
+        if (isBuiltIn(plugin.name)) {
+            Utils.showToast("${plugin.name} is built into Aliucord")
+            done(false)
+            return
+        }
+        Utils.threadPool.execute {
+            val folder = File(Constants.PLUGINS_PATH)
+            val target = File(folder, "${plugin.name}.zip")
+            // Downloaded beside it first, so a failed download leaves the installed version alone.
+            val download = File(folder, "${plugin.name}.zip.download")
+            val ok = try {
+                if (!folder.exists()) folder.mkdirs()
+                Http.simpleDownload(plugin.zipUrl, download)
+                if (target.exists() && !target.delete()) throw IllegalStateException("couldn't replace the old zip")
+                if (!download.renameTo(target)) throw IllegalStateException("couldn't move the download into place")
+                true
+            } catch (e: Throwable) {
+                logger.error("Couldn't download ${plugin.name}", e)
+                download.delete()
+                false
+            }
+            Utils.mainThread.post {
+                if (!ok) {
+                    Utils.showToast("Couldn't download ${plugin.name}")
+                    done(false)
+                    return@post
+                }
+                done(load(plugin.name, target))
+            }
+        }
+    }
+
+    /** Loads the zip just installed, replacing the running copy. Main thread. */
+    private fun load(name: String, zip: File): Boolean {
+        val wasLoaded = loaded(name) != null
+        if (PluginManager.isSafeModeEnabled()) {
+            Utils.showToast("$name installed. It will load when safe mode is off")
+            return true
+        }
+        return try {
+            if (wasLoaded) {
+                PluginManager.stopPlugin(name)
+                PluginManager.unloadPlugin(name)
+            }
+            PluginManager.loadPlugin(Utils.appContext, zip)
+            val plugin = loaded(name)
+            if (plugin == null) {
+                Utils.showToast("$name was downloaded but couldn't be loaded. See Plugin Errors in Plugins")
+                return false
+            }
+            if (PluginManager.isPluginEnabled(name)) PluginManager.startPlugin(name) else PluginManager.enablePlugin(name)
+            Utils.showToast("$name ${if (wasLoaded) "updated" else "installed"}")
+            if (plugin.requiresRestart()) Utils.promptRestart()
+            true
+        } catch (e: Throwable) {
+            logger.error("Couldn't load $name", e)
+            Utils.showToast("Couldn't load $name")
+            false
+        }
+    }
+
+    /** Stops [name] and deletes its zip. Main thread. */
+    fun uninstall(name: String): Boolean {
+        val plugin = loaded(name)
+        val zip = zipOf(name)
+        if (zip.exists() && !zip.delete()) {
+            Utils.showToast("Couldn't delete $name")
+            return false
+        }
+        if (plugin != null) {
+            try {
+                PluginManager.stopPlugin(name)
+                PluginManager.unloadPlugin(name)
+            } catch (e: Throwable) {
+                logger.error("Couldn't stop $name", e)
+            }
+        }
+        Utils.showToast("$name uninstalled")
+        if (plugin?.requiresRestart() == true) Utils.promptRestart()
+        return true
+    }
+
+    /** Whether [available] is a newer version than [installed] (numbers compared part by part). */
+    fun isNewer(available: String, installed: String): Boolean {
+        val a = parts(available)
+        val b = parts(installed)
+        var i = 0
+        while (i < a.size || i < b.size) {
+            val x = if (i < a.size) a[i] else 0
+            val y = if (i < b.size) b[i] else 0
+            if (x != y) return x > y
+            i++
+        }
+        return false
+    }
+
+    private fun parts(version: String): List<Int> {
+        val parts = ArrayList<Int>()
+        for (part in version.split('.')) {
+            var digits = 0
+            var value = 0
+            while (digits < part.length && part[digits] >= '0' && part[digits] <= '9' && digits < 9) {
+                value = value * 10 + (part[digits] - '0')
+                digits++
+            }
+            parts.add(value)
+        }
+        return parts
+    }
+}

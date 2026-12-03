@@ -24,7 +24,9 @@ import com.discord.api.user.User
 import com.discord.stores.StoreApplicationInteractions
 import com.discord.stores.StoreStream
 import com.discord.utilities.images.MGImages
+import com.discord.utilities.textprocessing.node.EmojiNode
 import com.discord.views.ReactionView
+import com.discord.widgets.emoji.WidgetEmojiSheet
 import com.discord.widgets.user.usersheet.WidgetUserSheet
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
@@ -38,8 +40,8 @@ import org.json.JSONObject
 /**
  * Who reacted to a message, like newer Discord's reactions sheet: a row of the message's reactions as tabs (super
  * reactions first, in their colors, then the normal ones), and under it the people of the picked one, in the rows of
- * Discord's own reactions screen. Tapping someone opens their profile; the ✕ removes a reaction (yours, or anyone's
- * with Manage Messages).
+ * Discord's own reactions screen. Tapping the open emoji (or holding any) shows its emoji sheet, tapping someone opens
+ * their profile; the ✕ removes a reaction (yours, or anyone's with Manage Messages).
  */
 internal class ReactionsSheet(
     private val channelId: Long = 0L,
@@ -125,7 +127,12 @@ internal class ReactionsSheet(
             val padding = ThemeUi.dp(context, 8)
             chip.setPadding(padding, chip.paddingTop, padding, chip.paddingBottom)
             chip.gravity = Gravity.CENTER
-            chip.setOnClickListener { pick(tab) }
+            // Like newer Discord: tapping the emoji that's already open shows what it is (Discord's emoji sheet).
+            chip.setOnClickListener { if (tab === picked) openEmojiSheet(tab.emoji) else pick(tab) }
+            chip.setOnLongClickListener {
+                openEmojiSheet(tab.emoji)
+                true
+            }
             row.addView(
                 chip,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ThemeUi.dp(context, 32)).apply {
@@ -166,6 +173,39 @@ internal class ReactionsSheet(
         status.visibility = View.VISIBLE
         status.text = "Loading…"
         load(tab, generation)
+    }
+
+    /**
+     * Discord's emoji sheet for a reaction: a custom emoji by its id, a standard one by its first name, which the
+     * sheet looks up in Discord's emoji names (a reaction only has the emoji itself).
+     */
+    private fun openEmojiSheet(emoji: MessageReactionEmoji) {
+        val target: EmojiNode.EmojiIdAndType = if (emoji.e()) {
+            val id = emoji.b()?.toLongOrNull() ?: return
+            EmojiNode.EmojiIdAndType.Custom(id, emoji.a(), emoji.d() ?: "_")
+        } else {
+            val surrogate = emoji.d() ?: return
+            val found = try {
+                val bySurrogate = StoreStream.getEmojis().unicodeEmojiSurrogateMap
+                // Emojis with a variation selector (U+FE0F) are listed without it.
+                bySurrogate[surrogate] ?: bySurrogate[surrogate.replace(0xFE0F.toChar().toString(), "")]
+            } catch (e: Throwable) {
+                logger.warn("Couldn't look the emoji up: $e")
+                null
+            }
+            if (found == null) {
+                Utils.showToast("Couldn't find this emoji")
+                return
+            }
+            EmojiNode.EmojiIdAndType.Unicode(found.firstName)
+        }
+        try {
+            // From Kotlin, `WidgetEmojiSheet.Companion` is the class, not its instance, so the field is read.
+            val sheets = WidgetEmojiSheet::class.java.getField("Companion").get(null) as WidgetEmojiSheet.Companion
+            sheets.show(parentFragmentManager, target)
+        } catch (e: Throwable) {
+            logger.error("Couldn't open the emoji sheet", e)
+        }
     }
 
     // endregion
