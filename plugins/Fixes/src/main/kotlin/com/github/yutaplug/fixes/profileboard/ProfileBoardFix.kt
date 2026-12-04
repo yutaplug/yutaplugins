@@ -15,7 +15,6 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.cardview.widget.CardView
@@ -347,14 +346,17 @@ internal class ProfileBoardFix :
             first = false
 
             val info = GameCatalog.get(game.id)
-            // Box art is portrait (3:4), like newer Discord's.
+            // Box art is portrait, like newer Discord's; a game with only its square icon keeps it square, so
+            // nothing of it is cut off.
+            val portrait = info?.coverUrl != null
             card.image.layoutParams = card.image.layoutParams.apply {
-                width = ThemeUi.dp(box.context, COVER_WIDE)
-                height = ThemeUi.dp(box.context, COVER_TALL)
+                width = ThemeUi.dp(box.context, if (portrait) COVER_WIDE else ICON_SIZE)
+                height = ThemeUi.dp(box.context, if (portrait) COVER_TALL else ICON_SIZE)
             }
             showArt(card.image, info?.art)
             card.title.text = info?.name ?: "…"
-            showLine(card.details, game.comment)
+            // In quotes, as Discord shows a game's comment.
+            showLine(card.details, game.comment?.let { "“$it”" })
             card.state.visibility = View.GONE
             if (game.tags.isNotEmpty()) addTagChips(card, game.tags.map { BoardKinds.tag(it) })
             card.time.visibility = View.GONE
@@ -399,64 +401,59 @@ internal class ProfileBoardFix :
         )
     }
 
-    /** Games I like and want to play: one card with a scrolling row of game icons and names. */
+    /**
+     * Games I like and want to play: one card with the games' box art in a grid, three to a row, like newer Discord
+     * (which shows no names there). A game with only its square icon shows it centered in its tile, uncropped.
+     */
     private fun addGameRow(box: LinearLayout, widget: BoardWidget) {
         val card = ActivityCard.inflate(box)
         card.header.text = BoardKinds.title(widget.type)
         val ctx = box.context
 
-        // The card's body is the activity's layout; its padding is kept and its contents replaced by the row.
+        // The card's body is the activity's layout; its padding is kept and its contents replaced by the grid.
         val body = card.image.parent as ViewGroup
         val cardView = body.parent as ViewGroup
         cardView.removeView(body)
-        val scroll = HorizontalScrollView(ctx).apply {
-            isHorizontalScrollBarEnabled = false
-            clipToPadding = false
+        val grid = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
             setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, body.paddingBottom)
         }
-        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        val tileWidth = ThemeUi.dp(ctx, 72)
-        val artWide = ThemeUi.dp(ctx, 60)
-        val artTall = ThemeUi.dp(ctx, 80)
         val gap = ThemeUi.dp(ctx, 8)
         val imageLayout = Utils.getResId("view_image", "layout")
-        for (game in widget.games) {
+        var row: LinearLayout? = null
+        for ((index, game) in widget.games.withIndex()) {
+            if (index % GRID_COLUMNS == 0) {
+                row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(
+                    row,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (index > 0) topMargin = gap
+                    },
+                )
+            }
             val info = GameCatalog.get(game.id)
-            val tile = LinearLayout(ctx).apply {
-                orientation = LinearLayout.VERTICAL
-                gravity = Gravity.CENTER_HORIZONTAL
+            // Discord's rounded image view (the chat box's file preview), portrait like box art.
+            val art = LayoutInflater.from(ctx).inflate(imageLayout, row, false) as SimpleDraweeView
+            art.aspectRatio = COVER_WIDE.toFloat() / COVER_TALL
+            if (info != null && info.coverUrl == null) {
+                // Fit inside (Fresco's fit_center, `ScaleType.e`), not cropped.
+                (art.hierarchy as? GenericDraweeHierarchy)?.n(com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e)
             }
-            // Discord's rounded image view (the chat box's file preview).
-            val icon = LayoutInflater.from(ctx).inflate(imageLayout, tile, false) as SimpleDraweeView
-            // The layout keeps the image square; box art is portrait.
-            icon.aspectRatio = 0.75f
-            showArt(icon, info?.art)
-            tile.addView(icon, LinearLayout.LayoutParams(artWide, artTall))
-            val name = TextView(ctx).apply {
-                // Looks like the card's own secondary lines.
-                setTextColor(card.details.textColors)
-                setTextSize(TypedValue.COMPLEX_UNIT_PX, card.details.textSize)
-                typeface = card.details.typeface
-                gravity = Gravity.CENTER_HORIZONTAL
-                maxLines = 2
-                ellipsize = TextUtils.TruncateAt.END
-                text = info?.name ?: "…"
-            }
-            tile.addView(
-                name,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    topMargin = ThemeUi.dp(ctx, 4)
-                },
-            )
-            row.addView(
-                tile,
-                LinearLayout.LayoutParams(tileWidth, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                    if (row.childCount > 0) marginStart = gap
+            art.contentDescription = info?.name
+            showArt(art, info?.art)
+            row!!.addView(
+                art,
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index % GRID_COLUMNS > 0) marginStart = gap
                 },
             )
         }
-        scroll.addView(row)
-        cardView.addView(scroll, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Keeps a short last row's tiles the same width as the others.
+        val last = row
+        while (last != null && last.childCount < GRID_COLUMNS) {
+            last.addView(View(ctx), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = gap })
+        }
+        cardView.addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(card.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
@@ -571,6 +568,8 @@ internal class ProfileBoardFix :
 
         const val MAX_TAGS = 3
         const val COVER_WIDE = 64
+        const val ICON_SIZE = 64
+        const val GRID_COLUMNS = 3
         const val COVER_TALL = 85
     }
 
