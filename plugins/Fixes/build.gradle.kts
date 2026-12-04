@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.0"
+version = "1.2.1"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.1
+        * New badges: profiles show all their badges again (like Quest, Orbs, Clips and other newer ones), plus Aliucord's developer, contributor and donor badges. Aliucord's own badge list fails on current Aliucord, leaving only the three oldest Discord badges
+        * Profile board: games show the same box art as newer Discord (games like Minecraft and osu! showed their icon instead), and games with only an icon are no longer cut off. Games I Like and Want to Play show their box art in a grid of three, and comments are in quotes, like newer Discord
+
         # 1.2.0
         * Profile effects: new backport. Names show the font, colors and effect people picked (display name styles: gradient, neon, toon, pop) in DMs, the friends list, profiles and the title bar of a DM; a DM in the list shows its colors while it's open. In servers, names keep their role's color in the person's font, and show the role's gradient when its role has two or three colors. Profiles show their two profile colors, their profile frame and their animated profile effect. Each can be turned off in the fix's options. Replaces the ProfileEffects plugin
         * Notification settings: the badge options load again instead of failing with "Couldn't load the badge settings: Invalid Form Body", since Discord stopped answering the way they were asked for. They now come from Discord's connection and are remembered between restarts

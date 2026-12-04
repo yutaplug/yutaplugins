@@ -1,7 +1,10 @@
 package com.github.yutaplug.fixes.newbadges
 
 import android.content.Context
+import com.aliucord.Utils
 import com.aliucord.api.rn.user.RNUserProfile
+import com.aliucord.entities.Plugin
+import com.aliucord.PluginManager
 import com.discord.api.user.UserProfile
 import com.discord.models.user.User
 import com.discord.widgets.user.Badge
@@ -10,11 +13,17 @@ import de.robv.android.xposed.XC_MethodHook
 import java.util.Locale
 
 /**
- * Aliucord's Badges core plugin shows the profile's `badges`, which Aliucord's own profile request already gets with
- * the newer ones (it sends newer client properties for that). But for a badge with an SVG `simple_icon_url` (Account
- * Age, Quest and other newer ones) the core plugin loads the SVG, which Android can't decode, so the badge is blank.
- * Its `icon` hash also has a PNG on the CDN (`badge-icons/{icon}.png`), so the badge list swaps the SVG for that.
- * The URL is carried in `Badge.objectType`, which the core plugin loads into the badge view.
+ * Aliucord's Badges core plugin replaces `getBadgesForUser` with the profile's `badges` (which Aliucord's own profile
+ * request gets with the newer ones), plus Aliucord's developer, contributor and donor badges. Two things go wrong:
+ *
+ * - On current Aliucord it builds that list with the stdlib's `buildList`, whose `ListBuilder` needs
+ *   `ArrayDeque.Companion`, which Discord's stripped `ArrayDeque` lacks: it throws `NoSuchFieldError` on every
+ *   profile, and Discord's own three old badges show instead. Then this builds the list itself, the same way.
+ * - A badge with an SVG `simple_icon_url` (Account Age, Quest and other newer ones) is blank, since Android can't
+ *   decode SVG. Its `icon` hash also has a PNG on the CDN (`badge-icons/{icon}.png`), used instead.
+ *
+ * A badge's image URL goes in `Badge.objectType`, which the core plugin's other hook (on the badge view's `bind`,
+ * unaffected) loads into the badge view.
  *
  * Only the badge list is touched: no request is changed or added. An earlier version replaced the profile request
  * and identified as the web client, which logged accounts out (Discord takes one token showing up as two different
@@ -27,8 +36,11 @@ internal class NewBadgesFix :
     Fix(
         "NewBadges",
         "New badges",
-        "Shows the icons of newer Discord badges on profiles, like Account Age, which are otherwise blank.",
+        "Shows every badge on profiles, with the icons of newer Discord badges like Account Age, which are otherwise " +
+            "blank or missing.",
     ) {
+    private var warned = false
+
     override fun start(context: Context) {
         patcher.patch(
             Badge.Companion::class.java,
@@ -45,6 +57,18 @@ internal class NewBadgesFix :
                     val profile = param.args[1] as? RNUserProfile ?: return
                     @Suppress("UNCHECKED_CAST")
                     val list = param.result as? List<Badge> ?: return
+                    val user = param.args[0] as? User
+                    // The core plugin's badges carry their image URL; Discord's own use an icon resource. With
+                    // profile badges but none of the core plugin's, its list failed and Discord's was used.
+                    val failed = profile.badges?.isNotEmpty() == true && list.none { it.icon == 0 && it.objectType != null }
+                    if (failed) {
+                        if (!warned) {
+                            warned = true
+                            logger.info("Aliucord's badge list failed; building it here")
+                        }
+                        param.result = build(profile, user)
+                        return
+                    }
                     if (list.none(::hasSvgIcon)) return
                     val profileBadges = profile.badges ?: return
                     param.result = list.map { badge ->
@@ -62,6 +86,60 @@ internal class NewBadgesFix :
 
     override fun stop(context: Context) {}
 
+    /** The profile's badges (as PNGs, in the core plugin's order), then the user's Aliucord badges. */
+    private fun build(profile: RNUserProfile, user: User?): List<Badge> {
+        val badges = ArrayList<Badge>()
+        val fromProfile = profile.badges ?: emptyList()
+        var i = fromProfile.size - 1
+        while (i >= 0) {
+            val data = fromProfile[i--]
+            val hash = data.icon
+            val url = if (hash != null && hash.isNotEmpty()) "$BADGE_ICONS$hash.png" else continue
+            badges.add(Badge(0, null, data.description, false, url))
+        }
+        if (user != null) aliucordBadges(user.id, badges)
+        return badges
+    }
+
+    /**
+     * The developer, contributor, donor and custom badges Aliucord gives [userId], from the core plugin's own
+     * downloaded list (its `aliucordBadges` field: `users` by id, each with `roles` and `custom`), read by reflection
+     * since the plugin is internal. Nothing is added when it can't be read.
+     */
+    private fun aliucordBadges(userId: Long, into: MutableList<Badge>) {
+        try {
+            val core: Plugin = PluginManager.plugins["Badges"] ?: return
+            val info = field(core, "aliucordBadges") ?: return
+            val users = field(info, "users") as? Map<*, *> ?: return
+            val data = users[userId] ?: return
+            (field(data, "roles") as? List<*>)?.forEach { role ->
+                when (role) {
+                    "dev" -> into.add(Badge(Utils.getResId("ic_staff_badge_blurple_24dp", "drawable"), null, "Aliucord Developer", false, null))
+                    "donor" -> into.add(Badge(0, null, "Aliucord Donor", false, DONOR_ICON))
+                    "contributor" -> into.add(Badge(0, null, "Aliucord Contributor", false, CONTRIBUTOR_ICON))
+                }
+            }
+            (field(data, "custom") as? List<*>)?.forEach { custom ->
+                val url = field(custom ?: return@forEach, "url") as? String ?: return@forEach
+                into.add(Badge(0, null, field(custom, "text") as? String, false, url))
+            }
+        } catch (e: Throwable) {
+            logger.warn("Couldn't read Aliucord's badges: ${e.message}")
+        }
+    }
+
+    private fun field(of: Any, name: String): Any? {
+        var type: Class<*>? = of.javaClass
+        while (type != null) {
+            try {
+                return type.getDeclaredField(name).apply { isAccessible = true }.get(of)
+            } catch (_: NoSuchFieldException) {
+                type = type.superclass
+            }
+        }
+        return null
+    }
+
     /** A badge the core plugin made (no icon resource) whose image is an SVG. */
     private fun hasSvgIcon(badge: Badge): Boolean {
         if (badge.icon != 0) return false
@@ -71,5 +149,7 @@ internal class NewBadgesFix :
 
     private companion object {
         const val BADGE_ICONS = "https://cdn.discordapp.com/badge-icons/"
+        const val DONOR_ICON = "https://cdn.discordapp.com/emojis/859801776232202280.webp"
+        const val CONTRIBUTOR_ICON = "https://cdn.discordapp.com/emojis/886587553187246120.webp"
     }
 }

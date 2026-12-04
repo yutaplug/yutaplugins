@@ -104,9 +104,23 @@ internal object GameCatalog {
             val name = app.optString("name").trim()
             if (name.isEmpty()) continue
             val icon = text(app, iconField)?.let { "https://cdn.discordapp.com/app-icons/$id/$it.png?size=128" }
-            val cover = app.optJSONObject("supplemental_game_data")?.let { text(it, "cover_image_url") }
-                ?: text(app, coverField)?.let { "https://cdn.discordapp.com/app-icons/$id/$it.png?size=512" }
+            val cover = mediaCover(id, app.optJSONObject("media")?.optJSONObject("cover"))
+                ?: app.optJSONObject("supplemental_game_data")?.let { text(it, "cover_image_url") }
+                ?: text(app, coverField)?.let { "https://cdn.discordapp.com/app-icons/$id/$it.png?size=300&keep_aspect_ratio=true" }
             into[id] = GameInfo(name, icon, cover)
+        }
+    }
+
+    /**
+     * The game's box art as Discord's client finds it: the catalog's `media.cover`, either a hash of a game asset
+     * (kept at its own, portrait, shape) or a link.
+     */
+    private fun mediaCover(id: Long, cover: org.json.JSONObject?): String? {
+        val value = cover?.let { text(it, "value") } ?: return null
+        return when (cover.optString("type")) {
+            "hash" -> "https://cdn.discordapp.com/app-icons/$id/$value.png?size=300&keep_aspect_ratio=true"
+            "url" -> value
+            else -> null
         }
     }
 
