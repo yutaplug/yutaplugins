@@ -312,18 +312,31 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
     }
 
     /**
-     * Keeps the search box above the keyboard. The sheet's window is laid out edge to edge, so resizing it for the
-     * keyboard doesn't move the sheet: the part of the window the keyboard covers is measured instead, and the
-     * column gets that much bottom padding (the list above the search box, weighted, shrinks to make room).
+     * Keeps the search box above the keyboard. Whether Android moves the sheet for the keyboard depends on the phone:
+     * where the sheet's window is laid out edge to edge, resizing it doesn't move the sheet, and elsewhere the sheet
+     * already ends at the keyboard. So the column is lifted only by how much of the *sheet* the keyboard covers (the
+     * list above the search box, weighted, shrinks to make room). Measuring the whole window instead lifted it a
+     * second time where Android had already moved it, leaving a keyboard-sized gap above the search box.
      */
     private fun liftAboveKeyboard(column: LinearLayout) {
         val decor = dialog?.window?.decorView ?: return
         val visible = android.graphics.Rect()
+        val at = IntArray(2)
+        val threshold = ThemeUi.dp(column.context, 100)
         val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
+            val sheet = column.parent as? View ?: return@OnGlobalLayoutListener
+            // All on screen coordinates, which the visible frame uses.
             decor.getWindowVisibleDisplayFrame(visible)
-            val covered = decor.height - visible.bottom
-            // Small gaps are the navigation bar, which the sheet already sits above.
-            val lift = if (covered > ThemeUi.dp(column.context, 100)) covered else 0
+            decor.getLocationOnScreen(at)
+            // Small gaps are the navigation bar, which the sheet already sits above: no keyboard.
+            val keyboard = at[1] + decor.height - visible.bottom
+            var lift = 0
+            if (keyboard > threshold) {
+                // The sheet's own bottom stays put as the padding grows (it's anchored to the bottom), so this
+                // doesn't change with the lift it sets.
+                sheet.getLocationOnScreen(at)
+                lift = Math.max(0, Math.min(keyboard, at[1] + sheet.height - visible.bottom))
+            }
             if (column.paddingBottom != lift) column.setPadding(0, 0, 0, lift)
         }
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
