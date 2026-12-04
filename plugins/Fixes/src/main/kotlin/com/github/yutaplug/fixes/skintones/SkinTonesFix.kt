@@ -28,6 +28,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ProtoMessage
 import com.github.yutaplug.fixes.ThemeUi
 import org.json.JSONObject
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -90,7 +91,7 @@ internal class SkinTonesFix :
             WidgetExpressionTray::class.java.getDeclaredMethod("onViewBound", View::class.java),
             Hook { call ->
                 try {
-                    addButton(call.args[0] as View, "expression_tray_search_bar")?.let { trayButtons[call.thisObject as WidgetExpressionTray] = it }
+                    addButton(call.args[0] as View, "expression_tray_search_bar")?.let { trayButtons[call.thisObject as WidgetExpressionTray] = WeakReference(it) }
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the skin tone button to the tray", e)
                 }
@@ -100,13 +101,14 @@ internal class SkinTonesFix :
             WidgetExpressionTray::class.java.declaredMethods.first { it.name == "handleViewState" },
             Hook { call ->
                 val state = call.args[0] as ExpressionTrayViewModel.ViewState
-                trayButtons[call.thisObject as WidgetExpressionTray]?.visibility =
+                trayButtons[call.thisObject as WidgetExpressionTray]?.get()?.visibility =
                     if (state.selectedExpressionTab == ExpressionTrayTab.EMOJI) View.VISIBLE else View.GONE
             },
         )
     }
 
-    private val trayButtons = WeakHashMap<WidgetExpressionTray, View>()
+    /** Each tray's button, held weakly: the button's screen holds the tray, so a strong value kept every tray alive. */
+    private val trayButtons = WeakHashMap<WidgetExpressionTray, WeakReference<View>>()
 
     override fun stop(context: Context) {
         tone = ""

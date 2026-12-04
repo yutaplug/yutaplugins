@@ -67,7 +67,7 @@ class NotificationSettingsPage : SettingsPage() {
         showAccount()
         showBadges()
         loadAccount()
-        if (NotificationSettings.current?.badgeFlags == null) loadBadges()
+        loadBadges()
     }
 
     override fun onDestroyView() {
@@ -191,7 +191,7 @@ class NotificationSettingsPage : SettingsPage() {
         linearLayout.addView(row)
     }
 
-    /** When the fix started after READY, the flags weren't seen there: Discord is asked for them. */
+    /** The badge flags, from Discord (the last ones known show meanwhile). */
     private fun loadBadges() {
         val fix = NotificationSettings.current ?: return
         Utils.threadPool.execute {

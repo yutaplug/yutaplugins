@@ -59,7 +59,11 @@ internal class ActivitiesFix :
     /** The chat boxes' buttons, with what keeps each in step with the gift button beside it. */
     private class ChatButton(val button: View, val gift: View, val listener: ViewTreeObserver.OnGlobalLayoutListener)
 
-    private val chatButtons = ArrayList<ChatButton>()
+    /**
+     * The chat box buttons, held weakly: the window's layout listener keeps each one while its screen lives. Held
+     * strongly, every chat screen Discord ever made stayed in memory, since a dead screen's button keeps its parent.
+     */
+    private val chatButtons = ArrayList<WeakReference<ChatButton>>()
     private val subscriptions = ArrayList<Subscription>()
 
     /** Whether each call controls row would show if not hidden (connected, where activities can be played). */
@@ -201,7 +205,7 @@ internal class ActivitiesFix :
         ActivityInstances.stop()
         for (button in sheetButtons.values) button.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheetButtons.clear()
-        for (chat in chatButtons) {
+        for (chat in chatButtons.mapNotNull { it.get() }) {
             chat.gift.viewTreeObserver.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(chat.listener)
             (chat.button.parent as? ViewGroup)?.removeView(chat.button)
         }
@@ -315,13 +319,13 @@ internal class ActivitiesFix :
         val listener = ViewTreeObserver.OnGlobalLayoutListener { refresh(chat) }
         chat = ChatButton(button, gift, listener)
         gift.viewTreeObserver.addOnGlobalLayoutListener(listener)
-        chatButtons.removeAll { !it.button.isAttachedToWindow && it.button.parent == null }
-        chatButtons.add(chat)
+        chatButtons.removeAll { it.get() == null }
+        chatButtons.add(WeakReference(chat))
         refresh(chat)
     }
 
     private fun refreshChatButtons() {
-        for (chat in chatButtons) refresh(chat)
+        for (ref in chatButtons) ref.get()?.let { refresh(it) }
     }
 
     private fun refresh(chat: ChatButton) {

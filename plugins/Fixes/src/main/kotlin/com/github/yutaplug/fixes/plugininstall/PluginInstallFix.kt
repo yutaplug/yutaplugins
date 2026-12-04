@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
+import androidx.constraintlayout.solver.widgets.ConstraintWidget
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
@@ -40,7 +41,13 @@ internal class PluginInstallFix :
     /** Every button row shown, with the plugin it's for, to update them when an install ends. */
     private val rows = WeakHashMap<ViewGroup, Shown>()
 
-    private class Shown(val offer: PluginOffer, val trusted: Boolean, val card: ViewGroup?)
+    /**
+     * What a button row shows. Never a view: the map holds its values strongly, and a value reaching its own row (a
+     * card holds its row) kept every card ever drawn, with its screen, in memory. A link card is the row's parent.
+     */
+    private class Shown(val offer: PluginOffer, val trusted: Boolean, val onCard: Boolean)
+
+    private fun cardOf(row: ViewGroup, shown: Shown): ViewGroup? = if (shown.onCard) row.parent as? ViewGroup else null
 
     /** The links each card column was made for. */
     private val shownLinks = WeakHashMap<View, String>()
@@ -75,7 +82,8 @@ internal class PluginInstallFix :
 
     override fun stop(context: Context) {
         for (row in ArrayList(rows.keys)) {
-            val card = rows[row]?.card
+            val shown = rows[row] ?: continue
+            val card = cardOf(row, shown)
             (card?.parent as? View ?: row).visibility = View.GONE
         }
         rows.clear()
@@ -113,7 +121,7 @@ internal class PluginInstallFix :
         while (i < offers.size && i < cards.childCount) {
             val card = cards.getChildAt(i) as ViewGroup
             val row = card.findViewById<ViewGroup>(Utils.getResId("buttonsContainer", "id"))
-            rows[row] = Shown(offers[i], trusted, card)
+            rows[row] = Shown(offers[i], trusted, true)
             bind(row)
             i++
         }
@@ -124,17 +132,36 @@ internal class PluginInstallFix :
      * A column for the cards right under the message's text, as wide as the text. What Discord shows under the text
      * (the sending/failed line, the typing dots) is moved under the column; while the column is hidden, it takes no
      * room and they sit under the text as before.
+     *
+     * Its place is a copy of the text's own: ConstraintLayout lays children out from their *resolved* start and end
+     * anchors, which params made in code only get on a later pass, so a column given just `startToStart` and the like
+     * was laid out unanchored, on top of the message at the row's top left. The copy brings the text's resolved
+     * anchors (the same width in both of Discord's message layouts) and gets its own layout widget, since the copy
+     * constructor shares the text's.
      */
     private fun addColumn(root: ConstraintLayout, text: View): LinearLayout {
         val column = LinearLayout(root.context)
         column.orientation = LinearLayout.VERTICAL
         column.id = View.generateViewId()
         column.tag = COLUMN_TAG
-        val params = ConstraintLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT)
-        params.startToStart = text.id
-        params.endToEnd = text.id
+        val params = ConstraintLayout.LayoutParams(text.layoutParams as ConstraintLayout.LayoutParams)
+        params.widget = ConstraintWidget()
+        params.height = ViewGroup.LayoutParams.WRAP_CONTENT
+        params.constrainedHeight = false
+        params.topToTop = ConstraintLayout.LayoutParams.UNSET
+        params.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+        params.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+        params.baselineToBaseline = ConstraintLayout.LayoutParams.UNSET
         params.topToBottom = text.id
+        params.topMargin = 0
+        params.bottomMargin = 0
         root.addView(column, params)
+        // Grouped messages pin their text to the row's top and bottom, which would center it above the cards.
+        val textParams = text.layoutParams as ConstraintLayout.LayoutParams
+        if (textParams.bottomToBottom == ConstraintLayout.LayoutParams.PARENT_ID) {
+            textParams.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+            text.layoutParams = textParams
+        }
         for (name in arrayOf("chat_list_adapter_item_text_loading", "chat_overlay_typing_dots")) {
             val below = root.findViewById<View>(Utils.getResId(name, "id")) ?: continue
             val belowParams = below.layoutParams as? ConstraintLayout.LayoutParams ?: continue
@@ -164,7 +191,7 @@ internal class PluginInstallFix :
             }
         } as? ViewGroup ?: return
         row.visibility = View.VISIBLE
-        rows[row] = Shown(offer, InstallSources.isTrusted(entry.message, null), null)
+        rows[row] = Shown(offer, InstallSources.isTrusted(entry.message, null), false)
         bind(row)
     }
 
@@ -176,8 +203,9 @@ internal class PluginInstallFix :
         val installed = RepoInstaller.isInstalled(offer.name)
         val working = busy.contains(offer.name)
         val onClick: (View) -> Unit = { button -> askToInstall(button, shown) }
-        if (shown.card != null) {
-            InstallViews.bindCard(shown.card, offer, RepoInstaller.installedVersion(offer.name), installed, working, onClick)
+        val card = cardOf(row, shown)
+        if (card != null) {
+            InstallViews.bindCard(card, offer, RepoInstaller.installedVersion(offer.name), installed, working, onClick)
         } else {
             InstallViews.bindRow(row, offer, installed, working, onClick)
         }

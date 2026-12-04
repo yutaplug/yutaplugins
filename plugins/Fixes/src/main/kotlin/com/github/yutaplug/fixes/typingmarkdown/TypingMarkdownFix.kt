@@ -19,6 +19,7 @@ import com.discord.widgets.chat.input.autocomplete.InputAutocomplete
 import com.discord.widgets.chat.input.autocomplete.ViewState
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -56,13 +57,16 @@ internal class TypingMarkdownFix :
             Hook { call ->
                 val box = editTextField.get(call.thisObject) as? EditText ?: return@Hook
                 if (watching.containsKey(box)) return@Hook
+                // The watcher is the map's value, so it mustn't hold its box: that kept every chat box ever made alive.
+                val boxRef = WeakReference(box)
                 val watcher = object : TextWatcher {
                     override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
                     override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
 
                     override fun afterTextChanged(s: Editable?) {
-                        if (s != null) restyle(box, s)
+                        val shown = boxRef.get()
+                        if (s != null && shown != null) restyle(shown, s)
                     }
                 }
                 box.addTextChangedListener(watcher)
@@ -73,7 +77,8 @@ internal class TypingMarkdownFix :
     }
 
     override fun stop(context: Context) {
-        for ((box, watcher) in ArrayList(watching.entries)) {
+        for (box in ArrayList(watching.keys)) {
+            val watcher = watching[box] ?: continue
             box.removeTextChangedListener(watcher)
             box.text?.let { clear(it) }
         }

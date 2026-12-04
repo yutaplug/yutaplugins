@@ -4,7 +4,7 @@ The user's list of planned work for the Fixes plugin. Finished items are under "
 
 Each item says which settings tab (`Category`) it belongs to, what it replaces, and the existing code it touches.
 
-- **Tabs:** Essential = bug fixes (on by default), Backports = newer Discord features (on by default), Other = optional (off by default), Layout = how the app looks (off by default).
+- **Tabs:** Essential = bug fixes (on by default), Backports = newer Discord features (off by default, picked once in `BackportsDialog`), Other = optional (off by default), Layout = how the app looks (off by default).
 - **Replacing a plugin:** a fix that replaces a standalone plugin is written from scratch (see CLAUDE.md). Put the plugin's name in the fix's `id` or `alsoReplaces`. Never look at that plugin's code or use it as a reference.
 - **Status:** `[ ]` = todo, `[~]` = in progress, `[x]` = done. Move finished items to "Done" at the bottom.
 
@@ -89,3 +89,4 @@ Each is its own fix, off by default.
 - [x] **Recent avatars** (1.1.23, Backports, `recentavatars/`, id `RecentProfilePictures`): the avatar sheet in User Profile shows the six recent avatars from `/users/@me/avatars`; picking one saves with `avatar_id`, holding one deletes it. The RecentProfilePictures plugin was deleted from the repo.
 - [x] **1.1.23 others**: Reverse image search (Other, TinEye, replaces `ReverseImageSearch`), Mark all as read (Other, replaces `ReadAll` and `ReadAllButton`; ReadAll deleted from the repo), Delete app replies (Backports), Channel list spacing and Fully collapse categories (Layout), soundboard settings moved to Voice settings and per-person in profiles, players' avatars in the activity window, video zoom gestures fixed with zoom buttons, sticky search and tabs in Fixes' settings, custom status in Copy user info, faster commands in DMs, Apps sheet search above the keyboard. The ProfileIdentity plugin (replaced by Display name and pronouns) was deleted from the repo.
 - [x] **Mark all as read with forum posts** (1.1.24): Discord's deprecated `/guilds/{id}/ack` leaves threads and forum posts unread; marking servers now first sends their unread channels (threads included) through `POST /read-states/ack-bulk`, up to `StoreMessagesMostRecent`'s newest ids.
+- [x] **1.1.26**: optional backports (off by default; `BackportsDialog` asks once which to turn on, with Select all, and keeps an updating user's), memory leaks (weak-map values that held their own keys in Plugin install buttons, Emoji skin tones, Activities, Typing Markdown, the chat pickers, Swipe to reply and Fully collapse categories), Notification settings no longer hooks `Model.JsonReader` (badges load from the API), plugin cards placed under the message text (params copied from the text view).
