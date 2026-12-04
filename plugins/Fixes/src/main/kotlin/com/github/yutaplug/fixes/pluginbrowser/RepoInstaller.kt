@@ -42,64 +42,80 @@ internal object RepoInstaller {
      * Downloads [plugin] and loads it in place of the version installed, if any. [done] runs on the main thread with
      * whether it worked.
      */
-    fun install(plugin: RepoPlugin, done: (Boolean) -> Unit) {
-        if (isBuiltIn(plugin.name)) {
-            Utils.showToast("${plugin.name} is built into Aliucord")
+    fun install(plugin: RepoPlugin, done: (Boolean) -> Unit) = installZip(plugin.name, plugin.zipUrl, done)
+
+    /**
+     * Downloads the plugin zip at [url] as `[name].zip` and loads it in place of the version installed, if any. [done]
+     * runs on the main thread with whether it worked. [name] must be a plain file name (no path).
+     */
+    fun installZip(name: String, url: String, done: (Boolean) -> Unit) {
+        if (isBuiltIn(name)) {
+            Utils.showToast("$name is built into Aliucord")
             done(false)
             return
         }
         Utils.threadPool.execute {
             val folder = File(Constants.PLUGINS_PATH)
-            val target = File(folder, "${plugin.name}.zip")
+            val target = File(folder, "$name.zip")
             // Downloaded beside it first, so a failed download leaves the installed version alone.
-            val download = File(folder, "${plugin.name}.zip.download")
+            val download = File(folder, "$name.zip.download")
             val ok = try {
                 if (!folder.exists()) folder.mkdirs()
-                Http.simpleDownload(plugin.zipUrl, download)
+                Http.simpleDownload(url, download)
                 if (target.exists() && !target.delete()) throw IllegalStateException("couldn't replace the old zip")
                 if (!download.renameTo(target)) throw IllegalStateException("couldn't move the download into place")
                 true
             } catch (e: Throwable) {
-                logger.error("Couldn't download ${plugin.name}", e)
+                logger.error("Couldn't download $name", e)
                 download.delete()
                 false
             }
             Utils.mainThread.post {
                 if (!ok) {
-                    Utils.showToast("Couldn't download ${plugin.name}")
+                    Utils.showToast("Couldn't download $name")
                     done(false)
                     return@post
                 }
-                done(load(plugin.name, target))
+                done(load(name, target))
             }
         }
     }
 
+    /**
+     * The plugin loaded from `[fileName].zip`: Aliucord names a plugin by its manifest, which can differ from its
+     * zip's name (a renamed attachment, say).
+     */
+    private fun loadedFromFile(fileName: String): Plugin? =
+        loaded(fileName) ?: PluginManager.plugins.values.firstOrNull { it.__filename == fileName && !isCore(it) }
+
     /** Loads the zip just installed, replacing the running copy. Main thread. */
-    private fun load(name: String, zip: File): Boolean {
-        val wasLoaded = loaded(name) != null
+    private fun load(fileName: String, zip: File): Boolean {
+        val old = loadedFromFile(fileName)
+        val wasLoaded = old != null
         if (PluginManager.isSafeModeEnabled()) {
-            Utils.showToast("$name installed. It will load when safe mode is off")
+            Utils.showToast("$fileName installed. It will load when safe mode is off")
             return true
         }
         return try {
-            if (wasLoaded) {
-                PluginManager.stopPlugin(name)
-                PluginManager.unloadPlugin(name)
+            if (old != null) {
+                val oldName = old.manifest.name ?: fileName
+                PluginManager.stopPlugin(oldName)
+                PluginManager.unloadPlugin(oldName)
             }
             PluginManager.loadPlugin(Utils.appContext, zip)
-            val plugin = loaded(name)
+            val plugin = loadedFromFile(fileName)
             if (plugin == null) {
-                Utils.showToast("$name was downloaded but couldn't be loaded. See Plugin Errors in Plugins")
+                Utils.showToast("$fileName was downloaded but couldn't be loaded. See Plugin Errors in Plugins")
                 return false
             }
+            val name = plugin.manifest.name ?: fileName
             if (PluginManager.isPluginEnabled(name)) PluginManager.startPlugin(name) else PluginManager.enablePlugin(name)
             Utils.showToast("$name ${if (wasLoaded) "updated" else "installed"}")
             if (plugin.requiresRestart()) Utils.promptRestart()
             true
         } catch (e: Throwable) {
-            logger.error("Couldn't load $name", e)
-            Utils.showToast("Couldn't load $name")
+            logger.error("Couldn't load $fileName", e)
+            Utils.showToast("Couldn't load $fileName")
             false
         }
     }

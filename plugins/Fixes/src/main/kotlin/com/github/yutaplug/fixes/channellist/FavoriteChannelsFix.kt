@@ -69,17 +69,28 @@ internal class FavoriteChannelsFix :
     private val pinsOption = FixOption(
         PINS_KEY,
         "Pinned channels",
-        "Also adds Pin Channel. Pins only go to the top of their own server, in a Pinned category, and are the " +
+        "Also adds Pin Channel. Pins go to the top of their own server, in a Pinned category, and are the " +
             "same pins as the official mobile apps'. Favorites also show in the Favorites server and are the same " +
             "favorites as desktop Discord's.",
         false,
     )
 
-    override val fixOptions get() = listOf(serverOption, pinsOption)
+    private val serverPinsOption = FixOption(
+        SERVER_PINS_KEY,
+        "Pinned channels in Favorites server",
+        "Also lists your pinned channels in the Favorites server, with your favorites.",
+        false,
+    )
 
-    /** Pins apply right away (the list is drawn again); the Favorites server needs a restart of the fix. */
+    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption)
+
+    /** Pins apply right away (the lists are drawn again); the Favorites server needs a restart of the fix. */
     override fun onOptionChanged(option: FixOption) {
-        if (option === serverOption) super.onOptionChanged(option) else ChannelListParts.refreshList()
+        when {
+            option === serverOption -> super.onOptionChanged(option)
+            option === serverPinsOption -> server?.favoritesChanged()
+            else -> ChannelListParts.refreshList()
+        }
     }
 
     /**
@@ -97,6 +108,9 @@ internal class FavoriteChannelsFix :
     private var server: FavoritesServer? = null
 
     fun serverShown() = isOptionOn(serverOption)
+
+    /** Whether the Favorites server also lists pinned channels. */
+    fun serverShowsPins() = isOptionOn(serverPinsOption)
 
     /** Hide Favorites: turns the option off, so it can be turned back on in the settings. */
     fun hideServer() {
@@ -449,6 +463,7 @@ internal class FavoriteChannelsFix :
         const val FAVORITES_ID = 2L
         const val SERVER_KEY = "favoritesServer"
         const val PINS_KEY = "favoritesShowPins"
+        const val SERVER_PINS_KEY = "favoritesServerPins"
         const val COLLAPSED_KEY = "favoritesServerCollapsed"
         /**
          * Servers whose top categories were closed with their X. A new key: the old one ("favoritesHiddenServers")

@@ -24,14 +24,12 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 | NewThemes | Backports the Light, Ash, Dark and Onyx themes with account theme sync. *Moving into Fixes.* |
 | Onboarding | Backports community onboarding and Channels & Roles. |
 | PlayEmbeds | Plays direct video and audio link embeds in Discord's built-in media player. *Moving into Fixes.* |
-| PluginDownloaderEverywhere | Shows Aliucord's plugin downloader everywhere: install plugins from `.zip` links and attachments, and browse a GitHub repo's plugins, from the message and link menus. |
 | ProfileBoard | Backports the Profile Board and Wishlist sections on profiles. |
 | ProfileEffects | Backports profile effects, profile frames, profile themes, role gradients, and display name fonts and colors. *Moving into Fixes.* |
 | QuickDownload | Adds a download button to images, videos and GIFs in chat, so you don't have to open them first. |
 | QuickReactions | Choose which emojis appear in the message menu's quick reaction row. |
 | ReplaceText | Replace text in messages you send, messages in chat, and embeds, with plain text or regex rules. |
 | Shop | Backports browsing the Discord Shop's collections and collectibles from User Settings. |
-| SquareServers | Makes server icons rounded squares, like the new Discord app. |
 | Themes | Aliucord theme engine, compatible with Themer themes, that keeps working on modern Android. |
 | TranslateMessages | Translate messages from the message menu, or automatically, into the language you choose. |
 | TypingNotifications | Notifies you, in-app and with push notifications, whenever someone starts typing. |
@@ -50,13 +48,13 @@ When a fix replaces a standalone plugin you have installed, Fixes offers to disa
 
 ### What's in it
 
-**Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Tapping emojis and links, Role names in the member list, Copy message link, Plugin browser, Scroll position when loading older messages, Creating threads.
+**Essential:** GitHub updater, Voice and video calls (with end-to-end encryption), Font scaling, Friend requests, Settings, Message links, Archived threads, Mentioned users, Search history, Server sheet, Server nickname, Server settings, Delete server, Server long press, QR code login, Message width, GIF downloads, GIF sticker animation, Markdown while typing, GIF picker animation, Sticker picker animation, Media access, Attachment previews, Videos loading forever, Slow uploads and downloads, Screen refresh, Plugin menus, Keyboard in read-only channels, Edited messages, Copy text, Emojis with the same name, Full bios, Swiping out of forum posts, In-app notifications, Plugins page filter, Debug log, Tapping emojis and links, Role names in the member list, Copy message link, Plugin browser, Scroll position when loading older messages, Creating threads, Plugin install buttons, Screen sharing prompt.
 
 **Backports:** Markdown, Discord links, Slash commands, Bot message layouts, Forms, @game mentions, @time timestamps, Image descriptions, Forum tags, Notification settings, Report menus, Report Raid, Profile connections, 300-character bios, Leaderboard messages, Yourself in voice channels, Voice channel menu, Paste images, Fullscreen videos, Text file previews, Audio player, Newer emojis, Forward messages, Message bookmarks, Message reminders, Close DMs, Pinned DMs, Favorite channels, Friend nicknames, Account switcher, Display name and pronouns, Voice messages, Devices, Emoji skin tones, Media groups, Call time, Message apps, Server discovery, Super reactions, Activities, Recent avatars, Delete app replies.
 
-**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying, Tap tap, Swipe to reply and edit, Skip Hold Up for links, Hide incoming calls, Copy user info, Reverse image search, Mark all as read.
+**Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, New badges, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying, Tap tap, Swipe to reply and edit, Skip Hold Up for links, Hide incoming calls, Copy user info, Reverse image search, Mark all as read, Install plugins from anywhere.
 
-**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings, Hide invite in member list, Reactions sheet, Channel list spacing, Fully collapse categories.
+**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings, Hide invite in member list, Reactions sheet, Channel list spacing, Fully collapse categories, Square server icons.
 
 ### The plan
 
