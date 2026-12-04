@@ -63,6 +63,9 @@ import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
 import com.github.yutaplug.fixes.messagelinkcopy.CopyLinkFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
+import com.github.yutaplug.fixes.plugininstall.InstallAnywhereFix
+import com.github.yutaplug.fixes.plugininstall.PluginInstallFix
+import com.github.yutaplug.fixes.screenshare.ScreenShareResizeFix
 import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
@@ -117,6 +120,7 @@ import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
+import com.github.yutaplug.fixes.layout.ServerIconShapeFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
@@ -165,6 +169,8 @@ class Fixes : Plugin() {
         CopyRawFix(),
         CopyLinkFix(),
         PluginBrowserFix(),
+        PluginInstallFix(),
+        ScreenShareResizeFix(),
         EmojiNamesFix(),
         FullBioFix(),
         ForumPostSwipe(),
@@ -247,6 +253,7 @@ class Fixes : Plugin() {
         SkipLinkWarningFix(),
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
+        InstallAnywhereFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -264,6 +271,7 @@ class Fixes : Plugin() {
         BiggerMediaPickerFix(),
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
+        ServerIconShapeFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout

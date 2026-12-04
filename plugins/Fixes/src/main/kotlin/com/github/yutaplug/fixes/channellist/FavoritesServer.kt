@@ -51,8 +51,8 @@ import java.lang.ref.WeakReference
  *
  * It isn't a real server: Discord's selected server stays whatever it was, and opening a favorite selects that
  * channel's own server as usual. While Favorites is open, the server list shows the star as selected instead, and the
- * channel list shows the favorites. Choosing another server, Direct Messages, or a channel that isn't a favorite
- * (from a link, search or a notification) leaves it.
+ * channel list shows the favorites (and, with the option, the pinned channels). Choosing another server, Direct
+ * Messages, or a channel that isn't listed there (from a link, search or a notification) leaves it.
  */
 internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     /** Whether Favorites is open in place of the selected server. */
@@ -398,7 +398,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
      * order: channels without a category first, then by category, text channels before voice ones.
      */
     private fun favoriteChannels(): Map<Long, List<Channel>> {
-        val byGuild = FavoriteList.byGuild()
+        val byGuild = shownIds()
         if (byGuild.isEmpty()) return emptyMap()
         val channels = StoreStream.getChannels()
         val permissions = StoreStream.getPermissions().permissionsByChannel
@@ -430,10 +430,24 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun isFavorite(channel: Channel): Boolean {
         val guildId = channel.i()
         if (guildId == 0L) return false
-        if (FavoriteList.isFavorite(channel.k())) return true
-        // A thread opened from a favorite channel.
+        if (isListed(guildId, channel.k())) return true
+        // A thread opened from a listed channel.
         val parent = channel.u()
-        return channel.D() in THREAD_TYPES && parent != 0L && FavoriteList.isFavorite(parent)
+        return channel.D() in THREAD_TYPES && parent != 0L && isListed(guildId, parent)
+    }
+
+    private fun isListed(guildId: Long, channelId: Long) =
+        FavoriteList.isFavorite(channelId) || (owner.serverShowsPins() && ChannelListParts.isPinned(guildId, channelId))
+
+    /** The ids of the channels listed here by server: the favorites, and with the option the pinned channels too. */
+    private fun shownIds(): Map<Long, Set<Long>> {
+        val favorites = FavoriteList.byGuild()
+        if (!owner.serverShowsPins()) return favorites
+        val pinned = ChannelListParts.pinnedByGuild()
+        if (pinned.isEmpty()) return favorites
+        val merged = HashMap<Long, Set<Long>>(favorites)
+        for ((guildId, ids) in pinned) merged[guildId] = (favorites[guildId] ?: emptySet()) + ids
+        return merged
     }
 
     private fun isMuted(guildId: Long, channelId: Long): Boolean = try {

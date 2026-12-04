@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.24"
+version = "1.1.25"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.25
+        * Favorite channels: new option "Pinned channels in Favorites server" lists your pinned channels in the Favorites server too, next to your favorites
+        * Fully collapse categories: voice channels with people in them are now only hidden in muted categories, like unread channels, which collapsed categories only hide when they're muted. The new option "Only muted categories" (on) can be turned off to hide them in every collapsed category again
+        * Server long press: moving your finger after holding a server or folder drags it, instead of sliding the server list with the menu still open
+        * Square server icons: new (Layout, replaces the SquareServers plugin). Server icons in the server list are rounded squares like in newer Discord instead of circles, along with Direct Messages and folders. Their corners can be made rounder, less round or fully square. An option does the same for unread DMs
+        * Screen sharing prompt: new. On Android 14 and newer, sharing your screen no longer asks "Share your screen with Aliucord?" again whenever you move around the app or turn your phone during the stream
+        * Plugin install buttons: new. Plugin zips sent in chat get an Install button under the file, and links to a plugin zip on GitHub get a plugin card with one under the message, so you don't have to hold the message and use its menu. Like Aliucord's menu, only in the Aliucord server's plugin channels
+        * Install plugins from anywhere: new (Other, replaces the PluginDownloaderEverywhere plugin). Install plugin zips and links from any server, channel or DM, from the menus and the install buttons. The buttons ask first for plugins posted outside the Aliucord server's plugin channels
+
         # 1.1.24
         * Mark all as read: marking all servers as read also marks their forum posts and threads as read (they stayed unread)
 

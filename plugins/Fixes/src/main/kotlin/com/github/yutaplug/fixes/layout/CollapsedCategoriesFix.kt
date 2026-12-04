@@ -29,14 +29,16 @@ import java.util.WeakHashMap
 
 /**
  * Fully collapsed categories: a collapsed category hides its voice and stage channels too, with the people in them,
- * which 126.21 keeps shown while anyone's talking there. The channel you're connected to stays. Optionally, a small
+ * which 126.21 keeps shown while anyone's talking there; by default only in muted categories ([mutedOnlyOption]).
+ * The channel you're connected to stays. Optionally, a small
  * voice icon after the category's name shows that someone's in one of its hidden voice channels.
  */
 internal class CollapsedCategoriesFix :
     Fix(
         "collapsedCategories",
         "Fully collapse categories",
-        "Collapsed categories also hide their voice channels with people in them. The channel you're in stays shown.",
+        "Collapsed muted categories also hide their voice channels with people in them (an option does it in every " +
+            "collapsed category). The channel you're in stays shown.",
     ) {
     private val iconOption = FixOption(
         "collapsedCategoriesVoiceIcon",
@@ -45,7 +47,19 @@ internal class CollapsedCategoriesFix :
         true,
     )
 
-    override val fixOptions get() = listOf(iconOption)
+    /**
+     * Like Discord's own rule for text channels: a collapsed category still shows its unread channels unless it's
+     * muted. So by default only muted categories hide their busy voice channels.
+     */
+    private val mutedOnlyOption = FixOption(
+        "collapsedCategoriesMutedOnly",
+        "Only muted categories",
+        "Only muted categories hide their voice channels with people in them, the way collapsed categories still " +
+            "show unread channels unless they're muted. Turn off to hide them in every collapsed category.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(mutedOnlyOption, iconOption)
 
     /** Collapsed categories with someone in a voice channel hidden here. */
     @Volatile private var activeCategories: Set<Long> = emptySet()
@@ -96,13 +110,15 @@ internal class CollapsedCategoriesFix :
     private fun collapse(items: List<ChannelListItem>): List<ChannelListItem> {
         val out = ArrayList<ChannelListItem>(items.size)
         val active = HashSet<Long>()
+        val mutedOnly = isOptionOn(mutedOnlyOption)
         var collapsedId = 0L
         // Whether the voice channel before this row was hidden: its people and audience rows go with it.
         var hiding = false
         for (item in items) {
             when (item) {
                 is ChannelListItemCategory -> {
-                    collapsedId = if (item.isCollapsed) item.channel.k() else 0L
+                    val hides = item.isCollapsed && (item.isMuted || !mutedOnly)
+                    collapsedId = if (hides) item.channel.k() else 0L
                     hiding = false
                     out.add(item)
                 }
