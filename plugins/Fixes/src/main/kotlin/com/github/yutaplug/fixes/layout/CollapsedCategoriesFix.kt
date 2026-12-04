@@ -24,6 +24,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
 
@@ -64,8 +65,8 @@ internal class CollapsedCategoriesFix :
     /** Collapsed categories with someone in a voice channel hidden here. */
     @Volatile private var activeCategories: Set<Long> = emptySet()
 
-    /** The icon added to each category row. */
-    private val icons = Collections.synchronizedMap(WeakHashMap<View, ImageView>())
+    /** The icon added to each category row, held weakly: it's inside its row (the key), so a strong one kept every row. */
+    private val icons = Collections.synchronizedMap(WeakHashMap<View, WeakReference<ImageView>>())
 
     override fun start(context: Context) {
         ChannelListParts.watchList(patcher)
@@ -88,7 +89,7 @@ internal class CollapsedCategoriesFix :
                 val category = call.args[1] as? ChannelListItemCategory ?: return@Hook
                 val show = started && isOptionOn(iconOption) && category.isCollapsed &&
                     category.channel.k() in activeCategories
-                val icon = icons[row] ?: if (show) addIcon(row) else null
+                val icon = icons[row]?.get() ?: if (show) addIcon(row) else null
                 icon?.visibility = if (show) View.VISIBLE else View.GONE
             },
         )
@@ -97,7 +98,7 @@ internal class CollapsedCategoriesFix :
 
     override fun stop(context: Context) {
         activeCategories = emptySet()
-        for (icon in icons.values.toList()) icon.visibility = View.GONE
+        for (icon in icons.values.toList()) icon.get()?.visibility = View.GONE
         ChannelListParts.refreshList()
     }
 
@@ -167,7 +168,7 @@ internal class CollapsedCategoriesFix :
             layout.indexOfChild(name) + 1,
             LinearLayout.LayoutParams(size, size).apply { marginEnd = ThemeUi.dp(context, 8) },
         )
-        icons[row] = icon
+        icons[row] = WeakReference(icon)
         return icon
     }
 }

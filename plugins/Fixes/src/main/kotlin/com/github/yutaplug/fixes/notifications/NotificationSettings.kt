@@ -8,8 +8,6 @@ import androidx.core.app.NotificationCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
-import com.discord.models.domain.Model
-import com.discord.models.domain.ModelPayload
 import com.discord.stores.StoreStream
 import com.discord.utilities.fcm.NotificationClient
 import com.discord.utilities.fcm.NotificationRenderer
@@ -22,8 +20,8 @@ import com.github.yutaplug.fixes.Fix
  * instead of 126.21's page. It has this device's switches (with "Wake screen for notifications", which 126.21 keeps
  * but never shows or does), the account's options ([AccountSwitch]) and the badge options.
  *
- * The badge options are the `flags` of the account's notification settings, which READY sends (`notification_settings`)
- * and 126.21 skips; this reads them there.
+ * The badge options are the `flags` of the account's notification settings, which 126.21 doesn't know: the page asks
+ * Discord for them each time it opens (reading them from READY meant hooking every JSON field the app parses).
  */
 internal class NotificationSettings :
     Fix(
@@ -34,11 +32,6 @@ internal class NotificationSettings :
     ) {
     /** The badge `flags`, once known. */
     @Volatile var badgeFlags: Int? = null
-
-    /** The READY reader whose next field name is a top-level one, and the one about to skip notification settings. */
-    private val atTopLevel = ThreadLocal<Model.JsonReader?>()
-    private val aboutToSkip = ThreadLocal<Model.JsonReader?>()
-
     override fun start(context: Context) {
         current = this
         // The Notifications row's tap. A listener the view calls, so ART can't have inlined it anywhere.
@@ -61,48 +54,10 @@ internal class NotificationSettings :
             ),
             Hook { call -> if (device().isWake) wake(call.args[1] as Context) },
         )
-        readBadgeFlags()
     }
 
     override fun stop(context: Context) {
         if (current === this) current = null
-        atTopLevel.remove()
-        aboutToSkip.remove()
-    }
-
-    private fun readBadgeFlags() {
-        // Each of READY's top-level fields is read by one assignField call; its first name is the field's.
-        val assign = ModelPayload::class.java.getDeclaredMethod("assignField", Model.JsonReader::class.java)
-        patcher.patch(assign, PreHook { call -> atTopLevel.set(call.args[0] as Model.JsonReader) })
-        patcher.patch(
-            assign,
-            Hook {
-                atTopLevel.remove()
-                aboutToSkip.remove()
-            },
-        )
-        patcher.patch(
-            Model.JsonReader::class.java.getDeclaredMethod("nextName"),
-            Hook { call ->
-                val reader = call.thisObject as Model.JsonReader
-                if (atTopLevel.get() !== reader) return@Hook
-                atTopLevel.remove()
-                if (call.result == "notification_settings") aboutToSkip.set(reader)
-            },
-        )
-        // 126.21 skips the field: it's read here instead.
-        patcher.patch(
-            Model.JsonReader::class.java.getDeclaredMethod("skipValue"),
-            PreHook { call ->
-                val reader = call.thisObject as Model.JsonReader
-                if (aboutToSkip.get() !== reader) return@PreHook
-                aboutToSkip.remove()
-                var flags: Int? = null
-                reader.nextObject { name -> if (name == "flags") flags = reader.nextInt(0) else reader.skipValue() }
-                if (flags != null) badgeFlags = flags
-                call.result = null
-            },
-        )
     }
 
     companion object {

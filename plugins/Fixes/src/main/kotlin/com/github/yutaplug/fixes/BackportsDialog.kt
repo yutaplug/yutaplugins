@@ -1,0 +1,213 @@
+package com.github.yutaplug.fixes
+
+import android.app.Activity
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.View
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import androidx.fragment.app.FragmentActivity
+import com.aliucord.Utils
+import com.aliucord.api.PatcherAPI
+import com.aliucord.fragments.ConfirmDialog
+import com.aliucord.patcher.Hook
+import com.discord.views.CheckedSetting
+import java.lang.ref.WeakReference
+
+/**
+ * Asks which backports to turn on, once, when Fixes is installed or updated to the version where backports became
+ * optional: Discord's confirm dialog with a "Select all" switch (off selects none), a native switch per backport, and
+ * an "uninstall instead" checkbox when a backport replaces a plugin that's enabled.
+ *
+ * Like [ReplacePluginsDialog], it waits until a screen has stayed in front for a moment (Discord relaunches its first
+ * screen soon after startup) and fills in the bare copy Android restores when the screen is rebuilt.
+ */
+internal object BackportsDialog {
+    private const val TAG = "FixesBackports"
+
+    /** A backport to offer, and the enabled plugins turning it on disables or uninstalls. */
+    class Choice(val fix: Fix, val plugins: List<String>)
+
+    /** The backports picked, and whether their plugins are uninstalled instead of disabled. Null: asked again later. */
+    class Answer(val chosen: Set<Fix>, val uninstall: Boolean)
+
+    private class Question(val choices: List<Choice>, picked: Set<Fix>, uninstall: Boolean, val onAnswer: (Answer?) -> Unit) {
+        val chosen = LinkedHashSet(picked)
+        var uninstall = uninstall
+        var answered = false
+        var shownOn: WeakReference<Activity>? = null
+        var dialog: ConfirmDialog? = null
+
+        // The screen it's waiting to settle on.
+        var candidate: WeakReference<Activity>? = null
+        var candidateSince = 0L
+    }
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var question: Question? = null
+    private val tick = Runnable { check() }
+
+    fun patch(patcher: PatcherAPI) {
+        patcher.patch(
+            ConfirmDialog::class.java.getDeclaredMethod("onViewBound", View::class.java),
+            Hook { call ->
+                val dialog = call.thisObject as ConfirmDialog
+                if (dialog.tag != TAG) return@Hook
+                val asked = question
+                if (asked == null || asked.answered) {
+                    handler.post { dismiss(dialog) }
+                    return@Hook
+                }
+                asked.dialog = dialog
+                asked.shownOn = dialog.activity?.let { WeakReference<Activity>(it) }
+                try {
+                    fill(dialog, asked)
+                } catch (error: Throwable) {
+                    com.aliucord.Logger("Fixes").error("Could not fill the backports dialog", error)
+                    handler.post { dismiss(dialog) }
+                }
+            },
+        )
+    }
+
+    /** Asks once a screen is ready. [picked] start switched on. */
+    fun ask(choices: List<Choice>, picked: Set<Fix>, uninstall: Boolean, onAnswer: (Answer?) -> Unit) {
+        handler.post {
+            question = Question(choices, picked, uninstall, onAnswer)
+            handler.removeCallbacks(tick)
+            handler.post(tick)
+        }
+    }
+
+    fun cancel() {
+        handler.removeCallbacks(tick)
+        question?.dialog?.let { if (it.isAdded) dismiss(it) }
+        question = null
+    }
+
+    private fun check() {
+        val asked = question ?: return
+        if (asked.answered) return
+        val host = asked.shownOn?.get()
+        if (asked.dialog != null && host != null && !host.isFinishing && !host.isDestroyed) {
+            // Closed with back or a tap outside: same as Later.
+            if (asked.dialog?.isAdded != true) {
+                answer(asked, null)
+                return
+            }
+            handler.postDelayed(tick, 1000L)
+            return
+        }
+        // Not shown yet, or its screen closed (a rebuilt screen's restored copy picks the question up by itself).
+        val front = OpenActivities.front() as? FragmentActivity
+        if (front == null || front.isFinishing || front.isDestroyed || !front.hasWindowFocus()) {
+            asked.candidate = null
+        } else if (asked.candidate?.get() !== front) {
+            asked.candidate = WeakReference(front)
+            asked.candidateSince = SystemClock.uptimeMillis()
+        } else if (SystemClock.uptimeMillis() - asked.candidateSince >= 1500L) {
+            show(front, asked)
+        }
+        handler.postDelayed(tick, 500L)
+    }
+
+    private fun show(screen: FragmentActivity, asked: Question) {
+        val dialog = ConfirmDialog()
+        asked.dialog = dialog
+        asked.shownOn = WeakReference(screen)
+        try {
+            // [patch] fills it in once its views are made.
+            dialog.show(screen.supportFragmentManager, TAG)
+        } catch (error: Throwable) {
+            com.aliucord.Logger("Fixes").error("Could not show the backports dialog", error)
+            asked.dialog = null
+            asked.shownOn = null
+        }
+    }
+
+    private fun dismiss(dialog: ConfirmDialog) {
+        try {
+            dialog.dismissAllowingStateLoss()
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun answer(asked: Question, result: Answer?) {
+        if (asked.answered) return
+        asked.answered = true
+        handler.removeCallbacks(tick)
+        if (question === asked) question = null
+        asked.dialog?.let { dismiss(it) }
+        asked.onAnswer(result)
+    }
+
+    private fun fill(dialog: ConfirmDialog, asked: Question) {
+        dialog.header.text = "Choose your backports"
+        val body = dialog.body
+        body.text = "Backports bring features from newer Discord to this version. They're now optional: only the " +
+            "ones you pick here are turned on. You can change them any time in Fixes' settings, under Backports.\n\n" +
+            "⚠ Some backports replace a plugin you have. Turning one of those on disables that plugin (or " +
+            "uninstalls it, if you tick the box at the end), since the two can't run together."
+
+        dialog.okButton.setText("Save")
+        dialog.okButton.setOnClickListener { answer(asked, Answer(LinkedHashSet(asked.chosen), asked.uninstall)) }
+        dialog.cancelButton.setText("Later")
+        dialog.cancelButton.setOnClickListener { answer(asked, null) }
+
+        val root = body.parent as ViewGroup
+        val context = body.context
+        val at = root.indexOfChild(body)
+        root.removeView(body)
+        val content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(body)
+
+        val all = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, "Select all", "Turn off to select none.")
+        content.addView(all)
+        val rows = ArrayList<Pair<Choice, CheckedSetting>>()
+        // Set while switches are flipped here, in case that runs their listeners.
+        var syncing = false
+        fun allPicked() = asked.choices.all { it.fix in asked.chosen }
+        all.isChecked = allPicked()
+        for (choice in asked.choices) {
+            val note = if (choice.plugins.isEmpty()) "" else "\nReplaces ${choice.plugins.joinToString(", ")}, which will be disabled."
+            val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, choice.fix.title, choice.fix.description + note)
+            row.isChecked = choice.fix in asked.chosen
+            row.setOnCheckedListener { on ->
+                if (syncing) return@setOnCheckedListener
+                if (on) asked.chosen.add(choice.fix) else asked.chosen.remove(choice.fix)
+                syncing = true
+                all.isChecked = allPicked()
+                syncing = false
+            }
+            rows.add(choice to row)
+            content.addView(row)
+        }
+        all.setOnCheckedListener { on ->
+            if (syncing) return@setOnCheckedListener
+            asked.chosen.clear()
+            if (on) asked.choices.forEach { asked.chosen.add(it.fix) }
+            syncing = true
+            for ((_, row) in rows) row.isChecked = on
+            syncing = false
+        }
+
+        if (asked.choices.any { it.plugins.isNotEmpty() }) {
+            val uninstall = Utils.createCheckedSetting(
+                context,
+                CheckedSetting.ViewType.CHECK,
+                "Uninstall instead of disabling",
+                "Deletes the plugins replaced by the backports you picked. You can install them again from the plugin repo.",
+            )
+            uninstall.isChecked = asked.uninstall
+            uninstall.setOnCheckedListener { checked -> asked.uninstall = checked }
+            content.addView(uninstall)
+        }
+
+        val scroll = ScrollView(context)
+        scroll.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        // Takes what the screen leaves after the title and buttons, so the buttons stay in view.
+        root.addView(scroll, at, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+    }
+}

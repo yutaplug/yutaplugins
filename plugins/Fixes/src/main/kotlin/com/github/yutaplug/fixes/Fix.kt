@@ -15,7 +15,7 @@ internal enum class Category(val title: String, val explanation: String) {
     ),
     BACKPORTS(
         "Backports",
-        "Features from newer Discord, brought to this version. They're all on by default.",
+        "Features from newer Discord, brought to this version. They're off until you turn them on.",
     ),
     OTHER(
         "Other",
@@ -57,8 +57,8 @@ internal abstract class Fix(
     var category = Category.ESSENTIAL
         internal set
 
-    /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential and Backports. */
-    open val enabledByDefault: Boolean get() = category == Category.ESSENTIAL || category == Category.BACKPORTS
+    /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential only. */
+    open val enabledByDefault: Boolean get() = category == Category.ESSENTIAL
 
     val settings: SettingsAPI get() = plugin.settings
     val resources: Resources? get() = plugin.resources

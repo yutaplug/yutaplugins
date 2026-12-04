@@ -18,6 +18,7 @@ import com.discord.widgets.chat.input.autocomplete.InputAutocomplete
 import com.discord.widgets.chat.input.autocomplete.ViewState
 import com.github.yutaplug.fixes.FixPatcher
 import com.lytefast.flexinput.widget.FlexEditText
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -44,7 +45,9 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
     /** One typed `@keyword query`, from [start] to the cursor. */
     private class Token(val start: Int, val end: Int, val query: String)
 
-    private val panels = WeakHashMap<FlexEditText, Panel>()
+    // Values are held weakly: a panel and a watcher hold their input (the key), which kept every chat box alive. The
+    // input keeps them itself while it lives (as its attach listener and text watcher).
+    private val panels = WeakHashMap<FlexEditText, WeakReference<Panel>>()
     private val watched = WeakHashMap<FlexEditText, TextWatcher>()
 
     fun install(patcher: FixPatcher) {
@@ -61,9 +64,9 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
     }
 
     fun uninstall() {
-        for ((input, watcher) in watched.entries.toList()) input.removeTextChangedListener(watcher)
+        for (input in watched.keys.toList()) watched[input]?.let { input.removeTextChangedListener(it) }
         watched.clear()
-        for (panel in panels.values.toList()) panel.remove()
+        for (panel in panels.values.toList()) panel.get()?.remove()
         panels.clear()
     }
 
@@ -74,6 +77,7 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
 
     private fun watch(input: FlexEditText) {
         if (watched.containsKey(input)) return
+        val box = WeakReference(input)
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
 
@@ -81,7 +85,8 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
 
             // After Discord has updated its own suggestions.
             override fun afterTextChanged(s: Editable?) {
-                input.post { update(input) }
+                val shown = box.get() ?: return
+                shown.post { update(shown) }
             }
         }
         input.addTextChangedListener(watcher)
@@ -115,11 +120,11 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
         val token = tokenIn(input)
         val rows = if (token != null && input.hasFocus() && input.isShown) source.rows(token.query) else null
         if (token == null || rows == null) {
-            panels[input]?.hide()
+            panels[input]?.get()?.hide()
             return
         }
-        val panel = panels[input]?.takeIf { !it.removed }
-            ?: Panel.create(input, source.description)?.also { panels[input] = it } ?: return
+        val panel = panels[input]?.get()?.takeIf { !it.removed }
+            ?: Panel.create(input, source.description)?.also { panels[input] = WeakReference(it) } ?: return
         panel.show(token, rows) { row -> pick(input, token, row) }
     }
 
@@ -128,7 +133,7 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
         if (current.start != token.start) return
         val text = input.text ?: return
         val suffix = if (current.end == text.length) " " else ""
-        panels[input]?.hide()
+        panels[input]?.get()?.hide()
         text.replace(current.start, current.end, row.insert + suffix)
         input.setSelection(current.start + row.insert.length + suffix.length)
     }

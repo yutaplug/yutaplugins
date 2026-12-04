@@ -182,7 +182,7 @@ class Fixes : Plugin() {
         OlderMessagesScrollFix(),
     )
 
-    /** Features from newer Discord. On by default. */
+    /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog]. */
     private val backports: List<Fix> = listOf(
         ModernMarkdown(),
         DiscordLinkMentions(),
@@ -299,7 +299,10 @@ class Fixes : Plugin() {
         OpenActivities.start()
         ReplacePluginsDialog.patch(patcher)
         ReplacePluginsDialog.uninstallByDefault = uninstallReplaced
+        BackportsDialog.patch(patcher)
         fixes.forEach { it.attach(this, patcher) }
+        // Before anything else writes settings: whether Fixes ran before (an update) or was just installed.
+        val askBackports = prepareBackportsQuestion()
         migrateMarkdownSettings()
         importLegacySettings()
         mediaGroupsBackOn()
@@ -319,13 +322,15 @@ class Fixes : Plugin() {
             val plugins = fix.replaces.filter { it in enabled }
             if (plugins.isEmpty()) startFix(fix, context) else waiting[fix] = plugins
         }
-        if (waiting.isNotEmpty()) askToReplace()
+        // The backports question comes first: picking a backport there replaces its plugin without asking again.
+        if (askBackports) askBackports() else if (waiting.isNotEmpty()) askToReplace()
     }
 
     override fun stop(context: Context) {
         running = false
         fixes.forEach { stopFix(it, context) }
         waiting.clear()
+        BackportsDialog.cancel()
         ReplacePluginsDialog.cancel()
         patcher.unpatchAll()
         OpenActivities.stop()
@@ -381,6 +386,79 @@ class Fixes : Plugin() {
         val choices = conflicts().filter { it.plugin !in kept }
         if (choices.isEmpty()) return
         ReplacePluginsDialog.ask(choices) { answer -> answerReplace(answer, choices) }
+    }
+
+    /**
+     * Backports are off until turned on, and asked about once ([BackportsDialog]). Whoever updates from a version where
+     * they were on by default keeps the ones they had: those are saved as turned on, so nothing changes until they
+     * answer. Returns whether to ask.
+     */
+    private fun prepareBackportsQuestion(): Boolean {
+        if (settings.getBool(BACKPORTS_ASKED, false)) return false
+        // Every earlier version saved this on its first start.
+        val updating = settings.exists(MARKDOWN_MIGRATED)
+        if (!settings.getBool(BACKPORTS_KEPT, false)) {
+            // Once only, decided on the first start of this version: a new user who answers Later stays at none.
+            if (updating) for (fix in backports) if (!settings.exists(enabledKey(fix))) settings.setBool(enabledKey(fix), true)
+            settings.setBool(BACKPORTS_KEPT, true)
+        }
+        return true
+    }
+
+    private fun askBackports() {
+        val offered = backports.filter { it.disabledReason == null }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        val choices = offered.map { BackportsDialog.Choice(it, enabledReplaced(it)) }
+        val picked = offered.filter { isFixEnabled(it) }.toSet()
+        BackportsDialog.ask(choices, picked, uninstallReplaced) { answer ->
+            if (answer != null && running) answerBackports(answer, offered)
+            // Later (or closed): asked again next start, with what's on now.
+            if (running && waiting.isNotEmpty()) askToReplace()
+        }
+    }
+
+    /** Turns the picked backports on and the rest off, replacing the picked ones' plugins. */
+    private fun answerBackports(answer: BackportsDialog.Answer, offered: List<Fix>) {
+        settings.setBool(BACKPORTS_ASKED, true)
+        val plugins = LinkedHashSet<String>()
+        for (fix in offered) {
+            val on = fix in answer.chosen
+            settings.setBool(enabledKey(fix), on)
+            if (on) {
+                plugins.addAll(enabledReplaced(fix))
+            } else {
+                waiting.remove(fix)
+                if (fix.started) {
+                    stopFix(fix, Utils.appContext)
+                    runToggled(fix)
+                }
+            }
+        }
+        if (plugins.isNotEmpty()) {
+            val list = plugins.toList()
+            val done = if (answer.uninstall) LegacyPlugins.uninstall(list, logger) else disable(list)
+            if (done.isNotEmpty()) {
+                Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
+            }
+        }
+        var restart = false
+        for (fix in offered) {
+            if (fix !in answer.chosen || fix.started || !isFixActive(fix)) continue
+            waiting.remove(fix)
+            startFix(fix, Utils.appContext)
+            if (fix.started) {
+                runToggled(fix)
+                if (fix.requiresRestart) restart = true
+            }
+        }
+        if (restart) Utils.promptRestart()
+    }
+
+    private fun runToggled(fix: Fix) {
+        try {
+            fix.onToggled()
+        } catch (error: Throwable) {
+            logger.error("Could not apply ${fix.title}", error)
+        }
     }
 
     /** The enabled plugins replaced by fixes that are on, which keep those fixes from running. */
@@ -542,6 +620,12 @@ class Fixes : Plugin() {
 
     private companion object {
         const val MARKDOWN_MIGRATED = "markdownSettingsMigrated"
+
+        /** Set once the backports question was answered with Save. */
+        const val BACKPORTS_ASKED = "backportsAsked"
+
+        /** Set once the first start of this version kept an updating user's backports on (they were on by default). */
+        const val BACKPORTS_KEPT = "backportsKept"
 
         /** Set once Media groups was turned off for everyone (images could disappear with it). */
         const val MEDIA_GROUPS_TURNED_OFF = "mediaGroupsTurnedOff"

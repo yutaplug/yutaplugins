@@ -6,6 +6,7 @@ import com.aliucord.patcher.Hook
 import com.discord.widgets.chat.list.WidgetChatList
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -35,7 +36,8 @@ internal class SwipeToReplyFix :
 
     override val fixOptions get() = listOf(instantEdit, ownOnly)
 
-    private val swipes = WeakHashMap<RecyclerView, MessageSwipe>()
+    /** Held weakly: a swipe holds its list (the key), and the list holds the swipe as long as it lives. */
+    private val swipes = WeakHashMap<RecyclerView, WeakReference<MessageSwipe>>()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -43,13 +45,13 @@ internal class SwipeToReplyFix :
             Hook { call ->
                 val list = WidgetChatList.`access$getAdapter$p`(call.thisObject as WidgetChatList)?.recycler ?: return@Hook
                 if (swipes.containsKey(list)) return@Hook
-                swipes[list] = MessageSwipe(list, { isOptionOn(instantEdit) }, { isOptionOn(ownOnly) }).also { it.attach() }
+                swipes[list] = WeakReference(MessageSwipe(list, { isOptionOn(instantEdit) }, { isOptionOn(ownOnly) }).also { it.attach() })
             },
         )
     }
 
     override fun stop(context: Context) {
-        for (swipe in swipes.values) swipe.detach()
+        for (swipe in ArrayList(swipes.values)) swipe.get()?.detach()
         swipes.clear()
     }
 }

@@ -39,7 +39,7 @@ Built plugins are published on the [`builds`](https://github.com/yutaplug/yutapl
 Fixes is the main plugin of this repo. Every fix and feature in it can be turned on or off without restarting, from the plugin's settings, where they're sorted into tabs (with a search box above them to find any option):
 
 - **Essential**: fixes for what's broken in Discord 126.21. On by default.
-- **Backports**: features from newer Discord. On by default.
+- **Backports**: features from newer Discord. Off until you pick them: Fixes asks which ones you want once, after installing or updating.
 - **Other**: optional changes. Off until you turn them on.
 - **Layout**: how the app looks, like hiding buttons you don't use. Off until you turn them on (a few, like Fixes in settings, are on).
 - **Logs**: read the app's log or Discord's debug log in the app, and share, save or copy it with private data hidden.
