@@ -18,7 +18,7 @@ import java.lang.ref.WeakReference
 
 /**
  * Asks which backports to turn on, once, when Fixes is installed or updated to the version where backports became
- * optional: Discord's confirm dialog with a "Select all" switch (off selects none), a native switch per backport, and
+ * optional, and again with only the new ones when an update adds backports: Discord's confirm dialog with a "Select all" switch (off selects none), a native switch per backport, and
  * an "uninstall instead" checkbox when a backport replaces a plugin that's enabled.
  *
  * Like [ReplacePluginsDialog], it waits until a screen has stayed in front for a moment (Discord relaunches its first
@@ -33,7 +33,13 @@ internal object BackportsDialog {
     /** The backports picked, and whether their plugins are uninstalled instead of disabled. Null: asked again later. */
     class Answer(val chosen: Set<Fix>, val uninstall: Boolean)
 
-    private class Question(val choices: List<Choice>, picked: Set<Fix>, uninstall: Boolean, val onAnswer: (Answer?) -> Unit) {
+    private class Question(
+        val choices: List<Choice>,
+        picked: Set<Fix>,
+        uninstall: Boolean,
+        val onlyNew: Boolean,
+        val onAnswer: (Answer?) -> Unit,
+    ) {
         val chosen = LinkedHashSet(picked)
         var uninstall = uninstall
         var answered = false
@@ -72,10 +78,10 @@ internal object BackportsDialog {
         )
     }
 
-    /** Asks once a screen is ready. [picked] start switched on. */
-    fun ask(choices: List<Choice>, picked: Set<Fix>, uninstall: Boolean, onAnswer: (Answer?) -> Unit) {
+    /** Asks once a screen is ready. [picked] start switched on. [onlyNew]: only backports added by an update. */
+    fun ask(choices: List<Choice>, picked: Set<Fix>, uninstall: Boolean, onlyNew: Boolean, onAnswer: (Answer?) -> Unit) {
         handler.post {
-            question = Question(choices, picked, uninstall, onAnswer)
+            question = Question(choices, picked, uninstall, onlyNew, onAnswer)
             handler.removeCallbacks(tick)
             handler.post(tick)
         }
@@ -144,13 +150,22 @@ internal object BackportsDialog {
     }
 
     private fun fill(dialog: ConfirmDialog, asked: Question) {
-        dialog.header.text = "Choose your backports"
         val body = dialog.body
-        body.text = "Backports bring features from newer Discord to this version. They're now optional: only the " +
-            "ones you pick here are turned on. You can change them any time in Fixes' settings, under Backports.\n\n" +
-            "⚠ Some backports replace a plugin you have. Your plugins stay as they are unless you turn on the " +
-            "backport that replaces one: that disables the plugin (or uninstalls it, if you tick the box at the " +
-            "end), since the two can't run together. Save once and you won't be asked again."
+        val pluginNote = "⚠ Some backports replace a plugin you have. Your plugins stay as they are unless you turn " +
+            "on the backport that replaces one: that disables the plugin (or uninstalls it, if you tick the box at " +
+            "the end), since the two can't run together."
+        if (asked.onlyNew) {
+            dialog.header.text = if (asked.choices.size == 1) "New backport" else "New backports"
+            body.text = "This update brings " + (if (asked.choices.size == 1) "a new backport" else "new backports") +
+                ". Turn on the ones you want; your other backports stay as they are. You can change them any time " +
+                "in Fixes' settings, under Backports." +
+                (if (asked.choices.any { it.plugins.isNotEmpty() }) "\n\n$pluginNote" else "")
+        } else {
+            dialog.header.text = "Choose your backports"
+            body.text = "Backports bring features from newer Discord to this version. They're now optional: only the " +
+                "ones you pick here are turned on. You can change them any time in Fixes' settings, under " +
+                "Backports.\n\n$pluginNote Save once and you'll only be asked again about new backports."
+        }
 
         dialog.okButton.setText("Save")
         dialog.okButton.setOnClickListener { answer(asked, Answer(LinkedHashSet(asked.chosen), asked.uninstall)) }
@@ -165,7 +180,8 @@ internal object BackportsDialog {
         content.addView(body)
 
         val all = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, "Select all", "Turn off to select none.")
-        content.addView(all)
+        // Pointless for a single backport (one new one after an update).
+        if (asked.choices.size > 1) content.addView(all)
         val rows = ArrayList<Pair<Choice, CheckedSetting>>()
         // Set while switches are flipped here, in case that runs their listeners.
         var syncing = false

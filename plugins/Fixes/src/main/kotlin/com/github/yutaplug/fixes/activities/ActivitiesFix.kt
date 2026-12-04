@@ -5,7 +5,6 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.view.ViewTreeObserver
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -29,6 +28,7 @@ import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.lytefast.flexinput.fragment.FlexInputFragment
+import com.lytefast.flexinput.viewmodel.FlexInputState
 import rx.Subscription
 import java.lang.ref.WeakReference
 import java.util.Collections
@@ -56,11 +56,11 @@ internal class ActivitiesFix :
     /** The rows added to the call controls' expanded lists, to update and take out again. */
     private val controlsRows: MutableSet<TextView> = Collections.newSetFromMap(WeakHashMap())
 
-    /** The chat boxes' buttons, with what keeps each in step with the gift button beside it. */
-    private class ChatButton(val button: View, val gift: View, val listener: ViewTreeObserver.OnGlobalLayoutListener)
+    /** A chat box's button, with the Discord button whose visibility it follows (the gallery button, else gift). */
+    private class ChatButton(val button: View, val leader: View)
 
     /**
-     * The chat box buttons, held weakly: the window's layout listener keeps each one while its screen lives. Held
+     * The chat box buttons, held weakly: the views hold each other only, so a closed chat screen is freed. Held
      * strongly, every chat screen Discord ever made stayed in memory, since a dead screen's button keeps its parent.
      */
     private val chatButtons = ArrayList<WeakReference<ChatButton>>()
@@ -180,6 +180,16 @@ internal class ActivitiesFix :
                 }
             },
         )
+        // Discord's chat box state handler shows or hides its left buttons (gallery, gift) as you start or stop typing.
+        // Following it right there hides this button in the same layout pass: following the next layout instead
+        // drew one frame with the text after the button, then the text jumped left.
+        val stateHandler = Class.forName(FlexInputFragment::class.java.name + "\$d")
+        patcher.patch(
+            stateHandler.declaredMethods.firstOrNull { it.name == "invoke" && it.parameterTypes.singleOrNull() == Any::class.java }
+                ?: stateHandler.getDeclaredMethod("invoke", FlexInputState::class.java),
+            Hook { refreshChatButtons() },
+        )
+
         // Shown only where activities can be played, which changes with the channel and its permissions.
         val refresh = Runnable { refreshChatButtons() }
         val later: Any.() -> Unit = {
@@ -205,10 +215,7 @@ internal class ActivitiesFix :
         ActivityInstances.stop()
         for (button in sheetButtons.values) button.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheetButtons.clear()
-        for (chat in chatButtons.mapNotNull { it.get() }) {
-            chat.gift.viewTreeObserver.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(chat.listener)
-            (chat.button.parent as? ViewGroup)?.removeView(chat.button)
-        }
+        for (chat in chatButtons.mapNotNull { it.get() }) (chat.button.parent as? ViewGroup)?.removeView(chat.button)
         chatButtons.clear()
         for (row in controlsRows) (row.parent as? ViewGroup)?.removeView(row)
         controlsRows.clear()
@@ -295,7 +302,7 @@ internal class ActivitiesFix :
 
     /**
      * A copy of the chat box's gift button, with a controller, right after it. Discord hides its buttons on the left
-     * while you type (the arrow shows instead); this one follows the gift button's visibility, where activities can
+     * while you type (the arrow shows instead); this one hides with them, and shows only where activities can
      * be played.
      */
     private fun addChatButton(root: View) {
@@ -315,10 +322,7 @@ internal class ActivitiesFix :
             StoreStream.getChannelsSelected().selectedChannel?.k()?.let { openSheet(view.context, it) }
         }
         row.addView(button, row.indexOfChild(gift) + 1, params)
-        lateinit var chat: ChatButton
-        val listener = ViewTreeObserver.OnGlobalLayoutListener { refresh(chat) }
-        chat = ChatButton(button, gift, listener)
-        gift.viewTreeObserver.addOnGlobalLayoutListener(listener)
+        val chat = ChatButton(button, row.findViewById(Utils.getResId("gallery_btn", "id")) ?: gift)
         chatButtons.removeAll { it.get() == null }
         chatButtons.add(WeakReference(chat))
         refresh(chat)
@@ -330,10 +334,9 @@ internal class ActivitiesFix :
 
     private fun refresh(chat: ChatButton) {
         val channelId = StoreStream.getChannelsSelected().selectedChannel?.k()
-        // The gift button is hidden while typing, or by Hide gift button: then the left buttons are collapsed or
-        // Discord's own gallery button tells whether they show.
-        val gallery = (chat.gift.parent as? ViewGroup)?.findViewById<View>(Utils.getResId("gallery_btn", "id"))
-        val leftShown = (gallery ?: chat.gift).visibility == View.VISIBLE
+        // Discord hides its left buttons while you type (the gallery button tells, since Hide gift button may hide
+        // the gift button by itself).
+        val leftShown = chat.leader.visibility == View.VISIBLE
         val wanted = if (!isOptionOn(chatHidden) && leftShown && channelId != null && ActivityLauncher.canPlayIn(channelId)) View.VISIBLE else View.GONE
         if (chat.button.visibility != wanted) chat.button.visibility = wanted
     }

@@ -5,7 +5,10 @@ import de.robv.android.xposed.XC_MethodHook
 import java.lang.reflect.Member
 
 /** Tracks one fix's hooks on the plugin's [PatcherAPI], so each fix can be turned off on its own. */
-internal class FixPatcher(private val api: PatcherAPI) {
+internal class FixPatcher(
+    /** Aliucord's patcher itself, for a hook shared by several fixes that outlives any one of them. */
+    val api: PatcherAPI,
+) {
     private val unpatches = ArrayList<Runnable>()
 
     /** Like [PatcherAPI.patch]: failures to find the method are logged, not thrown. */

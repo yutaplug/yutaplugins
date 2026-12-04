@@ -137,9 +137,6 @@ internal object AccountAlerts {
         throw IllegalStateException("Your settings were changed on another device. Try again.")
     }
 
-    /** The badge options' `flags`, read by changing nothing. */
-    fun badgeFlags(): Int = call("PATCH", NOTIFICATION_SETTINGS, JSONObject()).getInt("flags")
-
     fun saveBadgeFlags(flags: Int): Int = call("PATCH", NOTIFICATION_SETTINGS, JSONObject().put("flags", flags)).getInt("flags")
 
     private fun call(method: String, route: String, body: JSONObject?): JSONObject {

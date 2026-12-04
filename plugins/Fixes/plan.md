@@ -20,7 +20,6 @@ Each item says which settings tab (`Category`) it belongs to, what it replaces, 
 
 Each one replaces the standalone plugin of the same name in this repo.
 
-- [ ] **Profile effects**: replaces `ProfileEffects`.
 - [ ] **Playing embeds** (in-app video/media embed players): replaces `PlayEmbeds`.
 - [ ] **New themes** (newer Discord color themes): replaces `NewThemes`.
 - [ ] **Custom typing indicators**: replaces `CustomTypingIndicator`.
@@ -38,6 +37,12 @@ Each is its own fix, off by default.
 
 ## Done
 
+- [x] **Profile effects** (Backports, `profilestyles/`, id `ProfileEffects`, 1.2.0): display name styles and role gradients on names in chat, the member list, DMs and profiles, and profile colors, frames and animated effects on the profile sheet. The ProfileEffects plugin was deleted from the repo.
+- [x] **Profile board** (Backports, `profileboard/`, id `ProfileBoard`, 1.2.0): Profile and Board tabs on profile sheets (in the profile's colors); the board's game widgets with box art and tag chips, and app widgets drawn from each app's widget layout (`/applications/{id}/widget-configs`) and the person's data (`/users/{id}/application-identities`). The ProfileBoard plugin was deleted from the repo.
+- [x] **Member since** (Backports, `membersince/`, id `UserDetails`, also replaces `BetterUserDetails`, 1.2.0): account creation and server join dates after the bio, with a "Last message" option (message search).
+- [x] **View profile pictures** (Other, `profileimages/`, id `ViewProfileImages`, 1.2.0): tap a profile's avatar or banner to open it full screen.
+- [x] **Device status** (Other, `devicestatus/`, id `BetterStatusIndicators`, 1.2.0): status dots show the device someone is on.
+- [x] **New badges** made safe and moved to Essential (1.2.0): only swaps badge icons, no request changes.
 - [x] **Plugin install buttons** (Essential, `plugininstall/PluginInstallFix`, 1.1.25): an Install button under plugin zip attachments (`AttachmentCardSlots`) and a card made from Discord's gift embed under messages linking a plugin zip on GitHub, both installing through `RepoInstaller.installZip`. Only where Aliucord's own menu offers plugins (`InstallSources`).
 - [x] **Install plugins from anywhere** (Other, `plugininstall/InstallAnywhereFix`, id `PluginDownloaderEverywhere`, 1.1.25): install buttons everywhere (with a confirmation for plugins from outside Aliucord's plugin channels), and Aliucord's own menus too (its `PluginDownloader.shouldScanForPlugins`). The PluginDownloaderEverywhere plugin was deleted from the repo.
 - [x] **Square server icons** (Layout, `layout/ServerIconShapeFix`, id `SquareServers`, 1.1.25): server icons, folders and the Direct Messages button as rounded squares, 14dp corners by default (closest to newer Discord's squircle mask), with other corner choices and an unread DMs option. The SquareServers plugin was deleted from the repo.

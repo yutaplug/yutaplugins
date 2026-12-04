@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.28"
+version = "1.2.0"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,20 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.0
+        * Profile effects: new backport. Names show the font, colors and effect people picked (display name styles: gradient, neon, toon, pop) in DMs, the friends list, profiles and the title bar of a DM; a DM in the list shows its colors while it's open. In servers, names keep their role's color in the person's font, and show the role's gradient when its role has two or three colors. Profiles show their two profile colors, their profile frame and their animated profile effect. Each can be turned off in the fix's options. Replaces the ProfileEffects plugin
+        * Notification settings: the badge options load again instead of failing with "Couldn't load the badge settings: Invalid Form Body", since Discord stopped answering the way they were asked for. They now come from Discord's connection and are remembered between restarts
+        * Activities: the chat box's controller button hides together with Discord's own buttons when you start typing, so the text no longer starts after it and then jumps to the left
+        * Channel list spacing: threads now follow the space between channels too
+        * Device status: new (Other). Status dots show the device someone is on (a phone, a computer or a browser) in their status's color. Replaces the BetterStatusIndicators plugin
+        * View profile pictures: new (Other). Tap the avatar or banner in someone's profile to see it in full screen, their server avatar or banner when they have one there. Replaces the ViewProfileImages plugin
+        * Profile board: new backport. Profiles with a board get Profile and Board tabs under their buttons; the Board tab shows the games people put there: their favorite game and games in rotation (each with its comment and tags), the games they like and want to play (with their box art), and app widgets like a Steam profile or anime list with their stats, in the profile's colors. Replaces the ProfileBoard plugin
+        * Member since: new backport. Profiles get a Member Since section after the bio, like newer Discord: when the account was made and, in a server, when they joined it, next to the server's icon. Its "Last message" option adds when they last wrote in that server or DM. Replaces the UserDetails and BetterUserDetails plugins
+        * Paste GIFs into the chat box: a new "After picking a GIF" option closes the GIF picker once a GIF is in the chat box, always or only after picking from search results (which cover the chat box). It stays open by default, as before
+        * Tap tap: new option "Delete only your own messages" (on). With Delete messages on, a double tap only deletes your own messages; other people's messages you could delete as a moderator are replied to instead. Turn it off to delete those too, as before
+        * New badges: back, and safe, now an Essential fix (on by default). It no longer changes how Fixes asks Discord for profiles (that's what could log you out); Aliucord already gets the newer badges itself. It now only shows their icons, like Account Age's, which were blank
+        * Backports popup: when an update brings new backports, the popup appears again with just those, so you can pick whether to turn them on. The backports you already chose stay as they are
+
         # 1.1.28
         * Backports popup: backports whose plugin you kept start off, so Save keeps your plugins instead of disabling them (pressing Later to keep them meant being asked at every start). The popup also says so
 
