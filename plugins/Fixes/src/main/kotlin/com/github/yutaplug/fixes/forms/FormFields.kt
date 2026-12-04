@@ -96,7 +96,10 @@ internal class FormFields(private val context: Context, private val container: L
                 val multi = type == CHECKBOX_GROUP || (type == STRING_SELECT && json.optInt("max_values", 1) > 1)
                 val min = if (type == RADIO_GROUP) 1 else json.optInt("min_values", 1)
                 val max = if (multi) json.optInt("max_values", 25) else 1
-                choices(label, description, type, customId, json.optJSONArray("options") ?: JSONArray(), multi, min, max, required)
+                // A select or checkbox group that allows zero picks can be left empty, whatever `required` says
+                // (bots often mark optional selects only that way).
+                val optional = !required || (type != RADIO_GROUP && json.has("min_values") && min <= 0)
+                choices(label, description, type, customId, json.optJSONArray("options") ?: JSONArray(), multi, min, max, !optional)
             }
             CHECKBOX -> checkbox(label, description, customId, json.optBoolean("default", false))
             else -> unsupported(label, description, type, customId, required)

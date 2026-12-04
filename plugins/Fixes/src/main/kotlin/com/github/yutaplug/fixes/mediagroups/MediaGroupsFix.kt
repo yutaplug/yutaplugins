@@ -30,7 +30,7 @@ internal class MediaGroupsFix :
         "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
             "the bottom, and you can swipe between them. Works with spoilers.",
     ) {
-    override val alsoReplaces get() = listOf("GroupMedia")
+    override val alsoReplaces get() = listOf("GroupMedia", "MosaicFork", "SwipeMediaViewer")
 
     /** The chat rows a grid was added to (weakly, so rows Discord drops can go), for [stop] to clean up. */
     private val gridRows = WeakHashMap<ConstraintLayout, Boolean>()

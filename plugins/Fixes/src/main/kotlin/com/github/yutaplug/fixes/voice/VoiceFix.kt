@@ -5,6 +5,8 @@ import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOption
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -24,10 +26,20 @@ internal class VoiceFix :
         "Makes voice calls, server voice channels, camera video and screen sharing work again, with the " +
             "end-to-end encryption (DAVE) Discord now requires. Also adds the soundboard (its button is in the call " +
             "controls) and voice channel statuses (set yours by tapping the channel name at the top of the call " +
-            "screen). /davevoice shows the connection status.",
+            "screen), and asks for your screen share's resolution and frame rate when you start sharing (up to your " +
+            "screen's own and 60 FPS, instead of always 720p at 30). /davevoice shows the connection status.",
     ) {
     private var channelStatus: ChannelStatus? = null
     private var soundboard: Soundboard? = null
+    private var screenShare: ScreenShareQuality? = null
+
+    override val fixOptions get() = listOf(ScreenShareQuality.ASK)
+    override val fixChoices get() = listOf(ScreenShareQuality.RESOLUTION, ScreenShareQuality.FRAME_RATE)
+
+    // The screen share options are read each time they're used: restarting would drop a call for nothing.
+    override fun onOptionChanged(option: FixOption) {}
+    override fun onChoiceChanged(choice: FixChoice) {}
+
     private val gateways: MutableMap<b.a.q.n0.a, VoiceGateway> = Collections.synchronizedMap(WeakHashMap())
     private val connecting = ThreadLocal<Boolean>()
 
@@ -106,6 +118,7 @@ internal class VoiceFix :
 
         channelStatus = ChannelStatus(patcher, logger).also { it.start() }
         soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
+        screenShare = ScreenShareQuality(patcher, logger, settings).also { it.start() }
     }
 
     override fun stop(context: Context) {
@@ -113,6 +126,8 @@ internal class VoiceFix :
         channelStatus = null
         soundboard?.stop()
         soundboard = null
+        screenShare?.stop()
+        screenShare = null
         plugin.commandsApi.unregisterCommand(COMMAND)
         val list = synchronized(gateways) { ArrayList(gateways.values).also { gateways.clear() } }
         for (g in list) g.close()

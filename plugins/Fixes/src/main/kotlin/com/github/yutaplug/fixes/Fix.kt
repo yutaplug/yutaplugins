@@ -108,7 +108,7 @@ internal abstract class Fix(
             "ReportRaid", "SearchHistoryFix", "ServerDiscovery", "ServerNicknameFix", "ServerSettingsFix",
             "ServerSheetFix", "SettingsFix", "StickerPaste", "SuperReactions", "SwipeToReplyAndEdit", "TapTap", "Time",
             "ValidUser", "VoiceChannelMenu", "VoiceMessages", "ReverseImageSearch", "ReadAll", "RecentProfilePictures",
-            "PluginDownloaderEverywhere", "SquareServers",
+            "PluginDownloaderEverywhere", "SquareServers", "ViewRaw",
         )
     }
 

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.26"
+version = "1.1.27"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.27
+        * View raw messages: new. View Raw in the message menu shows a message's text as it was typed (markdown, mentions and emoji codes included) and all of its data, with buttons to copy either. Replaces the ViewRaw plugin
+        * Voice and video calls: pick your screen share's resolution (480p up to 1440p, or your screen's own) and frame rate (15, 30 or 60 FPS) when you start sharing, like newer Discord, instead of always 720p at 30 FPS. The choice is remembered, and turning off "Ask screen share quality" in the fix's options always uses it
+        * Media groups also replaces the MosaicFork and SwipeMediaViewer plugins
+        * Forms: a dropdown or checkbox list the bot lets you leave empty no longer has to be filled in before the form can be sent
+        * Message apps: on phones where the keyboard already makes room for the Apps menu, its search box no longer leaves a big empty gap above it
+        * Reordering servers no longer crashes the app. Dragging a server could land it on the wrong row when the server list had rows Discord's own list doesn't (the Favorites server, Discover, or another plugin's), and Discord then crashed
+        * Logs: the app's log includes Aliucord's crash reports from the last week (the newest three), so a log shared after a crash shows what crashed. Aliucord saves those crashes itself, so they were missing from the log before
+
         # 1.1.26
         * Backports are now optional: they're off until you turn them on. After updating (or installing), a popup asks which ones you want, with Select all to pick all or none. The ones you had stay picked until you change them. Turning on a backport that replaces a plugin you have disables that plugin, or uninstalls it if you tick the box
         * Less lag and memory use: several fixes kept every chat screen, chat box and emoji tray Discord had made in memory (Plugin install buttons, Emoji skin tones, Activities, Typing Markdown, the @time and @game pickers, Swipe to reply, Fully collapse categories), which made the app slower the longer it ran. Notification settings no longer slows down reading everything Discord sends: the badge options load when you open the page instead

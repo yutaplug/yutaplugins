@@ -128,6 +128,7 @@ import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
+import com.github.yutaplug.fixes.viewraw.ViewRawFix
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
 import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
@@ -138,6 +139,7 @@ class Fixes : Plugin() {
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
         VoiceFix(),
+        ViewRawFix(),
         TextSizeFromAppearance(),
         FriendRequestsFix(),
         SavedSettings(),
@@ -309,6 +311,7 @@ class Fixes : Plugin() {
         turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
         OldAudioLayoutFix.carryOverOption(settings)
         ImageLoadLog.patch(patcher)
+        GuildListDrag.patch(patcher)
 
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
         // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).

@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.content.FileProvider
+import com.aliucord.Constants
 import com.aliucord.PluginManager
 import com.github.yutaplug.fixes.Fixes
 import com.github.yutaplug.fixes.screenrefresh.RefreshLog
@@ -15,8 +16,9 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * The app's log, for the settings' Logs tab: what logcat holds for this app (Android lets an app read its own lines,
- * including those of its process before a crash), after a short summary of the phone, the app and the plugins.
+ * The app's log, for the settings' Logs tab: a short summary of the phone, the app and the plugins, Aliucord's
+ * recent crash files, then what logcat holds for this app (Android lets an app read its own lines, including those of
+ * its process before a crash).
  */
 internal object AppLog {
     private const val PREFIX = "fixes-log"
@@ -40,6 +42,10 @@ internal object AppLog {
         } catch (_: Throwable) {
         }
         append('\n')
+        try {
+            append(crashFiles())
+        } catch (_: Throwable) {
+        }
         append(readLogcat())
         // The screen refresh fix's own record of screens opening and closing, kept across restarts.
         plugin.fixes.filterIsInstance<ScreenRefreshFix>().firstOrNull()?.let { fix ->
@@ -49,6 +55,38 @@ internal object AppLog {
             }
         }
     }
+
+    /**
+     * Aliucord's own crash files, newest first (at most [MAX_CRASHES], from the last [CRASH_DAYS] days). Aliucord's
+     * crash handler catches crashes on the main thread and saves them there, so they never reach logcat: without
+     * these, a log shared after such a crash doesn't show it.
+     */
+    private fun crashFiles(): String {
+        val files = File(Constants.CRASHLOGS_PATH).listFiles { file -> file.isFile && file.name.endsWith(".txt") }
+            ?: return ""
+        val since = System.currentTimeMillis() - CRASH_DAYS * 24L * 60 * 60 * 1000
+        val recent = files.filter { it.lastModified() >= since }.sortedByDescending { it.lastModified() }.take(MAX_CRASHES)
+        if (recent.isEmpty()) return ""
+        val stamp = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US)
+        return buildString {
+            append("--------- Aliucord crashes (newest first)\n")
+            for (file in recent) {
+                append("Crash at ").append(stamp.format(Date(file.lastModified()))).append(" (").append(file.name).append(")\n")
+                val text = try {
+                    file.readText()
+                } catch (error: Throwable) {
+                    "Couldn't read it: $error"
+                }
+                // A crash file is a stack trace; a very long one is cut, the top says what crashed.
+                append(if (text.length > MAX_CRASH_CHARS) text.substring(0, MAX_CRASH_CHARS) + "\n[...]" else text.trimEnd())
+                append("\n\n")
+            }
+        }
+    }
+
+    private const val MAX_CRASHES = 3
+    private const val CRASH_DAYS = 7
+    private const val MAX_CRASH_CHARS = 20_000
 
     private fun readLogcat(): String {
         val process = ProcessBuilder("logcat", "-d", "-v", "threadtime").redirectErrorStream(true).start()

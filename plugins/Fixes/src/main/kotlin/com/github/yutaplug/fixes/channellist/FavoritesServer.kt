@@ -66,9 +66,6 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private var adapter: WeakReference<WidgetGuildListAdapter>? = null
     private var discordItems: List<GuildListItem>? = null
 
-    /** Where the star sits in the adapter's list, or -1 when it isn't shown. */
-    private var starAt = -1
-
     @Volatile private var unreadChannels: Set<Long> = emptySet()
     private var lastSelectedChannel = 0L
     private var menu: WeakReference<View>? = null
@@ -118,7 +115,6 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                 try {
                     call.args[0] = withStar(items)
                 } catch (e: Throwable) {
-                    starAt = -1
                     owner.logger.error("Couldn't add Favorites to the server list", e)
                 }
             },
@@ -171,16 +167,6 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                 }
             },
         )
-        // Drag results come back as positions in the adapter's list, which has the star in it; Discord's list doesn't.
-        patcher.patch(
-            WidgetGuildsList::class.java.getDeclaredMethod("onOperation", WidgetGuildListAdapter.Operation::class.java),
-            PreHook { call ->
-                val at = starAt
-                if (at < 0) return@PreHook
-                val shifted = withoutStar(call.args[0] as WidgetGuildListAdapter.Operation, at)
-                if (shifted == null) call.result = null else call.args[0] = shifted
-            },
-        )
     }
 
     private fun isStar(item: GuildListItem) = item is GuildListItem.GuildItem && item.guild.id == GUILD_ID
@@ -189,13 +175,11 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun withStar(items: List<GuildListItem>): List<GuildListItem> {
         val favorites = if (owner.serverShown()) favoriteChannels() else emptyMap()
         if (favorites.isEmpty()) {
-            starAt = -1
             if (open) main.post { setOpen(false) }
             return items
         }
         val dmButton = items.indexOfFirst { it is GuildListItem.FriendsItem }
         if (dmButton < 0) {
-            starAt = -1
             return items
         }
 
@@ -215,7 +199,6 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         val result = ArrayList<GuildListItem>(items.size + 1)
         for (item in items) result.add(if (open) unselected(item) else item)
         result.add(dmButton + 1, star)
-        starAt = dmButton + 1
         return result
     }
 
@@ -233,26 +216,6 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
             item.isAnyGuildConnectedToStageChannel, item.mentionCount, item.isUnread, item.isTargetedForFolderAddition,
         )
         else -> item
-    }
-
-    /** [operation] with its positions in Discord's list (without the star), or null when it involves the star. */
-    private fun withoutStar(operation: WidgetGuildListAdapter.Operation, at: Int): WidgetGuildListAdapter.Operation? {
-        fun shift(position: Int) = if (position > at) position - 1 else position
-        return when (operation) {
-            is WidgetGuildListAdapter.Operation.MoveAbove -> {
-                if (operation.fromPosition == at || operation.targetPosition == at) return null
-                WidgetGuildListAdapter.Operation.MoveAbove(shift(operation.fromPosition), shift(operation.targetPosition))
-            }
-            is WidgetGuildListAdapter.Operation.MoveBelow -> {
-                if (operation.fromPosition == at || operation.targetPosition == at) return null
-                WidgetGuildListAdapter.Operation.MoveBelow(shift(operation.fromPosition), shift(operation.targetPosition))
-            }
-            is WidgetGuildListAdapter.Operation.TargetOperation -> {
-                if (operation.fromPosition == at || operation.targetPosition == at) return null
-                WidgetGuildListAdapter.Operation.TargetOperation(shift(operation.fromPosition), shift(operation.targetPosition))
-            }
-            else -> operation
-        }
     }
 
     /**
