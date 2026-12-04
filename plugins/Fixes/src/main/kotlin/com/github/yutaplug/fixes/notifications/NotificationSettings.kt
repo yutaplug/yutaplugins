@@ -6,6 +6,8 @@ import android.os.PowerManager
 import android.view.View
 import androidx.core.app.NotificationCompat
 import com.aliucord.Utils
+import com.aliucord.api.GatewayAPI
+import com.aliucord.utils.SerializedName
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.stores.StoreStream
@@ -20,8 +22,10 @@ import com.github.yutaplug.fixes.Fix
  * instead of 126.21's page. It has this device's switches (with "Wake screen for notifications", which 126.21 keeps
  * but never shows or does), the account's options ([AccountSwitch]) and the badge options.
  *
- * The badge options are the `flags` of the account's notification settings, which 126.21 doesn't know: the page asks
- * Discord for them each time it opens (reading them from READY meant hooking every JSON field the app parses).
+ * The badge options are the `flags` of the account's notification settings, which 126.21 doesn't know. Discord has no
+ * way to ask for them (the endpoint only takes a PATCH, and refuses an empty one with "Invalid Form Body"), so they're
+ * read from READY's `notification_settings` and `NOTIFICATION_SETTINGS_UPDATE` through Aliucord's gateway events, and
+ * saved, so they're known at once after a restart or when the fix is turned on between connections.
  */
 internal class NotificationSettings :
     Fix(
@@ -30,10 +34,32 @@ internal class NotificationSettings :
         "The Notifications settings page has newer Discord's options: reactions, friends, events, badges and waking " +
             "the screen.",
     ) {
-    /** The badge `flags`, once known. */
-    @Volatile var badgeFlags: Int? = null
+    /** The badge `flags`, once known (saved, so they outlast a restart). */
+    var badgeFlags: Int?
+        get() = settings.getInt(BADGE_FLAGS_KEY, -1).takeIf { it >= 0 }
+        set(value) = settings.setInt(BADGE_FLAGS_KEY, value ?: -1)
+
+    /** Told on the main thread when the flags change, for the open page. */
+    @Volatile var onBadgeFlags: (() -> Unit)? = null
+
+    @Volatile private var listening = false
+
+    class FlagsJson(@SerializedName("flags") val flags: Int? = null)
+
+    class ReadyFlags(@SerializedName("notification_settings") val notificationSettings: FlagsJson? = null)
+
+    private fun takeFlags(json: FlagsJson?) {
+        val flags = json?.flags ?: return
+        if (!listening || flags == badgeFlags) return
+        badgeFlags = flags
+        Utils.mainThread.post { onBadgeFlags?.invoke() }
+    }
+
     override fun start(context: Context) {
         current = this
+        listening = true
+        GatewayAPI.onEvent("READY", ReadyFlags::class.java) { takeFlags(it.notificationSettings) }
+        GatewayAPI.onEvent("NOTIFICATION_SETTINGS_UPDATE", FlagsJson::class.java) { takeFlags(it) }
         // The Notifications row's tap. A listener the view calls, so ART can't have inlined it anywhere.
         val rowTap = Class.forName(WidgetSettings::class.java.name + "\$onViewBound\$\$inlined\$with\$lambda\$5")
         patcher.patch(
@@ -57,10 +83,21 @@ internal class NotificationSettings :
     }
 
     override fun stop(context: Context) {
+        listening = false
+        onBadgeFlags = null
+        try {
+            val ours = setOf(ReadyFlags::class.java, FlagsJson::class.java)
+            val registered = GatewayAPI::class.java.getMethod("getRegisteredEventListeners").invoke(GatewayAPI) as MutableList<*>
+            val typeOf = Class.forName("com.aliucord.api.GatewayAPI\$RegisteredEventListener").getMethod("getType")
+            registered.removeAll { it != null && typeOf.invoke(it) in ours }
+        } catch (_: Throwable) {
+        }
         if (current === this) current = null
     }
 
     companion object {
+        private const val BADGE_FLAGS_KEY = "notificationsBadgeFlags"
+
         /** The running fix, for the page (which Android can recreate by itself). */
         @Volatile var current: NotificationSettings? = null
             private set

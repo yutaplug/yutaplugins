@@ -11,7 +11,7 @@ import com.github.yutaplug.fixes.FixOption
 
 /**
  * Double-tapping a message in chat replies to it, or edits it when it's yours (or, with "Delete messages", asks to
- * delete it when you can). Taps on a message (its text,
+ * delete it when you can; only when it's yours with "Delete only your own messages"). Taps on a message (its text,
  * attachments and embeds) reach the chat's `onMessageClicked`, which does nothing for a normal message, so two of
  * them on the same message in quick succession make a double tap.
  */
@@ -42,7 +42,15 @@ internal class TapTapFix :
         false,
     )
 
-    override val fixOptions get() = listOf(editOwnOption, keyboardOption, deleteOption)
+    private val deleteOwnOnlyOption = FixOption(
+        "tapTapDeleteOwnOnly",
+        "Delete only your own messages",
+        "With Delete messages on, only your own messages are deleted by a double tap. Others' messages you can " +
+            "delete (as a moderator) are replied to instead.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(editOwnOption, keyboardOption, deleteOption, deleteOwnOnlyOption)
 
     /** Options are read at each double tap. */
     override fun onOptionChanged(option: FixOption) {}
@@ -69,7 +77,10 @@ internal class TapTapFix :
                     return@Hook
                 }
                 lastMessage = 0L
-                if (isOptionOn(deleteOption) && QuickActions.canDelete(message)) {
+                val deletable = isOptionOn(deleteOption) &&
+                    (!isOptionOn(deleteOwnOnlyOption) || QuickActions.isOwn(message)) &&
+                    QuickActions.canDelete(message)
+                if (deletable) {
                     QuickActions.confirmDelete(message, null)
                     return@Hook
                 }

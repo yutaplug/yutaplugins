@@ -1,0 +1,298 @@
+package com.github.yutaplug.fixes.profilestyles
+
+import android.content.Context
+import android.os.Bundle
+import android.view.View
+import android.view.ViewGroup
+import android.widget.TextView
+import com.aliucord.Utils
+import com.aliucord.patcher.Hook
+import android.text.Spannable
+import android.text.style.ForegroundColorSpan
+import com.discord.api.channel.Channel
+import com.discord.databinding.WidgetHomeBinding
+import com.discord.utilities.spans.TypefaceSpanCompat
+import com.discord.widgets.friends.FriendsListViewModel
+import com.discord.widgets.friends.WidgetFriendsListAdapter
+import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.home.WidgetHomeHeaderManager
+import com.discord.widgets.home.WidgetHomeModel
+import com.discord.stores.StoreStream
+import com.discord.widgets.channels.list.WidgetChannelsListAdapter
+import com.discord.widgets.channels.list.items.ChannelListItem
+import com.discord.widgets.channels.list.items.ChannelListItemPrivate
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListAdapter
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHolderMember
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
+import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.chat.list.entries.MessageEntry
+import com.discord.widgets.user.profile.UserProfileHeaderView
+import com.discord.widgets.user.profile.UserProfileHeaderViewModel
+import com.discord.widgets.user.usersheet.WidgetUserSheet
+import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
+import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.ProfileResponses
+
+/**
+ * Newer Discord's profile looks:
+ * - display name styles (a font, and colors with an effect) on names in chat, the member list, DMs and profiles;
+ * - role gradients, on the names of members whose color role has two or three colors;
+ * - profile colors, the profile's two colors behind the profile screen;
+ * - profile frames around it, and profile effects (animations) over it.
+ *
+ * Names are styled after Discord fills each row ([NamePainter]); the profile's looks come from the profile response
+ * ([ProfileLooks], through [ProfileResponses]) and are drawn on the user sheet ([SheetLooks]).
+ */
+internal class ProfileStylesFix :
+    Fix(
+        "ProfileEffects",
+        "Profile effects",
+        "Display name fonts and effects, role gradients, profile colors, profile frames and animated profile " +
+            "effects, like newer Discord.",
+    ) {
+    val nameStyles = FixOption(
+        "profileNameStyles",
+        "Display name styles",
+        "Names in the font, colors and effect each person picked (gradient, neon, toon, pop), in chat, DMs, the " +
+            "friends list and profiles. In servers, only the font, in the role's color. Fonts download the first " +
+            "time they're needed.",
+        true,
+    )
+    val roleGradients = FixOption(
+        "profileRoleGradients",
+        "Role gradients",
+        "Names in their role's gradient, in servers that give a role two or three colors. Takes effect after " +
+            "Discord reconnects.",
+        true,
+    )
+    val profileColors = FixOption("profileThemeColors", "Profile colors", "A profile's two colors behind it.", true)
+    val profileFrames = FixOption("profileFrames", "Profile frames", "The frame around a profile.", true)
+    val profileEffects = FixOption(
+        "profileAnimations",
+        "Profile effects",
+        "The animated effect over a profile.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(nameStyles, roleGradients, profileColors, profileFrames, profileEffects)
+
+    private val sheets = SheetLooks(this)
+    private val onProfile = ProfileResponses.Listener { _, text -> ProfileLooks.take(text) }
+
+    private val chatNameId by lazy { Utils.getResId("chat_list_adapter_item_text_name", "id") }
+    private val memberNameId by lazy { Utils.getResId("channel_members_list_item_name", "id") }
+    private val dmNameId by lazy { Utils.getResId("channels_list_item_private_name", "id") }
+    private val friendNameId by lazy { Utils.getResId("friends_list_item_name", "id") }
+    private val headerNameId by lazy { Utils.getResId("user_profile_header_primary_name", "id") }
+    private val usernameTextId by lazy { Utils.getResId("username_text", "id") }
+
+    override fun start(context: Context) {
+        val names = isOptionOn(nameStyles)
+        val roles = isOptionOn(roleGradients)
+        if (roles) RoleGradients.start(patcher, logger)
+        if (names || roles) patchNames(names, roles)
+        if (isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)) patchProfiles()
+    }
+
+    override fun stop(context: Context) {
+        ProfileResponses.forget(onProfile)
+        sheets.stop()
+        RoleGradients.stop()
+        ProfileLooks.clear()
+        CollectibleItems.clear()
+        NameLooks.clear()
+        StyleFonts.clear()
+    }
+
+    private fun patchNames(names: Boolean, roles: Boolean) {
+        /** The person's own style, from the user object Discord gave the row or else the user store. */
+        fun styleOf(user: Any?, userId: Long): NameLook? =
+            if (names) NameLooks.ofUser(user) ?: NameLooks.ofUserId(userId) else null
+
+        /**
+         * A name in a server: only the font of the person's style, in their role's color (its gradient if it has
+         * one, else Discord's own role color), like newer Discord. Elsewhere, the whole style.
+         */
+        fun lookOf(user: Any?, userId: Long, guildId: Long, roleIds: () -> List<Long>?): NameLook? {
+            val style = styleOf(user, userId)
+            if (guildId == 0L) return style
+            val gradient = if (roles) NameLooks.ofRoles(guildId, roleIds()) else null
+            val font = style?.fontId ?: 0
+            return when {
+                gradient != null -> if (font != 0) NameLook(font, NameLook.ROLE, gradient.colors) else gradient
+                font != 0 -> style?.fontOnly()
+                else -> null
+            }
+        }
+
+        // Chat: the author's name above a message.
+        patcher.patch(
+            WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val entry = call.args[1] as? MessageEntry ?: return@Hook
+                val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
+                val name = row.findViewById<TextView>(chatNameId) ?: return@Hook
+                if (name.visibility != View.VISIBLE) return@Hook
+                val author = entry.message.author
+                val member = entry.author
+                NamePainter.paint(name, lookOf(author, author?.id ?: 0L, member?.guildId ?: 0L) { member?.roles })
+            },
+        )
+
+        // The member list.
+        patcher.patch(
+            ChannelMembersListViewHolderMember::class.java.getDeclaredMethod(
+                "bind",
+                ChannelMembersListAdapter.Item.Member::class.java,
+                Function0::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[0] as ChannelMembersListAdapter.Item.Member
+                val row = (call.thisObject as ChannelMembersListViewHolderMember).itemView
+                val name = row.findViewById<View>(memberNameId)?.findViewById<TextView>(usernameTextId) ?: return@Hook
+                val guildId = item.guildId ?: 0L
+                val userId = item.userId
+                NamePainter.paint(name, lookOf(null, userId, guildId) { NameLooks.rolesOf(guildId, userId) })
+            },
+        )
+
+        if (!names) return
+
+        // DMs: a direct message's name (not a group's). Its colors only show while it's the open DM, like newer
+        // Discord; otherwise only its font.
+        patcher.patch(
+            WidgetChannelsListAdapter.ItemChannelPrivate::class.java.getDeclaredMethod(
+                "onConfigure",
+                Integer.TYPE,
+                ChannelListItem::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[1] as? ChannelListItemPrivate ?: return@Hook
+                val row = (call.thisObject as WidgetChannelsListAdapter.ItemChannelPrivate).itemView
+                val name = row.findViewById<TextView>(dmNameId) ?: return@Hook
+                val look = dmRecipientLook(item.channel)
+                NamePainter.paint(name, if (item.selected) look else look?.fontOnly())
+            },
+        )
+
+        // The open DM's name in the chat's title bar.
+        patcher.patch(
+            WidgetHomeHeaderManager::class.java.getDeclaredMethod(
+                "configure",
+                WidgetHome::class.java,
+                WidgetHomeModel::class.java,
+                WidgetHomeBinding::class.java,
+            ),
+            Hook { call ->
+                val home = call.args[0] as WidgetHome
+                val title = home.actionBarTitleLayout?.title ?: return@Hook
+                val channel = (call.args[1] as WidgetHomeModel).channel
+                NamePainter.paint(title, channel?.let { dmRecipientLook(it) })
+            },
+        )
+
+        // The friends list, and pending friend requests.
+        patcher.patch(
+            WidgetFriendsListAdapter.ItemUser::class.java.getDeclaredMethod(
+                "onConfigure",
+                Integer.TYPE,
+                FriendsListViewModel.Item::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[1] as? FriendsListViewModel.Item.Friend ?: return@Hook
+                val row = (call.thisObject as WidgetFriendsListAdapter.ItemUser).itemView
+                val name = row.findViewById<TextView>(friendNameId) ?: return@Hook
+                NamePainter.paint(name, styleOf(item.user, item.user.id))
+            },
+        )
+        patcher.patch(
+            WidgetFriendsListAdapter.ItemPendingUser::class.java.getDeclaredMethod(
+                "onConfigure",
+                Integer.TYPE,
+                FriendsListViewModel.Item::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[1] as? FriendsListViewModel.Item.PendingFriendRequest ?: return@Hook
+                val row = (call.thisObject as WidgetFriendsListAdapter.ItemPendingUser).itemView
+                val name = row.findViewById<TextView>(friendNameId) ?: return@Hook
+                NamePainter.paint(name, styleOf(item.user, item.user.id))
+            },
+        )
+
+        // Profiles: the name under the avatar. Profiles don't show role colors, so only the person's own style.
+        patcher.patch(
+            UserProfileHeaderView::class.java.getDeclaredMethod(
+                "updateViewState",
+                UserProfileHeaderViewModel.ViewState.Loaded::class.java,
+            ),
+            Hook { call ->
+                val state = call.args[0] as UserProfileHeaderViewModel.ViewState.Loaded
+                val header = call.thisObject as View
+                val name = header.findViewById<View>(headerNameId)?.findViewById<TextView>(usernameTextId) ?: return@Hook
+                val user = state.user
+                val look = NameLooks.ofUserId(user.id) ?: NameLooks.ofUser(user)
+                if (look != null) dropNameSpans(name, look)
+                NamePainter.paint(name, look)
+            },
+        )
+    }
+
+    /** The style of a direct message's other person; null for groups and server channels. */
+    private fun dmRecipientLook(channel: Channel): NameLook? {
+        if (channel.D() != Channel.DM) return null
+        val recipient = channel.z()?.firstOrNull() ?: return null
+        return NameLooks.ofUserId(recipient.id) ?: NameLooks.ofUser(recipient)
+    }
+
+    /**
+     * The profile's name is text with Discord's font and color as spans over it (`getSpannableForUserNameWithDiscrim`),
+     * which win over the view's own typeface and color. Discord builds that text again on every update, so its spans
+     * only need taking out, not putting back.
+     */
+    private fun dropNameSpans(name: TextView, look: NameLook) {
+        val text = name.text as? Spannable ?: return
+        if (look.fontId != 0) {
+            for (span in text.getSpans(0, text.length, TypefaceSpanCompat::class.java)) text.removeSpan(span)
+        }
+        if (look.colors.isNotEmpty()) {
+            for (span in text.getSpans(0, text.length, ForegroundColorSpan::class.java)) text.removeSpan(span)
+        }
+    }
+
+    private fun patchProfiles() {
+        ProfileResponses.listen(patcher.api, onProfile)
+        sheets.start()
+        patcher.patch(
+            WidgetUserSheet::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
+            Hook { call ->
+                try {
+                    sheets.attach(call.args[0] as View, (call.thisObject as WidgetUserSheet).arguments)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add profile looks", e)
+                }
+            },
+        )
+        // Each update of the sheet can show sections that weren't there yet (activity, server, admin actions).
+        if (isOptionOn(profileColors)) {
+            patcher.patch(
+                WidgetUserSheet::class.java.getDeclaredMethod(
+                    "configureUI",
+                    WidgetUserSheetViewModel.ViewState::class.java,
+                ),
+                Hook { call ->
+                    val root = (call.thisObject as WidgetUserSheet).view as? ViewGroup ?: return@Hook
+                    sheets.paintSections(root.getChildAt(0) ?: return@Hook)
+                },
+            )
+        }
+        // Discord sets the banner's color again once the profile has loaded.
+        patcher.patch(
+            UserProfileHeaderView::class.java.getDeclaredMethod(
+                "updateBannerColor",
+                UserProfileHeaderViewModel.ViewState.Loaded::class.java,
+            ),
+            Hook { call -> sheets.paintHeader(call.thisObject as View) },
+        )
+    }
+}

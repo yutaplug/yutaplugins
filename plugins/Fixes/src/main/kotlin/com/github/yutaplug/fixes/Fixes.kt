@@ -6,6 +6,7 @@ import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.api.CommandsAPI
 import com.aliucord.api.SettingsAPI
 import com.aliucord.entities.Plugin
+import com.github.yutaplug.fixes.devicestatus.DeviceStatusFix
 import com.github.yutaplug.fixes.activities.ActivitiesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
@@ -56,6 +57,9 @@ import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
 import com.github.yutaplug.fixes.logs.DebugPageSwapFix
 import com.github.yutaplug.fixes.logs.ImageLoadLog
 import com.github.yutaplug.fixes.markdown.MarkdownLook
+import com.github.yutaplug.fixes.membersince.MemberSinceFix
+import com.github.yutaplug.fixes.profileboard.ProfileBoardFix
+import com.github.yutaplug.fixes.profileimages.ProfileImagesFix
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
@@ -73,6 +77,7 @@ import com.github.yutaplug.fixes.newemojis.NewEmojisFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
+import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
 import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
@@ -139,6 +144,7 @@ class Fixes : Plugin() {
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
         VoiceFix(),
+        NewBadgesFix(),
         ViewRawFix(),
         TextSizeFromAppearance(),
         FriendRequestsFix(),
@@ -184,7 +190,7 @@ class Fixes : Plugin() {
         OlderMessagesScrollFix(),
     )
 
-    /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog]. */
+    /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog], and again for new ones. */
     private val backports: List<Fix> = listOf(
         ModernMarkdown(),
         DiscordLinkMentions(),
@@ -228,6 +234,9 @@ class Fixes : Plugin() {
         SkinTonesFix(),
         MediaGroupsFix(),
         CallTimeFix(),
+        ProfileStylesFix(),
+        MemberSinceFix(),
+        ProfileBoardFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -237,7 +246,6 @@ class Fixes : Plugin() {
         SearchMessageMenuFix(),
         MediaDimFix(),
         ChannelListScroll(),
-        NewBadgesFix(),
         ExpandedSheetsFix(),
         VideoZoomFix(),
         // Was Essential; made optional and off for everyone.
@@ -256,6 +264,8 @@ class Fixes : Plugin() {
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
         InstallAnywhereFix(),
+        DeviceStatusFix(),
+        ProfileImagesFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -394,10 +404,10 @@ class Fixes : Plugin() {
     /**
      * Backports are off until turned on, and asked about once ([BackportsDialog]). Whoever updates from a version where
      * they were on by default keeps the ones they had: those are saved as turned on, so nothing changes until they
-     * answer. Returns whether to ask.
+     * answer. Once answered, it's asked again only for backports added since ([newBackports]). Returns whether to ask.
      */
     private fun prepareBackportsQuestion(): Boolean {
-        if (settings.getBool(BACKPORTS_ASKED, false)) return false
+        if (settings.getBool(BACKPORTS_ASKED, false)) return newBackports().isNotEmpty()
         // Every earlier version saved this on its first start.
         val updating = settings.exists(MARKDOWN_MIGRATED)
         if (!settings.getBool(BACKPORTS_KEPT, false)) {
@@ -408,13 +418,26 @@ class Fixes : Plugin() {
         return true
     }
 
+    /**
+     * Backports nobody chose on or off yet: added in an update after the question was answered. Save stores a choice
+     * for every backport it offers, and so does a switch in the settings, so a backport without one is new.
+     */
+    private fun newBackports(): List<Fix> =
+        backports.filter { it.disabledReason == null && !settings.exists(enabledKey(it)) }
+
     private fun askBackports() {
-        val offered = backports.filter { it.disabledReason == null }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        val onlyNew = settings.getBool(BACKPORTS_ASKED, false)
+        val offered = (if (onlyNew) newBackports() else backports.filter { it.disabledReason == null })
+            .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
+        if (offered.isEmpty()) {
+            if (waiting.isNotEmpty()) askToReplace()
+            return
+        }
         val choices = offered.map { BackportsDialog.Choice(it, enabledReplaced(it)) }
         // What's actually running: a backport whose plugin is still enabled never ran (the plugin was kept, often with
         // "Don't ask again"), so it starts off, and Save keeps that plugin instead of disabling it.
         val picked = offered.filter { isFixEnabled(it) && enabledReplaced(it).isEmpty() }.toSet()
-        BackportsDialog.ask(choices, picked, uninstallReplaced) { answer ->
+        BackportsDialog.ask(choices, picked, uninstallReplaced, onlyNew) { answer ->
             if (answer != null && running) answerBackports(answer, offered)
             // Later (or closed): asked again next start, with what's on now.
             if (running && waiting.isNotEmpty()) askToReplace()

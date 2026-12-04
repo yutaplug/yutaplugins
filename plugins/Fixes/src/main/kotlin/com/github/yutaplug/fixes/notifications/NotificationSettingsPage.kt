@@ -75,6 +75,7 @@ class NotificationSettingsPage : SettingsPage() {
         // Leaving soon after a change: send it now.
         send()
         open = false
+        NotificationSettings.current?.onBadgeFlags = null
         super.onDestroyView()
     }
 
@@ -191,17 +192,13 @@ class NotificationSettingsPage : SettingsPage() {
         linearLayout.addView(row)
     }
 
-    /** The badge flags, from Discord (the last ones known show meanwhile). */
+    /**
+     * The badge flags come from the gateway (Discord can't be asked for them): follow their changes while the page is
+     * open. Until a connection has told them, the rows stay off.
+     */
     private fun loadBadges() {
         val fix = NotificationSettings.current ?: return
-        Utils.threadPool.execute {
-            try {
-                fix.badgeFlags = AccountAlerts.badgeFlags()
-            } catch (e: Throwable) {
-                Utils.mainThread.post { Utils.showToast("Couldn't load the badge settings: ${e.message}", true) }
-            }
-            Utils.mainThread.post { showBadges() }
-        }
+        fix.onBadgeFlags = { if (open) showBadges() }
     }
 
     private fun setBadge(flag: Int, on: Boolean) {

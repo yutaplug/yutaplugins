@@ -3,6 +3,8 @@ package com.github.yutaplug.fixes.layout
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
+import android.widget.Space
+import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
@@ -14,7 +16,8 @@ import java.util.WeakHashMap
 /**
  * Less space in the channel list, set apart for categories and for channels: each row's own space above and below
  * (Discord's padding and margins in `widget_channels_list_item_category` and the channel rows) is scaled down. Applied
- * every time a row is drawn, from the row's original spacing, so changing a choice shows at once.
+ * every time a row is drawn, from the row's original spacing, so changing a choice shows at once. Threads follow the
+ * channels' choice.
  */
 internal class ChannelSpacingFix :
     Fix(
@@ -29,6 +32,11 @@ internal class ChannelSpacingFix :
 
     /** Each row's spacing as Discord made it: top padding, bottom padding, top margin, bottom margin. */
     private val original = WeakHashMap<View, IntArray>()
+
+    /** Each gap's height as Discord made it (the space under a thread row). */
+    private val heights = WeakHashMap<View, Int>()
+
+    private val threadContentId by lazy { Utils.getResId("channels_item_thread_content", "id") }
 
     override fun start(context: Context) {
         ChannelListParts.watchList(patcher)
@@ -47,6 +55,26 @@ internal class ChannelSpacingFix :
                 },
             )
         }
+        // Thread rows keep their space inside: their content's padding and a gap under it. Their connecting line is
+        // as tall as the row, so it stays joined.
+        patcher.patch(
+            WidgetChannelsListAdapter.ItemChannelThread::class.java.getDeclaredMethod(
+                "onConfigure",
+                Int::class.javaPrimitiveType,
+                ChannelListItem::class.java,
+            ),
+            Hook { call ->
+                val row = (call.thisObject as androidx.recyclerview.widget.RecyclerView.ViewHolder).itemView as? ViewGroup
+                    ?: return@Hook
+                val percent = percentOf(channelChoice)
+                row.findViewById<View>(threadContentId)?.let { scale(it, percent) }
+                var index = 0
+                while (index < row.childCount) {
+                    val child = row.getChildAt(index++)
+                    if (child is Space) scaleHeight(child, percent)
+                }
+            },
+        )
         ChannelListParts.refreshList()
     }
 
@@ -54,6 +82,13 @@ internal class ChannelSpacingFix :
         // Rows on screen get their own spacing back; the list redraws them.
         for ((row, spacing) in original.entries.toList()) restore(row, spacing)
         original.clear()
+        for ((gap, height) in heights.entries.toList()) {
+            gap.layoutParams?.let {
+                it.height = height
+                gap.layoutParams = it
+            }
+        }
+        heights.clear()
         ChannelListParts.refreshList()
     }
 
@@ -80,6 +115,17 @@ internal class ChannelSpacingFix :
                 params.bottomMargin = marginBottom
                 row.layoutParams = params
             }
+        }
+    }
+
+    /** A gap's height, scaled from Discord's. */
+    private fun scaleHeight(gap: View, percent: Int) {
+        val params = gap.layoutParams ?: return
+        val own = heights.getOrPut(gap) { params.height }
+        val height = own * percent / 100
+        if (params.height != height) {
+            params.height = height
+            gap.layoutParams = params
         }
     }
 
