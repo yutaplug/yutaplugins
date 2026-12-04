@@ -411,7 +411,9 @@ class Fixes : Plugin() {
     private fun askBackports() {
         val offered = backports.filter { it.disabledReason == null }.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })
         val choices = offered.map { BackportsDialog.Choice(it, enabledReplaced(it)) }
-        val picked = offered.filter { isFixEnabled(it) }.toSet()
+        // What's actually running: a backport whose plugin is still enabled never ran (the plugin was kept, often with
+        // "Don't ask again"), so it starts off, and Save keeps that plugin instead of disabling it.
+        val picked = offered.filter { isFixEnabled(it) && enabledReplaced(it).isEmpty() }.toSet()
         BackportsDialog.ask(choices, picked, uninstallReplaced) { answer ->
             if (answer != null && running) answerBackports(answer, offered)
             // Later (or closed): asked again next start, with what's on now.

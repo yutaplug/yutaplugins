@@ -148,8 +148,9 @@ internal object BackportsDialog {
         val body = dialog.body
         body.text = "Backports bring features from newer Discord to this version. They're now optional: only the " +
             "ones you pick here are turned on. You can change them any time in Fixes' settings, under Backports.\n\n" +
-            "⚠ Some backports replace a plugin you have. Turning one of those on disables that plugin (or " +
-            "uninstalls it, if you tick the box at the end), since the two can't run together."
+            "⚠ Some backports replace a plugin you have. Your plugins stay as they are unless you turn on the " +
+            "backport that replaces one: that disables the plugin (or uninstalls it, if you tick the box at the " +
+            "end), since the two can't run together. Save once and you won't be asked again."
 
         dialog.okButton.setText("Save")
         dialog.okButton.setOnClickListener { answer(asked, Answer(LinkedHashSet(asked.chosen), asked.uninstall)) }
@@ -171,7 +172,7 @@ internal object BackportsDialog {
         fun allPicked() = asked.choices.all { it.fix in asked.chosen }
         all.isChecked = allPicked()
         for (choice in asked.choices) {
-            val note = if (choice.plugins.isEmpty()) "" else "\nReplaces ${choice.plugins.joinToString(", ")}, which will be disabled."
+            val note = if (choice.plugins.isEmpty()) "" else "\nReplaces ${choice.plugins.joinToString(", ")}: turning this on disables it."
             val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, choice.fix.title, choice.fix.description + note)
             row.isChecked = choice.fix in asked.chosen
             row.setOnCheckedListener { on ->

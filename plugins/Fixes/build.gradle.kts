@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.1.27"
+version = "1.1.28"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.1.28
+        * Backports popup: backports whose plugin you kept start off, so Save keeps your plugins instead of disabling them (pressing Later to keep them meant being asked at every start). The popup also says so
+
         # 1.1.27
         * View raw messages: new. View Raw in the message menu shows a message's text as it was typed (markdown, mentions and emoji codes included) and all of its data, with buttons to copy either. Replaces the ViewRaw plugin
         * Voice and video calls: pick your screen share's resolution (480p up to 1440p, or your screen's own) and frame rate (15, 30 or 60 FPS) when you start sharing, like newer Discord, instead of always 720p at 30 FPS. The choice is remembered, and turning off "Ask screen share quality" in the fix's options always uses it
