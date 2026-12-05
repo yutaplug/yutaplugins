@@ -120,6 +120,8 @@ import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
 import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
+import com.github.yutaplug.fixes.mainprofile.MainProfileFix
+import com.github.yutaplug.fixes.serverbanners.HideServerBannersFix
 import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
@@ -188,6 +190,7 @@ class Fixes : Plugin() {
         DebugPageSwapFix(),
         RoleHeaderNames(),
         OlderMessagesScrollFix(),
+        MainProfileFix(),
     )
 
     /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog], and again for new ones. */
@@ -266,6 +269,7 @@ class Fixes : Plugin() {
         InstallAnywhereFix(),
         DeviceStatusFix(),
         ProfileImagesFix(),
+        HideServerBannersFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */

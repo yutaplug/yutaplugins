@@ -37,6 +37,9 @@ Each is its own fix, off by default.
 
 ## Done
 
+- [x] **View main profile** (Essential, `mainprofile/`, id `MainProfile`, 1.2.2): View Main Profile in the ⋮ menu of a server profile reopens the profile sheet without a server or channel.
+- [x] **Hide server banners** (Other, `serverbanners/`, id `HideServerBanners`, 1.2.2): the profile header gets a copy of the member without its banner, so it shows the main banner (not in your own profile editor).
+- [x] **Display name colors on reused rows** (1.2.2): `NamePainter` told its own color from Discord's by value, and dark theme's default name color is the same white it draws gradients in, so the next person in a reused row got the previous person's role color. What it sets is now recognized by identity.
 - [x] **Profile effects** (Backports, `profilestyles/`, id `ProfileEffects`, 1.2.0): display name styles and role gradients on names in chat, the member list, DMs and profiles, and profile colors, frames and animated effects on the profile sheet. The ProfileEffects plugin was deleted from the repo.
 - [x] **Profile board** (Backports, `profileboard/`, id `ProfileBoard`, 1.2.0): Profile and Board tabs on profile sheets (in the profile's colors); the board's game widgets with box art and tag chips, and app widgets drawn from each app's widget layout (`/applications/{id}/widget-configs`) and the person's data (`/users/{id}/application-identities`). The ProfileBoard plugin was deleted from the repo.
 - [x] **Member since** (Backports, `membersince/`, id `UserDetails`, also replaces `BetterUserDetails`, 1.2.0): account creation and server join dates after the bio, with a "Last message" option (message search).

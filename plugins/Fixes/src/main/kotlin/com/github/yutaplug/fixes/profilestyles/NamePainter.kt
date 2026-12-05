@@ -39,14 +39,30 @@ internal class NameLook(val fontId: Int, val effect: Int, val colors: IntArray) 
  * the view's typeface, colors are a shader or the text color, and glows and drop shadows are its shadow layer. The
  * desktop app's strokes and animations aren't drawn: names are redrawn on every chat row, so they stay cheap.
  *
- * Rows are reused, so painting with no look undoes everything a previous row's look changed.
+ * Rows are reused, so painting with no look undoes everything a previous row's look changed. What this set is
+ * recognized by identity, never by value: Discord's default name color in the dark theme is pure white, the same
+ * white this draws gradients in, so comparing colors put a previous row's role color back on the next person.
  */
 internal object NamePainter {
-    /** What a view had before it was painted, and its current look; kept in the view's own tag. */
-    private class Painted(val typeface: Typeface?, val letterSpacing: Float) {
+    /**
+     * A view's look, what this set on it, and Discord's own values to go back to; kept in the view's own tag. Discord
+     * sets the name's color again for each row it binds, so its values are taken again whenever the view no longer
+     * holds this painter's own.
+     */
+    private class Painted {
         var look: NameLook? = null
+        var discordFace: Typeface? = null
+        var discordSpacing = 0f
         var discordColors: ColorStateList? = null
-        var ownColor = 0
+
+        /** The font this set, or null while the view has Discord's. */
+        var ownFace: Typeface? = null
+
+        /** The letter spacing this set, or NaN while the view has Discord's. */
+        var ownSpacing = Float.NaN
+
+        /** The colors this set: a list of its own, never `ColorStateList.valueOf`'s shared ones. Null: Discord's. */
+        var ownColors: ColorStateList? = null
     }
 
     private val tagKey get() = TagKeys.painted
@@ -57,43 +73,73 @@ internal object NamePainter {
             if (painted != null) restore(view, painted)
             return
         }
-        val state = painted ?: Painted(view.typeface, view.letterSpacing).also { view.setTag(tagKey, it) }
-        // A color that isn't the one this painted last is Discord's, set for this row: it's what to go back to.
-        if (state.discordColors == null || view.currentTextColor != state.ownColor) state.discordColors = view.textColors
+        val state = painted ?: Painted().also { view.setTag(tagKey, it) }
+        takeDiscords(view, state)
         state.look = look
         draw(view, state, look)
+    }
+
+    /** Remembers what the view has that isn't this painter's, i.e. what Discord set for the row it now shows. */
+    private fun takeDiscords(view: TextView, state: Painted) {
+        if (state.ownFace == null || view.typeface !== state.ownFace) {
+            state.discordFace = view.typeface
+            state.ownFace = null
+        }
+        if (state.ownSpacing.isNaN() || view.letterSpacing != state.ownSpacing) {
+            state.discordSpacing = view.letterSpacing
+            state.ownSpacing = Float.NaN
+        }
+        if (state.ownColors == null || view.textColors !== state.ownColors) {
+            state.discordColors = view.textColors
+            state.ownColors = null
+        }
     }
 
     /** Draws a view again with its look, e.g. once its font has downloaded. */
     fun repaint(view: TextView) {
         val state = view.getTag(tagKey) as? Painted ?: return
-        draw(view, state, state.look ?: return)
+        val look = state.look ?: return
+        takeDiscords(view, state)
+        draw(view, state, look)
     }
 
+    /** Puts back only what still is this painter's: what Discord set for the new row stays. */
     private fun restore(view: TextView, state: Painted) {
         view.setTag(tagKey, null)
-        if (view.typeface !== state.typeface) view.typeface = state.typeface
-        if (view.letterSpacing != state.letterSpacing) view.letterSpacing = state.letterSpacing
+        val face = state.ownFace
+        if (face != null && view.typeface === face) view.typeface = state.discordFace
+        val spacing = state.ownSpacing
+        if (!spacing.isNaN() && view.letterSpacing == spacing) view.letterSpacing = state.discordSpacing
+        val own = state.ownColors
+        if (own != null && view.textColors === own) state.discordColors?.let { view.setTextColor(it) }
         view.paint.shader = null
         view.setShadowLayer(0f, 0f, 0f, 0)
-        val colors = state.discordColors
-        if (colors != null && view.currentTextColor == state.ownColor) view.setTextColor(colors)
         view.invalidate()
     }
 
     private fun draw(view: TextView, state: Painted, look: NameLook) {
         val face = if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null
-        val wantedFace = face ?: state.typeface
-        if (view.typeface !== wantedFace) view.typeface = wantedFace
-        val spacing = state.letterSpacing + if (face != null) StyleFonts.letterSpacing(look.fontId) else 0f
-        if (view.letterSpacing != spacing) view.letterSpacing = spacing
+        if (face != null) {
+            if (view.typeface !== face) view.typeface = face
+            state.ownFace = face
+            val spacing = state.discordSpacing + StyleFonts.letterSpacing(look.fontId)
+            if (view.letterSpacing != spacing) view.letterSpacing = spacing
+            state.ownSpacing = spacing
+        } else {
+            // No font (or not downloaded yet): Discord's.
+            if (state.ownFace != null) view.typeface = state.discordFace
+            state.ownFace = null
+            if (!state.ownSpacing.isNaN()) view.letterSpacing = state.discordSpacing
+            state.ownSpacing = Float.NaN
+        }
 
         val colors = look.colors
         if (colors.isEmpty()) {
             // Only a font: Discord's color stays.
             view.paint.shader = null
             view.setShadowLayer(0f, 0f, 0f, 0)
-            state.ownColor = view.currentTextColor
+            if (state.ownColors != null) state.discordColors?.let { view.setTextColor(it) }
+            state.ownColors = null
             view.invalidate()
             return
         }
@@ -141,8 +187,13 @@ internal object NamePainter {
             else -> color = look.main
         }
         view.paint.shader = shader
-        state.ownColor = color
-        if (view.currentTextColor != color) view.setTextColor(color)
+        val own = state.ownColors
+        if (own == null || own.defaultColor != color) {
+            // A list of its own, so it's never mistaken for Discord's (setTextColor(Int) shares cached lists).
+            val mine = ColorStateList(arrayOf(IntArray(0)), intArrayOf(color))
+            state.ownColors = mine
+            view.setTextColor(mine)
+        }
         view.setShadowLayer(shadowRadius, 0f, shadowY, shadowColor)
         view.invalidate()
     }
