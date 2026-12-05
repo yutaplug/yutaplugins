@@ -20,9 +20,9 @@ import com.github.yutaplug.fixes.ThemeUi
  * following the chain from the name, so views other plugins put into it (like Aliucord's server tag) move too.
  * Every changed value is saved first and put back when the row shows a name that fits.
  *
- * One per header, kept as the name's tag (the view holds it, never the other way round). Whether a name fits is
- * worked out from the widths of its text and of the views in its line, the same in both layouts, so a row never
- * flips back and forth.
+ * One per header, kept as the name's tag and listening to the header's layout (the views hold it, never the other way
+ * round). Whether a name fits is worked out from the widths of its text and of the views in its line, the same in
+ * both layouts, so a row never flips back and forth.
  */
 internal class NameFit private constructor(private val name: TextView) : View.OnLayoutChangeListener {
     /** One view's constraints as they were before the split, to put back. */
@@ -232,7 +232,10 @@ internal class NameFit private constructor(private val name: TextView) : View.On
                 if (!fit || name.parent !is ConstraintLayout) return
                 fitter = NameFit(name)
                 name.setTag(key, fitter)
-                name.addOnLayoutChangeListener(fitter)
+                // On the header, not the name: the header calls it once all its views are laid out, so the time and
+                // tags have their new widths. The name is laid out before them, and other plugins (Pronouns in
+                // chat, Timezones) make the time much longer, so deciding there used the old, shorter width.
+                (name.parent as ViewGroup).addOnLayoutChangeListener(fitter)
             }
             fitter.enabled = fit
             // Off: back to Discord's layout. On: checked again at the next layout, with this row's name.
