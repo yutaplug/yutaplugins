@@ -50,7 +50,24 @@ internal class MemberSinceFix :
         false,
     )
 
-    override val fixOptions get() = listOf(lastMessage)
+    private val dayCount = FixOption(
+        "memberSinceDays",
+        "Number of days",
+        "Also shows how many days ago each date was, like \"Sep 22, 2020 (2,265 days)\". When the section shows " +
+            "how long ago instead (tap it), it counts in days too: \"2,265 days ago\".",
+        false,
+    )
+
+    override val fixOptions get() = listOf(lastMessage, dayCount)
+
+    /** Shown again from the saved settings on the next update, so the sections aren't remade. */
+    override fun onOptionChanged(option: com.github.yutaplug.fixes.FixOption) {
+        if (option === dayCount) {
+            for (ref in made) ((ref.get()?.tag) as? Section)?.let { render(it) }
+        } else {
+            super.onOptionChanged(option)
+        }
+    }
 
     /** The sections made, to take them out again when the fix stops. Weak: closed sheets mustn't stay. */
     private val made = ArrayList<WeakReference<View>>()
@@ -95,6 +112,7 @@ internal class MemberSinceFix :
 
     /** The section's views, kept as its root's tag, and the times it shows (so a tap can show them the other way). */
     private class Section(
+        val card: androidx.cardview.widget.CardView?,
         val created: TextView,
         val guildIcon: FrameLayout,
         val joined: TextView,
@@ -122,9 +140,22 @@ internal class MemberSinceFix :
         section.lastAt?.let { section.last.text = lastText(it) }
     }
 
-    /** A day ([withTime] false) or a day and time, or how long ago it was. */
-    private fun moment(millis: Long, withTime: Boolean) =
-        if (relative) ago(millis) else if (withTime) time(millis) else day(millis)
+    /** A day ([withTime] false) or a day and time, or how long ago it was; in days too with "Number of days". */
+    private fun moment(millis: Long, withTime: Boolean): String {
+        val days = isOptionOn(dayCount)
+        if (relative) return if (days && !withTime) daysAgo(millis) + " ago" else ago(millis)
+        val date = if (withTime) time(millis) else day(millis)
+        return if (days && !withTime) "$date (${daysAgo(millis)})" else date
+    }
+
+    /** "2,265 days", "1 day", "0 days": whole days since [millis]. */
+    private fun daysAgo(millis: Long): String {
+        val days = Math.max(0L, (System.currentTimeMillis() - millis) / 86_400_000L)
+        val format = countFormat ?: java.text.NumberFormat.getIntegerInstance().also { countFormat = it }
+        return format.format(days) + if (days == 1L) " day" else " days"
+    }
+
+    private var countFormat: java.text.NumberFormat? = null
 
     /** "3 years ago", "5 months ago", "12 days ago"… the biggest whole unit. */
     private fun ago(millis: Long): String {
@@ -143,6 +174,7 @@ internal class MemberSinceFix :
     private fun show(root: View, state: WidgetUserSheetViewModel.ViewState.Loaded) {
         val content = root.findViewById<LinearLayout>(Utils.getResId("user_sheet_content", "id")) ?: return
         val section = sectionIn(content) ?: build(content) ?: return
+        matchAboutMe(content, section)
         val user = state.user
 
         val joinedAt = state.guildMember?.joinedAt?.g() ?: 0L
@@ -173,6 +205,20 @@ internal class MemberSinceFix :
             val target = WeakReference(section)
             Utils.threadPool.execute { lookUp(search, target) }
         }
+    }
+
+    /**
+     * The card in About Me's color. Profile effects paints the sheet's cards in the profile's colors on each update,
+     * but when its hook ran before this one, the section was made after the painting and stayed in Discord's dark
+     * color (which hook runs first depends on the order the fixes were turned on, so it only happened to some).
+     */
+    private fun matchAboutMe(content: ViewGroup, section: Section) {
+        val card = section.card ?: return
+        val about = content.findViewById<View>(Utils.getResId("about_me_card", "id")) as? androidx.cardview.widget.CardView ?: return
+        val color = about.cardBackgroundColor
+        if (card.cardBackgroundColor.defaultColor == color.defaultColor) return
+        card.setCardBackgroundColor(color)
+        card.cardElevation = about.cardElevation
     }
 
     /** The section already in this sheet, if any. */
@@ -207,8 +253,11 @@ internal class MemberSinceFix :
         val primary = title.textColors
         details.setTextColor(primary)
         state.setTextColor(primary)
-        details.setSingleLine()
-        state.setSingleLine()
+        // Two lines at most: with the number of days, two dates can be too long for one.
+        details.maxLines = 2
+        state.maxLines = 2
+        details.ellipsize = android.text.TextUtils.TruncateAt.END
+        state.ellipsize = android.text.TextUtils.TruncateAt.END
 
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
@@ -220,7 +269,7 @@ internal class MemberSinceFix :
         }
         val iconSize = dp(ctx, 20)
         val logo = ImageView(ctx).apply {
-            ContextCompat.getDrawable(ctx, Utils.getResId("img_logo_square", "drawable"))?.mutate()?.let {
+            discordLogo(ctx)?.mutate()?.let {
                 it.setColorFilter(primary.defaultColor, PorterDuff.Mode.SRC_IN)
                 setImageDrawable(it)
             }
@@ -251,7 +300,7 @@ internal class MemberSinceFix :
         val at = if (about != null && about.parent === content) content.indexOfChild(about) + 1 else content.childCount
         content.addView(root, at)
 
-        val section = Section(details, guildIcon, state, time)
+        val section = Section(card as? androidx.cardview.widget.CardView, details, guildIcon, state, time)
         root.tag = section
         // Tapping the card switches every time in it between dates and how long ago (saved, for every profile).
         card.setOnClickListener {
@@ -261,6 +310,17 @@ internal class MemberSinceFix :
         made.removeAll { it.get() == null }
         made.add(WeakReference(root))
         return section
+    }
+
+    /**
+     * Discord's current logo, the one on the app's own Home tab (`ic_tab_home`), shipped with Fixes: 126.21 only has it
+     * as a vector on Android 7+, and its `img_logo_square` is an older, rounder logo that didn't match.
+     */
+    private fun discordLogo(ctx: Context): android.graphics.drawable.Drawable? {
+        val own = resources
+        val id = own?.getIdentifier("ic_member_since_discord_24dp", "drawable", "com.github.yutaplug.fixes") ?: 0
+        if (own != null && id != 0) return androidx.core.content.res.ResourcesCompat.getDrawable(own, id, null)
+        return ContextCompat.getDrawable(ctx, Utils.getResId("img_logo_square", "drawable"))
     }
 
     /** The server's icon, or its short name on Discord's placeholder when it has none (like Discord's own). */
