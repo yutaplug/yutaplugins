@@ -104,7 +104,8 @@ internal class TextPreviewFix :
             (preview.parent as View).visibility = View.GONE
             return
         }
-        val box = preview.parent as PreviewBox
+        // A box left from before Fixes was reloaded is another class to this one: it's replaced on the next bind.
+        val box = preview.parent as? PreviewBox ?: return
         preview.text = text
         setOpen(box, preview, expanded.contains(address))
         box.visibility = View.VISIBLE
@@ -123,7 +124,7 @@ internal class TextPreviewFix :
 
     /** The preview under [card]'s contents (see [AttachmentCardSlots]). */
     private fun previewIn(card: ViewGroup): TextView? {
-        val box = AttachmentCardSlots.slot(card, SLOT_TAG) { previewBox(card.context) } as? ViewGroup ?: return null
+        val box = AttachmentCardSlots.slot(card, SLOT_TAG) { previewBox(card.context) } ?: return null
         return box.getChildAt(0) as? TextView
     }
 

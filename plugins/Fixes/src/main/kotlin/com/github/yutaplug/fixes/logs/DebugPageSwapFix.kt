@@ -18,7 +18,7 @@ internal class DebugPageSwapFix :
         "Debug log",
         "Open Debug Log (in Aliucord's settings) opens a debug log you can search, narrow down to warnings or " +
             "errors and share, save or copy, with tokens and other private data hidden. Tap an entry to see all of " +
-            "it. The Logs tab opens it too.",
+            "it.",
     ) {
     override val alsoReplaces get() = listOf("DebugLogEnhancer")
 

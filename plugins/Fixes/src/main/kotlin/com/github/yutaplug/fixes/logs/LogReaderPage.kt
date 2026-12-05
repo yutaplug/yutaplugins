@@ -332,7 +332,7 @@ internal class LogReaderPage(private val origin: LogOrigin) : SettingsPage() {
             val record = recordAt(position)
             holder.message.setTextColor(tint(holder.message.context, record.severity))
             holder.message.maxLines = if (record.showAll) Int.MAX_VALUE else 2
-            holder.message.text = if (record.trace == null) record.said else record.said + "\n" + record.trace
+            holder.message.text = record.text()
         }
     }
 

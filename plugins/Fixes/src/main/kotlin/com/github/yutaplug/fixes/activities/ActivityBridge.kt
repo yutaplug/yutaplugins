@@ -377,7 +377,7 @@ internal class ActivityBridge(
             .put("bot", user.isBot)
             .put("flags", user.flags)
             .put("public_flags", user.publicFlags)
-            .put("avatar_decoration_data", JSONObject.NULL)
+            .put("avatar_decoration_data", AvatarDecorations.json(user))
         // Added by Aliucord's installer, so not in the jar this is built against.
         try {
             (user.javaClass.getMethod("getGlobalName").invoke(user) as String?)?.let { json.put("global_name", it) }
@@ -393,8 +393,8 @@ internal class ActivityBridge(
             .put("user_id", userId.toString())
             .put("guild_id", guildId.toString())
             .put("nick", member.nick ?: JSONObject.NULL)
-            .put("avatar", JSONObject.NULL)
-            .put("avatar_decoration_data", JSONObject.NULL)
+            .put("avatar", member.avatarHash ?: JSONObject.NULL)
+            .put("avatar_decoration_data", AvatarDecorations.json(member))
             .put("color_string", JSONObject.NULL)
     }
 

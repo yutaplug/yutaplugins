@@ -13,13 +13,24 @@ import android.widget.LinearLayout
 internal object AttachmentCardSlots {
     private const val COLUMN_TAG = "fixes.attachmentCardColumn"
 
-    /** The view tagged [tag] under [card]'s contents, made by [create] (with its layout params) the first time. */
-    fun slot(card: ViewGroup, tag: String, create: () -> View): View? {
+    /**
+     * The view tagged [tag] under [card]'s contents, made by [create] (with its layout params) the first time.
+     *
+     * A slot that isn't a [T] is replaced: after Fixes is updated or reloaded without restarting the app, chat rows
+     * still hold views made by the previous load, whose classes have the same names but another class loader, so
+     * casting one to this load's class throws (`PreviewBox cannot be cast to PreviewBox`).
+     */
+    inline fun <reified T : View> slot(card: ViewGroup, tag: String, create: () -> T): T? {
         val column = column(card) ?: return null
         var i = 1
         while (i < column.childCount) {
-            val child = column.getChildAt(i++)
-            if (child.tag == tag) return child
+            val child = column.getChildAt(i)
+            if (child.tag == tag) {
+                if (child is T) return child
+                column.removeViewAt(i)
+                break
+            }
+            i++
         }
         val view = create()
         view.tag = tag
@@ -27,7 +38,8 @@ internal object AttachmentCardSlots {
         return view
     }
 
-    private fun column(card: ViewGroup): LinearLayout? {
+    @PublishedApi
+    internal fun column(card: ViewGroup): LinearLayout? {
         val first = card.getChildAt(0) ?: return null
         if (first.tag == COLUMN_TAG) return first as? LinearLayout
         val column = LinearLayout(card.context).apply {

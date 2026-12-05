@@ -21,6 +21,7 @@ import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.stores.StoreUserTyping
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
@@ -52,12 +53,45 @@ internal class SilentTypingFix :
         false,
     )
 
-    override val fixOptions get() = listOf(buttonOption)
+    private val leftOption = FixOption(
+        "silentTypingButtonLeft",
+        "Button before the emoji button",
+        "Puts the keyboard button on the left of the emoji button instead of the right.",
+        false,
+    )
 
-    /** The button shows or goes away at once, in chat boxes already open too. */
+    private val toastOption = FixOption(
+        "silentTypingToast",
+        "Message when switched",
+        "Shows a short message saying whether silent typing is on or off when you tap the keyboard button.",
+        true,
+    )
+
+    private val opacityChoice = FixChoice(
+        "silentTypingButtonOpacity",
+        "Button opacity",
+        "How see-through the keyboard button is.",
+        listOf("Solid" to "100", "75%" to "75", "50%" to "50", "25%" to "25"),
+        "100",
+    )
+
+    override val fixOptions get() = listOf(buttonOption, leftOption, toastOption)
+
+    override val fixChoices get() = listOf(opacityChoice)
+
+    /** The button shows or goes away at once, in chat boxes already open too; a change to it redraws it. */
     override fun onOptionChanged(option: FixOption) {
-        if (isOptionOn(buttonOption)) addToOpenChatBoxes() else removeButtons()
+        if (option == toastOption) return
+        removeButtons()
+        if (isOptionOn(buttonOption)) addToOpenChatBoxes()
     }
+
+    override fun onChoiceChanged(choice: FixChoice) {
+        val alpha = buttonAlpha()
+        for (ref in buttons) ref.get()?.alpha = alpha
+    }
+
+    private fun buttonAlpha(): Float = (choiceOf(opacityChoice).toIntOrNull() ?: 100) / 100f
 
     /** Whether typing is hidden right now. Only the button turns it off; without it, it's always on. */
     private val silent get() = !isOptionOn(buttonOption) || settings.getBool(SILENT_KEY, true)
@@ -130,19 +164,26 @@ internal class SilentTypingFix :
         button.visibility = View.VISIBLE
         button.minimumWidth = 0
         button.minimumHeight = 0
-        // The emoji button's own padding is the gap before this one; a little on the right before the box's edge.
-        button.setPaddingRelative(0, ThemeUi.dp(context, 8), ThemeUi.dp(context, 4), ThemeUi.dp(context, 8))
+        // The emoji button's own padding is the gap between them; a little on the outer side.
+        val left = isOptionOn(leftOption)
+        val edge = ThemeUi.dp(context, 4)
+        button.setPaddingRelative(if (left) edge else 0, ThemeUi.dp(context, 8), if (left) 0 else edge, ThemeUi.dp(context, 8))
+        button.alpha = buttonAlpha()
         button.setOnClickListener { view ->
             val now = !silent
             settings.setBool(SILENT_KEY, now)
             for (ref in buttons) ref.get()?.let { showState(it) }
-            Utils.showToast(if (now) "Silent typing on: others won't see you typing" else "Silent typing off")
+            if (isOptionOn(toastOption)) Utils.showToast(if (now) "Silent typing on: others won't see you typing" else "Silent typing off")
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         }
         showState(button)
         input.addView(
             button,
-            if (emoji != null) input.indexOfChild(emoji) + 1 else input.childCount,
+            when {
+                emoji == null -> input.childCount
+                left -> input.indexOfChild(emoji)
+                else -> input.indexOfChild(emoji) + 1
+            },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_VERTICAL
             },

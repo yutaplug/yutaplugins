@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.graphics.Outline
 import android.net.Uri
 import android.os.Bundle
@@ -61,6 +62,11 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
 
     /** The players' avatars in the full-size bar, between the name and Leave. */
     private var playersRow: LinearLayout? = null
+
+    /** Clips a player avatar to a circle, whatever the image is. */
+    private val OvalOutline = object : ViewOutlineProvider() {
+        override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height)
+    }
 
     /** Avatars shown in the bar before "+N". */
     private const val MAX_AVATARS = 4
@@ -317,6 +323,7 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
         row.removeAllViews()
         val users = StoreStream.getUsers().users
         val size = ThemeUi.dp(context, 24)
+        val cellSize = size * 6 / 5
         val overlap = ThemeUi.dp(context, 6)
         val ring = ThemeUi.color(context, "colorBackgroundTertiary", Color.DKGRAY)
         for ((index, userId) in userIds.take(MAX_AVATARS).withIndex()) {
@@ -331,12 +338,33 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
                 "https://cdn.discordapp.com/embed/avatars/${(userId shr 22) % 6}.png"
             }
             com.discord.utilities.images.MGImages.setImage(avatar, url)
-            // A ring in the bar's color keeps overlapping avatars apart.
-            com.discord.utilities.images.MGImages.setRoundingParams(avatar, 0f, true, null, ring, ThemeUi.dp(context, 2).toFloat())
-            avatar.contentDescription = user?.username
+            // Fresco's circle only rounds plain bitmaps, and its border is drawn on that circle, so an avatar it didn't
+            // round showed square with blank edges and half a ring. Clip the view itself to a circle instead, and draw
+            // the ring (in the bar's color, keeping overlapping avatars apart) as a circle behind it.
+            avatar.outlineProvider = OvalOutline
+            avatar.clipToOutline = true
+            val holder = FrameLayout(context).apply {
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(ring)
+                }
+                val border = ThemeUi.dp(context, 2)
+                setPadding(border, border, border, border)
+                addView(avatar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            }
+            // Each cell leaves room for an avatar decoration, which Discord draws 1.2 times the avatar's size.
+            val cell = FrameLayout(context).apply {
+                contentDescription = user?.username
+                addView(holder, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+            }
+            AvatarDecorations.asset(user)?.let { asset ->
+                val decoration = com.facebook.drawee.view.SimpleDraweeView(context)
+                com.discord.utilities.images.MGImages.setImage(decoration, AvatarDecorations.imageUrl(asset, 64))
+                cell.addView(decoration, FrameLayout.LayoutParams(cellSize, cellSize))
+            }
             row.addView(
-                avatar,
-                LinearLayout.LayoutParams(size, size).apply { if (index > 0) marginStart = -overlap },
+                cell,
+                LinearLayout.LayoutParams(cellSize, cellSize).apply { if (index > 0) marginStart = -overlap - (cellSize - size) },
             )
         }
         val rest = userIds.size - MAX_AVATARS

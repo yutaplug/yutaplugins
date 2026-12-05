@@ -27,10 +27,7 @@ import com.discord.views.segmentedcontrol.SegmentedControlContainer
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.markdown.MarkdownPage
 import com.github.yutaplug.fixes.logs.AppLog
-import com.github.yutaplug.fixes.logs.DiscordLogOrigin
 import com.github.yutaplug.fixes.logs.LogOutput
-import com.github.yutaplug.fixes.logs.LogReaderPage
-import com.github.yutaplug.fixes.logs.PhoneLogOrigin
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.voice.VoiceChanger
 import com.github.yutaplug.fixes.voice.VoiceChangerPage
@@ -423,7 +420,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     /**
      * The Logs tab. The app's log (a summary of the phone, the app and the plugins, then what everything wrote while
-     * it ran) can be read here, shared, saved or copied; Discord's own debug log opens too. Secrets are hidden.
+     * it ran) is shared or saved from here, and nothing else, so there's one obvious thing to send. Secrets are hidden.
      */
     private fun showLogs() {
         content.removeAllViews()
@@ -437,15 +434,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         // Collected off the main thread, so with the app context taken now.
         val appContext = requireContext().applicationContext
         val phoneLog = { AppLog.collect(appContext, plugin) }
-        row("Read the app log", "ic_visibility_white_24dp") {
-            Utils.openPageWithProxy(requireContext(), LogReaderPage(PhoneLogOrigin(plugin)))
-        }
-        row("Read the debug log", "ic_text_channel_white_24dp") {
-            Utils.openPageWithProxy(requireContext(), LogReaderPage(DiscordLogOrigin()))
-        }
         row("Share log", "ic_share_24dp") { LogOutput.share(requireActivity(), "fixes-log", phoneLog) }
         row("Save log to Downloads", "ic_file_download_white_24dp") { LogOutput.save(requireContext(), "fixes-log", phoneLog) }
-        row("Copy log", "ic_copy_24dp") { LogOutput.copy(requireContext(), "Fixes log", phoneLog) }
     }
 
     private fun showCategory(category: Category) {
