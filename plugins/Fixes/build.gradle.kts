@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.7"
+version = "1.2.8"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.8
+        * GitHub updater: a new "Pause updates on mobile data" setting in the Updater. On mobile data, nothing is checked or downloaded on startup; the check runs once you're on Wi-Fi again
+        * Message apps: with the keyboard open, the search box stays right under the list instead of leaving a big empty space between them on some phones
+
         # 1.2.7
         * Synced favorites and recents: new backport. Favorite emojis, favorite GIFs, and your most used emojis and stickers come from your Discord account, like on newer Discord and desktop, and what you favorite or use here is saved there too. The GIF picker gets a Favorites category, and a GIF opened from the chat has a star in the top bar to favorite or unfavorite it. Replaces the Frecents plugin
         * Copy link in the media viewer: new fix (on by default). The fullscreen image and video viewer's Share button is now Copy Link, which copies the media's link. Replaces the CopyInsteadOfShareImages plugin

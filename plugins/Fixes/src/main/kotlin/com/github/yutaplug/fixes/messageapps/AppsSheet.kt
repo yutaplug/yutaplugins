@@ -305,26 +305,29 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
             container.addView(column, index, params)
             dialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             BottomSheetBehavior.from(container).state = BottomSheetBehavior.STATE_EXPANDED
-            liftAboveKeyboard(column)
+            liftAboveKeyboard(column, bar)
         } catch (e: Throwable) {
             logger.warn("Couldn't place the search box: $e")
         }
     }
 
     /**
-     * Keeps the search box above the keyboard. Whether Android moves the sheet for the keyboard depends on the phone:
-     * where the sheet's window is laid out edge to edge, resizing it doesn't move the sheet, and elsewhere the sheet
-     * already ends at the keyboard. So the column is lifted only by how much of the *sheet* the keyboard covers (the
-     * list above the search box, weighted, shrinks to make room). Measuring the whole window instead lifted it a
-     * second time where Android had already moved it, leaving a keyboard-sized gap above the search box.
+     * Keeps the search box above the keyboard. Whether Android moves the sheet for the keyboard depends on the phone
+     * (edge to edge windows aren't resized), so this measures where the box actually is: when the keyboard covers it,
+     * the box alone is moved up by exactly that much (a translation, over the end of the list), and the list gets as
+     * much space at its end so its last rows can still be scrolled to. Where Android already made room, nothing
+     * overlaps and nothing moves.
+     *
+     * Lifting it with padding on the whole column changed the sheet's size, so its position, so the next measurement:
+     * on some phones it was lifted twice, leaving a keyboard-sized gap between the list and the search box.
      */
-    private fun liftAboveKeyboard(column: LinearLayout) {
+    private fun liftAboveKeyboard(column: LinearLayout, bar: View) {
         val decor = dialog?.window?.decorView ?: return
         val visible = android.graphics.Rect()
         val at = IntArray(2)
         val threshold = ThemeUi.dp(column.context, 100)
         val listener = android.view.ViewTreeObserver.OnGlobalLayoutListener {
-            val sheet = column.parent as? View ?: return@OnGlobalLayoutListener
+            if (!bar.isShown) return@OnGlobalLayoutListener
             // All on screen coordinates, which the visible frame uses.
             decor.getWindowVisibleDisplayFrame(visible)
             decor.getLocationOnScreen(at)
@@ -332,12 +335,13 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
             val keyboard = at[1] + decor.height - visible.bottom
             var lift = 0
             if (keyboard > threshold) {
-                // The sheet's own bottom stays put as the padding grows (it's anchored to the bottom), so this
-                // doesn't change with the lift it sets.
-                sheet.getLocationOnScreen(at)
-                lift = Math.max(0, Math.min(keyboard, at[1] + sheet.height - visible.bottom))
+                bar.getLocationOnScreen(at)
+                // Where its bottom would be without the lift (the location includes the translation).
+                val bottom = at[1] - bar.translationY.toInt() + bar.height
+                lift = Math.max(0, Math.min(keyboard, bottom - visible.bottom))
             }
-            if (column.paddingBottom != lift) column.setPadding(0, 0, 0, lift)
+            if (bar.translationY != -lift.toFloat()) bar.translationY = -lift.toFloat()
+            if (::list.isInitialized && list.paddingBottom != lift) list.setPadding(0, 0, 0, lift)
         }
         decor.viewTreeObserver.addOnGlobalLayoutListener(listener)
         column.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
