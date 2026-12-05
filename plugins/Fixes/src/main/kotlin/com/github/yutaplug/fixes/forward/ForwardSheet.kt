@@ -26,6 +26,7 @@ import com.discord.utilities.drawable.DrawableCompat
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.discord.utilities.permissions.PermissionUtils
+import com.discord.views.CheckedSetting
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.google.android.material.button.MaterialButton
@@ -34,7 +35,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.lytefast.flexinput.R
 
 /**
- * Where to forward a message: DMs, group DMs and text channels you can send in, favorites first, then those you opened
+ * Where to forward a message: DMs, group DMs, text channels and threads you can send in, favorites first, then those you opened
  * most recently, then the most recently active. Each row has a star (favorite) and a checkbox, so several can be picked.
  * Built from Discord's own pieces: the share screen's comment and search fields, the invite sheet's button, and the
  * group DM picker's rows.
@@ -100,6 +101,14 @@ internal class ForwardSheet(
             })
         }
 
+        // The same setting as the fix's "Go to the channel" option, so it can be changed right where it matters.
+        addView(
+            Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, fix.goThereOption.title, null).apply {
+                isChecked = fix.isOptionOn(fix.goThereOption)
+                setOnCheckedListener { on -> fix.settings.setBool(fix.goThereOption.key, on) }
+            },
+        )
+
         val invite = LayoutInflater.from(context).inflate(Utils.getResId("widget_guild_invite_share_sheet", "layout"), null) as ViewGroup
         sendButton = take<MaterialButton>(invite, "empty_state_share_btn") ?: MaterialButton(context)
         sendButton.setOnClickListener { send() }
@@ -127,7 +136,8 @@ internal class ForwardSheet(
     /** Everywhere you can send to: DMs and group DMs, and guild text and announcement channels you can write in. */
     private fun targets(): List<Target> {
         @Suppress("UNCHECKED_CAST")
-        val channels = (StoreChannels.`access$getChannelsByIdSnapshot$p`(StoreStream.getChannels()) as Map<Long, Channel>).values
+        val byId = StoreChannels.`access$getChannelsByIdSnapshot$p`(StoreStream.getChannels()) as Map<Long, Channel>
+        val channels = byId.values
         val guilds = StoreStream.getGuilds().guilds
         val permissions = StoreStream.getPermissions().permissionsByChannel
         val found = ArrayList<Target>()
@@ -149,6 +159,18 @@ internal class ForwardSheet(
                 }
             }
         }
+        // Threads and forum posts the app knows (the active ones). Their permissions already turn "Send Messages in
+        // Threads" (and, for a private thread, being in it) into Send Messages.
+        for (thread in activeThreads()) {
+            val meta = thread.B()
+            if (meta != null && (meta.b() || meta.d())) continue // archived or locked
+            val perms = permissions[thread.k()]
+            if (!PermissionUtils.can(VIEW_CHANNEL, perms) || !PermissionUtils.can(SEND_MESSAGES, perms)) continue
+            val guild = guilds[thread.i()] ?: continue
+            val parent = byId[thread.u()]
+            val place = if (parent != null) "#" + parent.p() + " · " + guild.name else guild.name
+            found.add(Target(thread, thread.p(), place, IconUtils.getForGuild(guild.id, guild.icon)))
+        }
         // Where you've been chatting first, most recent first (Discord's own history of the channels you open, as in
         // its quick switcher), then the rest by their latest message: channel and message ids are both snowflakes,
         // so they compare by time.
@@ -160,6 +182,26 @@ internal class ForwardSheet(
             },
         )
         return found
+    }
+
+    /**
+     * The threads Discord's channel store has (active threads of every server). Kept apart from the channel snapshot
+     * and changed on Discord's store thread, so it's copied, again if a change came in during the copy.
+     */
+    private fun activeThreads(): List<Channel> {
+        val store = StoreStream.getChannels()
+        var attempt = 0
+        while (attempt < 3) {
+            attempt++
+            try {
+                return ArrayList(store.`getThreadsByIdInternal$app_productionGoogleRelease`().values)
+            } catch (_: ConcurrentModificationException) {
+            } catch (e: Throwable) {
+                fix.logger.error("Couldn't list threads to forward to", e)
+                return emptyList()
+            }
+        }
+        return emptyList()
     }
 
     /** When you last opened each channel, from the history Discord keeps of them (`CHANNEL_HISTORY_V3`). */
@@ -305,6 +347,8 @@ internal class ForwardSheet(
                 )
                 if (failed == 0) {
                     dismissAllowingStateLoss()
+                    // To the first one picked, when several were.
+                    if (fix.isOptionOn(fix.goThereOption)) fix.openChannel(context, targets.first())
                 } else {
                     sending = false
                     if (isAdded) updateButton()

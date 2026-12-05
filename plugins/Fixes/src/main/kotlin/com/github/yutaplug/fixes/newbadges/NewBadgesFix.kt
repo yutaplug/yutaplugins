@@ -39,6 +39,8 @@ internal class NewBadgesFix :
         "Shows every badge on profiles, with the icons of newer Discord badges like Account Age, which are otherwise " +
             "blank or missing.",
     ) {
+    override val alsoReplaces get() = listOf("NewDiscordBadges", "ModernNitroIcons")
+
     private var warned = false
 
     override fun start(context: Context) {

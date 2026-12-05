@@ -22,6 +22,8 @@ internal class HideChannelBannerFix :
         "Hide server banners in the channel list",
         "Hides the server's banner at the top of its channel list.",
     ) {
+    override val alsoReplaces get() = listOf("HideServerBanner")
+
     /** The last server copied and its copy: the model comes again on every list update, the server rarely changes. */
     private var lastServer: Guild? = null
     private var lastCopy: Guild? = null

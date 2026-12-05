@@ -2,18 +2,21 @@ package com.github.yutaplug.fixes.messagegestures
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.ViewConfiguration
+import android.view.View
+import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.models.message.Message
+import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 
 /**
  * Double-tapping a message in chat replies to it, or edits it when it's yours (or, with "Delete messages", asks to
  * delete it when you can; only when it's yours with "Delete only your own messages"). Taps on a message (its text,
  * attachments and embeds) reach the chat's `onMessageClicked`, which does nothing for a normal message, so two of
- * them on the same message in quick succession make a double tap.
+ * them on the same message within the picked time make a double tap.
  */
 internal class TapTapFix :
     Fix(
@@ -50,13 +53,63 @@ internal class TapTapFix :
         true,
     )
 
-    override val fixOptions get() = listOf(editOwnOption, keyboardOption, deleteOption, deleteOwnOnlyOption)
+    private val hideMenuRowsOption = FixOption(
+        "tapTapHideMenuRows",
+        "Hide the buttons in the message menu",
+        "Holding a message no longer shows the button a double tap on it does (Reply, Edit or Delete), since a " +
+            "double tap already does it.",
+        false,
+    )
 
-    /** Options are read at each double tap. */
+    private val speedChoice = FixChoice(
+        "tapTapSpeed",
+        "Double tap speed",
+        "How quickly the second tap has to follow the first.",
+        listOf(
+            "200 ms (fast)" to "200",
+            "300 ms (Android's default)" to "300",
+            "400 ms" to "400",
+            "500 ms" to "500",
+            "700 ms (slow)" to "700",
+        ),
+        "300",
+    )
+
+    override val fixOptions
+        get() = listOf(editOwnOption, keyboardOption, deleteOption, deleteOwnOnlyOption, hideMenuRowsOption)
+
+    override val fixChoices get() = listOf(speedChoice)
+
+    /** Options are read at each double tap and each opened menu. */
     override fun onOptionChanged(option: FixOption) {}
+
+    override fun onChoiceChanged(choice: FixChoice) {}
+
+    private enum class TapAction { REPLY, EDIT, DELETE }
+
+    private val rowIds by lazy {
+        mapOf(
+            TapAction.REPLY to Utils.getResId("dialog_chat_actions_reply", "id"),
+            TapAction.EDIT to Utils.getResId("dialog_chat_actions_edit", "id"),
+            TapAction.DELETE to Utils.getResId("dialog_chat_actions_delete", "id"),
+        )
+    }
 
     private var lastMessage = 0L
     private var lastTapAt = 0L
+
+    /** What a double tap on [message] does with the current options; null when it can't do anything. */
+    private fun actionFor(message: Message): TapAction? {
+        val own = QuickActions.isOwn(message)
+        if (isOptionOn(deleteOption) && (own || !isOptionOn(deleteOwnOnlyOption)) && QuickActions.canDelete(message)) {
+            return TapAction.DELETE
+        }
+        if (isOptionOn(editOwnOption) && QuickActions.canEdit(message)) return TapAction.EDIT
+        if (QuickActions.canReply(message)) return TapAction.REPLY
+        return null
+    }
+
+    private fun tapWindow(): Long = choiceOf(speedChoice).toLongOrNull() ?: 300L
 
     override fun start(context: Context) {
         patcher.patch(
@@ -70,22 +123,40 @@ internal class TapTapFix :
                 if (call.args[1] == true) return@Hook
                 val message = call.args[0] as Message
                 val now = SystemClock.uptimeMillis()
-                val second = message.id == lastMessage && now - lastTapAt <= ViewConfiguration.getDoubleTapTimeout()
-                if (!second) {
+                if (message.id != lastMessage || now - lastTapAt > tapWindow()) {
                     lastMessage = message.id
                     lastTapAt = now
                     return@Hook
                 }
                 lastMessage = 0L
-                val deletable = isOptionOn(deleteOption) &&
-                    (!isOptionOn(deleteOwnOnlyOption) || QuickActions.isOwn(message)) &&
-                    QuickActions.canDelete(message)
-                if (deletable) {
-                    QuickActions.confirmDelete(message, null)
-                    return@Hook
+                when (actionFor(message)) {
+                    TapAction.DELETE -> QuickActions.confirmDelete(message, null)
+                    TapAction.EDIT -> if (QuickActions.edit(message) && isOptionOn(keyboardOption)) {
+                        QuickActions.openKeyboard(null)
+                    }
+                    TapAction.REPLY -> if (QuickActions.reply(message) && isOptionOn(keyboardOption)) {
+                        QuickActions.openKeyboard(null)
+                    }
+                    null -> {}
                 }
-                if (QuickActions.replyOrEdit(message, isOptionOn(editOwnOption)) && isOptionOn(keyboardOption)) {
-                    QuickActions.openKeyboard(null)
+            },
+        )
+
+        // The message menu: hide the row a double tap already does. Not in the pins menu (type 1), where
+        // double taps don't reach.
+        patcher.patch(
+            WidgetChatListActions::class.java.getDeclaredMethod("configureUI", WidgetChatListActions.Model::class.java),
+            Hook { call ->
+                if (!isOptionOn(hideMenuRowsOption)) return@Hook
+                val model = call.args[0] as WidgetChatListActions.Model
+                if (model.type != 0) return@Hook
+                val root = (call.thisObject as WidgetChatListActions).view ?: return@Hook
+                try {
+                    val action = actionFor(model.message) ?: return@Hook
+                    val id = rowIds[action] ?: return@Hook
+                    if (id != 0) root.findViewById<View>(id)?.visibility = View.GONE
+                } catch (e: Throwable) {
+                    logger.error("Couldn't hide the double tap's button in the message menu", e)
                 }
             },
         )

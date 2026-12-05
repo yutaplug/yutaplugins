@@ -75,7 +75,17 @@ internal class ProfileStylesFix :
         true,
     )
 
-    override val fixOptions get() = listOf(nameStyles, roleGradients, profileColors, profileFrames, profileEffects)
+    val fullNames = FixOption(
+        "profileFullNames",
+        "Full names in chat",
+        "A name above a message that's too long for its line gets the whole line (two at most), with its tags and " +
+            "time on the line under it, instead of being cut off with \"...\". Styled fonts are often wider, so they " +
+            "get cut off sooner.",
+        false,
+    )
+
+    override val fixOptions
+        get() = listOf(nameStyles, roleGradients, profileColors, profileFrames, profileEffects, fullNames)
 
     private val sheets = SheetLooks(this)
     private val onProfile = ProfileResponses.Listener { _, text -> ProfileLooks.take(text) }
@@ -92,6 +102,7 @@ internal class ProfileStylesFix :
         val roles = isOptionOn(roleGradients)
         if (roles) RoleGradients.start(patcher, logger)
         if (names || roles) patchNames(names, roles)
+        patchFullNames(isOptionOn(fullNames))
         if (isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)) patchProfiles()
     }
 
@@ -233,6 +244,23 @@ internal class ProfileStylesFix :
                 val look = NameLooks.ofUserId(user.id) ?: NameLooks.ofUser(user)
                 if (look != null) dropNameSpans(name, look)
                 NamePainter.paint(name, look)
+            },
+        )
+    }
+
+    /**
+     * Chat names shrink to fit their line instead of ending in "..." when [full] ([NameFit]). Also hooked when it's
+     * off, to give names shrunk before it was turned off their size back (chat rows are reused); rows that were
+     * never fitted are left alone.
+     */
+    private fun patchFullNames(full: Boolean) {
+        patcher.patch(
+            WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                if (call.args[1] !is MessageEntry) return@Hook
+                val name = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
+                    .findViewById<TextView>(chatNameId) ?: return@Hook
+                NameFit.apply(name, full)
             },
         )
     }

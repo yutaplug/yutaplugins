@@ -13,8 +13,12 @@ import androidx.core.content.ContextCompat
 import com.aliucord.Http
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
+import com.discord.stores.StoreNavigation
+import com.discord.stores.StoreStream
+import com.discord.utilities.channel.ChannelSelector
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import org.json.JSONObject
 
 /**
@@ -29,10 +33,43 @@ internal class ForwardFix :
     Fix(
         "ForwardMessages",
         "Forward messages",
-        "Adds Forward to the message menu: send a message on to one or more DMs and channels at once, with an " +
+        "Adds Forward to the message menu: send a message on to one or more DMs, channels and threads at once, with an " +
             "optional message. Star DMs and channels there to keep them at the top.",
     ) {
     private val rowId = View.generateViewId()
+
+    /** Also a switch in the Forward sheet itself. */
+    val goThereOption = FixOption(
+        "forwardGoThere",
+        "Go to the channel after forwarding",
+        "Once the message is forwarded, opens the channel, thread or DM it went to (the first one picked, when " +
+            "several were). Can also be switched in the Forward sheet.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(goThereOption)
+
+    /** Read when a forward is sent. */
+    override fun onOptionChanged(option: FixOption) {}
+
+    private val navigation by lazy {
+        (StoreStream::class.java.getField("Companion").get(null) as StoreStream.Companion).tabsNavigation
+    }
+
+    /** Opens [channelId] (a DM, channel or thread) in the chat, like tapping it in the channel list. */
+    fun openChannel(context: Context, channelId: Long) {
+        try {
+            val selector = ChannelSelector.getInstance()
+            if (StoreStream.getChannels().getChannel(channelId) == null) {
+                selector.findAndSetThread(context, channelId)
+            } else {
+                selector.findAndSet(context, channelId)
+            }
+            navigation.selectHomeTab(StoreNavigation.PanelAction.CLOSE, true)
+        } catch (e: Throwable) {
+            logger.error("Couldn't open the channel the message was forwarded to", e)
+        }
+    }
 
     override fun start(context: Context) {
         patcher.patch(

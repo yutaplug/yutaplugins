@@ -8,6 +8,7 @@ import com.google.gson.Gson
 import com.google.gson.TypeAdapter
 import com.google.gson.internal.bind.ReflectiveTypeAdapterFactory
 import com.google.gson.stream.JsonReader
+import de.robv.android.xposed.XC_MethodHook
 import okhttp3.ResponseBody
 import java.io.StringReader
 import java.util.Collections
@@ -44,11 +45,25 @@ internal object ProfileResponses {
     /** Aliucord's own profile class, which its profile request is read into. */
     private const val ALIUCORD_PROFILE = "com.aliucord.api.rn.user.RNUserProfile"
 
+    private var unpatchText: Runnable? = null
+
+    /** Set while this file's own hook reads a profile's text, so the text hook doesn't tell about it twice. */
+    private val readingHere = ThreadLocal<Boolean>()
+
+    /** `Http.Response`'s private request, to see which URL a response is for. */
+    private val responseRequest by lazy {
+        Http.Response::class.java.getDeclaredField("req").apply { isAccessible = true }
+    }
+
+    /** A profile's path: `/api/v9/users/{id}/profile`. */
+    private val PROFILE_PATH = java.util.regex.Pattern.compile("/users/\\d+/profile$")
+
     @Synchronized
     fun listen(api: PatcherAPI, listener: Listener) {
         if (!listeners.contains(listener)) listeners.add(listener)
         if (unpatch == null) unpatch = install(api)
         if (unpatchAliucord == null) unpatchAliucord = installAliucord(api)
+        if (unpatchText == null) unpatchText = installText(api)
     }
 
     @Synchronized
@@ -59,6 +74,8 @@ internal object ProfileResponses {
         unpatch = null
         unpatchAliucord?.run()
         unpatchAliucord = null
+        unpatchText?.run()
+        unpatchText = null
         readers.clear()
     }
 
@@ -86,10 +103,13 @@ internal object ProfileResponses {
                 if (type.name != ALIUCORD_PROFILE) return@PreHook
                 val response = call.thisObject as Http.Response
                 val text = try {
+                    readingHere.set(true)
                     response.text()
                 } catch (e: Throwable) {
                     call.throwable = e
                     return@PreHook
+                } finally {
+                    readingHere.remove()
                 }
                 val profile = try {
                     // Gson.fromJson(String, Class), renamed in Discord's Gson.
@@ -104,6 +124,36 @@ internal object ProfileResponses {
         )
     } catch (e: Throwable) {
         logger.error("Couldn't hook Aliucord's profile request", e)
+        null
+    }
+
+    /**
+     * The profile's text however it's read through Aliucord's `Http`, for when the hook above never sees it: another
+     * plugin may replace Aliucord's profile request or its reading (then, at the same priority, the hook above is
+     * skipped), or read it into a class of its own. Only looks, at the highest priority so it always runs, and only
+     * at profile URLs; `text()` runs once per Aliucord request, never per JSON object. The parsed profile isn't
+     * known here, so listeners get null for it.
+     */
+    private fun installText(api: PatcherAPI): Runnable? = try {
+        val text = Http.Response::class.java.getDeclaredMethod("text")
+        api.patch(
+            text,
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    if (readingHere.get() == true || param.hasThrowable()) return
+                    val body = param.result as? String ?: return
+                    try {
+                        val request = responseRequest.get(param.thisObject) as? Http.Request ?: return
+                        if (!PROFILE_PATH.matcher(request.conn.url.path).find()) return
+                    } catch (e: Throwable) {
+                        return
+                    }
+                    tell(null, body)
+                }
+            },
+        )
+    } catch (e: Throwable) {
+        logger.error("Couldn't hook Aliucord's responses", e)
         null
     }
 
