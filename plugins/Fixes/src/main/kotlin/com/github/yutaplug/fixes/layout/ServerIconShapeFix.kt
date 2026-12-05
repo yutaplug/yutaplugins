@@ -143,7 +143,7 @@ internal class ServerIconShapeFix :
         OpenActivities.front()?.let { screens.add(it) }
         screens.addAll(OpenActivities.inBackground())
         for (screen in screens) {
-            val root = screen.window?.decorView ?: continue
+            val root = screen.window?.peekDecorView() ?: continue
             adapterIn(root)?.let { return it }
         }
         return null

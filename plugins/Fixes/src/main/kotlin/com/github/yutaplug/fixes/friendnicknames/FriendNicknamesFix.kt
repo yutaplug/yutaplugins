@@ -97,7 +97,7 @@ internal class FriendNicknamesFix :
 
     /** Draws every list on the screen in front again (DM list, chat, friends list), so names are worked out anew. */
     private fun redraw() {
-        val root = com.github.yutaplug.fixes.OpenActivities.front()?.window?.decorView ?: return
+        val root = com.github.yutaplug.fixes.OpenActivities.front()?.window?.peekDecorView() ?: return
         fun visit(view: View) {
             if (view is androidx.recyclerview.widget.RecyclerView) view.adapter?.notifyDataSetChanged()
             if (view is ViewGroup) {

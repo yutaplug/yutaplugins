@@ -29,6 +29,7 @@ import java.text.DateFormat
  * Newer Discord's "Member since" section in profiles: the Discord logo with the day the account was made (from its
  * id), and in a server, the server's icon with the day they joined it (the member's `joined_at`). With the "Last
  * message" option, a line under them says when they last wrote in this server or DM, from Discord's message search.
+ * Tapping the section switches its times between dates and how long ago ("3 years ago"), saved for every profile.
  *
  * The section is a copy of the profile's own section layout (`widget_user_rich_presence`: a section header and a
  * card, its text views reused), placed after About Me once per sheet and filled on each `configureUI`.
@@ -38,7 +39,7 @@ internal class MemberSinceFix :
         "UserDetails",
         "Member since",
         "Shows when someone made their account and when they joined the server, in a Member Since section of " +
-            "their profile.",
+            "their profile. Tap it to switch between dates and how long ago.",
     ) {
     override val alsoReplaces get() = listOf("BetterUserDetails")
 
@@ -92,7 +93,7 @@ internal class MemberSinceFix :
         timeFormat = null
     }
 
-    /** The section's views, kept as its root's tag. */
+    /** The section's views, kept as its root's tag, and the times it shows (so a tap can show them the other way). */
     private class Section(
         val created: TextView,
         val guildIcon: FrameLayout,
@@ -101,6 +102,42 @@ internal class MemberSinceFix :
     ) {
         /** The search the last message line shows, so a late answer for another profile isn't put in. */
         var search: String? = null
+        var createdAt = 0L
+
+        /** 0 outside a server. */
+        var joinedAt = 0L
+
+        /** Their last message's time or [NONE], null while it isn't known (the line then has its own text). */
+        var lastAt: Long? = null
+    }
+
+    /** Whether times show as "3 years ago" instead of a date; tapping the section switches it. */
+    private val relative get() = settings.getBool(RELATIVE_KEY, false)
+
+    /** Writes the section's times in the chosen form. */
+    private fun render(section: Section) {
+        val inServer = section.joinedAt > 0
+        section.created.text = moment(section.createdAt, false) + if (inServer) "  •" else ""
+        if (inServer) section.joined.text = moment(section.joinedAt, false)
+        section.lastAt?.let { section.last.text = lastText(it) }
+    }
+
+    /** A day ([withTime] false) or a day and time, or how long ago it was. */
+    private fun moment(millis: Long, withTime: Boolean) =
+        if (relative) ago(millis) else if (withTime) time(millis) else day(millis)
+
+    /** "3 years ago", "5 months ago", "12 days ago"… the biggest whole unit. */
+    private fun ago(millis: Long): String {
+        val seconds = Math.max(0L, (System.currentTimeMillis() - millis) / 1000)
+        val (count, unit) = when {
+            seconds >= YEAR_S -> seconds / YEAR_S to "year"
+            seconds >= MONTH_S -> seconds / MONTH_S to "month"
+            seconds >= 86_400 -> seconds / 86_400 to "day"
+            seconds >= 3_600 -> seconds / 3_600 to "hour"
+            seconds >= 60 -> seconds / 60 to "minute"
+            else -> return "just now"
+        }
+        return "$count $unit${if (count == 1L) "" else "s"} ago"
     }
 
     private fun show(root: View, state: WidgetUserSheetViewModel.ViewState.Loaded) {
@@ -108,18 +145,18 @@ internal class MemberSinceFix :
         val section = sectionIn(content) ?: build(content) ?: return
         val user = state.user
 
-        val joinedAt = state.guildMember?.joinedAt?.g()
-        val inServer = joinedAt != null && joinedAt > 0
-        section.created.text = day(snowflakeTime(user.id)) + if (inServer) "  •" else ""
+        val joinedAt = state.guildMember?.joinedAt?.g() ?: 0L
+        val inServer = joinedAt > 0
+        section.createdAt = snowflakeTime(user.id)
+        section.joinedAt = if (inServer) joinedAt else 0L
         section.guildIcon.visibility = if (inServer) View.VISIBLE else View.GONE
         section.joined.visibility = if (inServer) View.VISIBLE else View.GONE
-        if (inServer) {
-            section.joined.text = day(joinedAt!!)
-            showGuildIcon(section.guildIcon, state.guildIconURL, state.guildName)
-        }
+        if (inServer) showGuildIcon(section.guildIcon, state.guildIconURL, state.guildName)
 
         val search = if (isOptionOn(lastMessage)) searchFor(state) else null
         section.search = search
+        section.lastAt = null
+        render(section)
         if (search == null) {
             section.last.visibility = View.GONE
             return
@@ -127,7 +164,8 @@ internal class MemberSinceFix :
         section.last.visibility = View.VISIBLE
         val known = found[search]
         if (known != null && System.currentTimeMillis() - known.checked < FRESH_MS) {
-            section.last.text = lastText(known.at)
+            section.lastAt = known.at
+            render(section)
             return
         }
         section.last.text = "Last message: looking…"
@@ -215,6 +253,11 @@ internal class MemberSinceFix :
 
         val section = Section(details, guildIcon, state, time)
         root.tag = section
+        // Tapping the card switches every time in it between dates and how long ago (saved, for every profile).
+        card.setOnClickListener {
+            settings.setBool(RELATIVE_KEY, !relative)
+            render(section)
+        }
         made.removeAll { it.get() == null }
         made.add(WeakReference(root))
         return section
@@ -256,7 +299,8 @@ internal class MemberSinceFix :
             if (at != null) found[search] = Found(at, System.currentTimeMillis())
             val section = target.get() ?: return@post
             if (section.search != search) return@post
-            section.last.text = if (at != null) lastText(at) else "Last message: couldn't load"
+            section.lastAt = at
+            if (at != null) render(section) else section.last.text = "Last message: couldn't load"
         }
     }
 
@@ -282,7 +326,7 @@ internal class MemberSinceFix :
         }
     }
 
-    private fun lastText(at: Long) = if (at == NONE) "Last message: none found" else "Last message: ${time(at)}"
+    private fun lastText(at: Long) = if (at == NONE) "Last message: none found" else "Last message: ${moment(at, true)}"
 
     private fun day(millis: Long): String {
         val format = dayFormat ?: DateFormat.getDateInstance(DateFormat.MEDIUM).also { dayFormat = it }
@@ -302,6 +346,10 @@ internal class MemberSinceFix :
 
         /** Discord's epoch: the first second of 2015, where snowflake times start. */
         const val DISCORD_EPOCH = 1420070400000L
+
+        const val RELATIVE_KEY = "memberSinceRelative"
+        const val YEAR_S = 365L * 86_400
+        const val MONTH_S = 30L * 86_400
 
         const val MAX_FOUND = 100
 

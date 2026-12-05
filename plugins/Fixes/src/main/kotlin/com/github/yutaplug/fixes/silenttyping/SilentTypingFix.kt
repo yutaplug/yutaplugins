@@ -81,7 +81,9 @@ internal class SilentTypingFix :
                 }
             },
         )
-        if (isOptionOn(buttonOption)) addToOpenChatBoxes()
+        // Chat boxes made from here on get the button through onViewCreated. Open ones only get it when the option is
+        // turned on (onOptionChanged): at app start the screen isn't built yet, and asking for its decor view then
+        // makes Android build it before Discord sets up the window, which left the status bar blank.
     }
 
     override fun stop(context: Context) = removeButtons()
@@ -94,7 +96,8 @@ internal class SilentTypingFix :
         val screens = ArrayList<Activity>(OpenActivities.inBackground())
         OpenActivities.front()?.let { if (!screens.contains(it)) screens.add(it) }
         for (screen in screens) {
-            val root = screen.window?.decorView ?: continue
+            // peekDecorView: never builds a screen's decor view that doesn't exist yet.
+            val root = screen.window?.peekDecorView() ?: continue
             val input = root.findViewById<View>(inputId) ?: continue
             try {
                 addButton(input.parent as? View ?: continue)

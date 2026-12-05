@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.5"
+version = "1.2.6"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.6
+        * Member since: tap the section to switch its times between dates and how long ago ("3 years ago")
+        * Profile effects: "Full names in chat" works with plugins that add to the message time, like Pronouns in chat and Timezones (names stayed cut off)
+        * Silent typing: with "Keyboard button in the chat box" on, the phone's status bar (clock, notifications, battery) went blank after restarting the app
+
         # 1.2.5
         * Silent typing: a new "Keyboard button in the chat box" option adds a keyboard button next to the emoji button that turns silent typing on and off. It's crossed out while others can't see you typing
         * Account switcher: each account keeps its own collapsed channel categories. Switching to another account used to forget them
