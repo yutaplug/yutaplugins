@@ -52,7 +52,7 @@ When a fix replaces a standalone plugin you have installed, Fixes offers to disa
 
 **Other:** Instant messages, Paste stickers, Message menu in search, Darker images in search, Keep channel list scroll, Open menus fully, Zoom into videos, GIF and sticker cache, Paste GIFs into the chat box, Silent typing, No delete confirmation, Hide blocked messages, No number highlighting, No embed copying, Tap tap, Swipe to reply and edit, Skip Hold Up for links, Hide incoming calls, Copy user info, Reverse image search, Mark all as read, Install plugins from anywhere, Device status, View profile pictures, Hide server banners.
 
-**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings, Hide invite in member list, Reactions sheet, Channel list spacing, Fully collapse categories, Square server icons.
+**Layout:** Hide gift button, Hide invite button, Hide Find your friends, Hide DM search bar, Hide server banners in the channel list, Hide call buttons, Hide moderation buttons, Bigger media picker, Old audio player layout, Fixes in settings, Hide invite in member list, Reactions sheet, Channel list spacing, Fully collapse categories, Square server icons.
 
 ### The plan
 
