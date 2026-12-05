@@ -1,11 +1,13 @@
 package com.github.yutaplug.fixes.profilestyles
 
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.view.View
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.style.MetricAffectingSpan
 import android.widget.TextView
 
 /**
@@ -35,173 +37,149 @@ internal class NameLook(val fontId: Int, val effect: Int, val colors: IntArray) 
 }
 
 /**
- * Draws [NameLook]s on Discord's own name views, so they keep their size, ellipsis and click handling: the font is
- * the view's typeface, colors are a shader or the text color, and glows and drop shadows are its shadow layer. The
- * desktop app's strokes and animations aren't drawn: names are redrawn on every chat row, so they stay cheap.
+ * Draws [NameLook]s on Discord's own name views, so they keep their size, ellipsis and click handling.
  *
- * Rows are reused, so painting with no look undoes everything a previous row's look changed. What this set is
- * recognized by identity, never by value: Discord's default name color in the dark theme is pure white, the same
- * white this draws gradients in, so comparing colors put a previous row's role color back on the next person.
+ * Everything is a span on the name's text ([StyleSpan]: font, letter spacing, color or gradient, glow or drop
+ * shadow), never a change to the view. Discord sets each name's text again whenever it shows a row, a title or a
+ * profile, which drops the spans with the old name, so a look can't stay on a reused row or carry over to another
+ * name: an earlier version changed the views' typeface and colors and had to undo them, and some survived (fonts
+ * on other people's names, even on the channel title). The desktop app's strokes and animations aren't drawn.
  */
 internal object NamePainter {
-    /**
-     * A view's look, what this set on it, and Discord's own values to go back to; kept in the view's own tag. Discord
-     * sets the name's color again for each row it binds, so its values are taken again whenever the view no longer
-     * holds this painter's own.
-     */
-    private class Painted {
-        var look: NameLook? = null
-        var discordFace: Typeface? = null
-        var discordSpacing = 0f
-        var discordColors: ColorStateList? = null
-
-        /** The font this set, or null while the view has Discord's. */
-        var ownFace: Typeface? = null
-
-        /** The letter spacing this set, or NaN while the view has Discord's. */
-        var ownSpacing = Float.NaN
-
-        /** The colors this set: a list of its own, never `ColorStateList.valueOf`'s shared ones. Null: Discord's. */
-        var ownColors: ColorStateList? = null
-    }
-
     private val tagKey get() = TagKeys.painted
 
+    /** Measures names for gradients; main thread only, like every caller. */
+    private val measure = TextPaint()
+
     fun paint(view: TextView, look: NameLook?) {
-        val painted = view.getTag(tagKey) as? Painted
+        val text = view.text ?: return
+        val stripped = stripped(text)
         if (look == null) {
-            if (painted != null) restore(view, painted)
+            if (view.getTag(tagKey) != null) view.setTag(tagKey, null)
+            if (stripped !== text) view.setText(stripped, TextView.BufferType.SPANNABLE)
             return
         }
-        val state = painted ?: Painted().also { view.setTag(tagKey, it) }
-        takeDiscords(view, state)
-        state.look = look
-        draw(view, state, look)
-    }
-
-    /** Remembers what the view has that isn't this painter's, i.e. what Discord set for the row it now shows. */
-    private fun takeDiscords(view: TextView, state: Painted) {
-        if (state.ownFace == null || view.typeface !== state.ownFace) {
-            state.discordFace = view.typeface
-            state.ownFace = null
-        }
-        if (state.ownSpacing.isNaN() || view.letterSpacing != state.ownSpacing) {
-            state.discordSpacing = view.letterSpacing
-            state.ownSpacing = Float.NaN
-        }
-        if (state.ownColors == null || view.textColors !== state.ownColors) {
-            state.discordColors = view.textColors
-            state.ownColors = null
-        }
+        // Kept for [repaint], when a font arrives; holds no view.
+        view.setTag(tagKey, look)
+        view.setText(styled(view, stripped, look), TextView.BufferType.SPANNABLE)
     }
 
     /** Draws a view again with its look, e.g. once its font has downloaded. */
     fun repaint(view: TextView) {
-        val state = view.getTag(tagKey) as? Painted ?: return
-        val look = state.look ?: return
-        takeDiscords(view, state)
-        draw(view, state, look)
+        val look = view.getTag(tagKey) as? NameLook ?: return
+        paint(view, look)
     }
 
-    /** Puts back only what still is this painter's: what Discord set for the new row stays. */
-    private fun restore(view: TextView, state: Painted) {
-        view.setTag(tagKey, null)
-        val face = state.ownFace
-        if (face != null && view.typeface === face) view.typeface = state.discordFace
-        val spacing = state.ownSpacing
-        if (!spacing.isNaN() && view.letterSpacing == spacing) view.letterSpacing = state.discordSpacing
-        val own = state.ownColors
-        if (own != null && view.textColors === own) state.discordColors?.let { view.setTextColor(it) }
-        view.paint.shader = null
-        view.setShadowLayer(0f, 0f, 0f, 0)
-        view.invalidate()
+    /** [text] without this painter's spans; the same object when it has none. */
+    private fun stripped(text: CharSequence): CharSequence {
+        if (text !is Spanned) return text
+        val spans = text.getSpans(0, text.length, StyleSpan::class.java)
+        if (spans.isEmpty()) return text
+        val copy = SpannableString(text)
+        for (span in spans) copy.removeSpan(span)
+        return copy
     }
 
-    private fun draw(view: TextView, state: Painted, look: NameLook) {
+    private fun styled(view: TextView, text: CharSequence, look: NameLook): CharSequence {
+        val result = SpannableString(text)
+        if (result.isEmpty()) return result
         val face = if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null
-        if (face != null) {
-            if (view.typeface !== face) view.typeface = face
-            state.ownFace = face
-            val spacing = state.discordSpacing + StyleFonts.letterSpacing(look.fontId)
-            if (view.letterSpacing != spacing) view.letterSpacing = spacing
-            state.ownSpacing = spacing
-        } else {
-            // No font (or not downloaded yet): Discord's.
-            if (state.ownFace != null) view.typeface = state.discordFace
-            state.ownFace = null
-            if (!state.ownSpacing.isNaN()) view.letterSpacing = state.discordSpacing
-            state.ownSpacing = Float.NaN
-        }
-
+        val spacing = if (face != null) StyleFonts.letterSpacing(look.fontId) else 0f
         val colors = look.colors
         if (colors.isEmpty()) {
             // Only a font: Discord's color stays.
-            view.paint.shader = null
-            view.setShadowLayer(0f, 0f, 0f, 0)
-            if (state.ownColors != null) state.discordColors?.let { view.setTextColor(it) }
-            state.ownColors = null
-            view.invalidate()
-            return
+            if (face != null) result.setSpan(StyleSpan(face, spacing), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            return result
         }
+        if (look.effect == NameLook.GUMMY && colors.size > 1) {
+            // A pattern, not a gradient: each letter in the next color, spaces skipped.
+            var index = 0
+            var letter = 0
+            while (index < result.length) {
+                val next = index + Character.charCount(Character.codePointAt(result, index))
+                val color = if (Character.isWhitespace(result[index])) colors[0] else colors[letter++ % colors.size]
+                result.setSpan(StyleSpan(face, spacing, color), index, next, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                index = next
+            }
+            return result
+        }
+        result.setSpan(effectSpan(view, result, look, face, spacing), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return result
+    }
+
+    private fun effectSpan(view: TextView, text: CharSequence, look: NameLook, face: Typeface?, spacing: Float): StyleSpan {
+        val colors = look.colors
         val size = view.textSize
-        val width = Math.max(1f, view.paint.measureText(view.text, 0, view.text.length))
+        measure.set(view.paint)
+        if (face != null) measure.typeface = face
+        measure.letterSpacing = view.letterSpacing + spacing
+        val width = Math.max(1f, measure.measureText(text, 0, text.length))
         val height = Math.max(1f, view.lineHeight.toFloat())
-        var color = Color.WHITE
-        var shader: Shader? = null
-        var shadowRadius = 0f
-        var shadowY = 0f
-        var shadowColor = 0
+        val density = view.resources.displayMetrics.density
+        val span = StyleSpan(face, spacing, Color.WHITE)
         when (look.effect) {
-            NameLook.ROLE -> if (colors.size > 1) shader = horizontal(width, colors) else color = look.main
+            NameLook.ROLE, NameLook.PRISM ->
+                if (colors.size > 1) span.shader = horizontal(width, colors) else span.color = look.main
             NameLook.GRADIENT, NameLook.GLOW ->
                 if (colors.size > 1) {
-                    shader = LinearGradient(0f, 0f, width, height, colors, null, Shader.TileMode.CLAMP)
+                    span.shader = LinearGradient(0f, 0f, width, height, colors, null, Shader.TileMode.CLAMP)
                 } else {
-                    color = look.main
+                    span.color = look.main
                 }
-            NameLook.PRISM, NameLook.GUMMY ->
-                if (colors.size > 1) shader = horizontal(width, colors) else color = look.main
             NameLook.NEON -> {
                 // White letters glowing in the color.
-                shadowRadius = 4f * density(view) + 0.12f * size
-                shadowColor = look.main
+                span.shadowRadius = 4f * density + 0.12f * size
+                span.shadowColor = look.main
             }
             NameLook.TOON -> {
                 // A light top fading into the color, with a dark edge underneath.
-                shader = LinearGradient(
+                span.shader = LinearGradient(
                     0f, 0f, 0f, height,
                     intArrayOf(mix(look.main, Color.WHITE, 0.55f), look.main, look.main),
                     floatArrayOf(0f, 0.45f, 1f),
                     Shader.TileMode.CLAMP,
                 )
-                shadowRadius = 1f
-                shadowY = Math.max(1f, 0.04f * size)
-                shadowColor = mix(look.main, Color.BLACK, 0.6f)
+                span.shadowRadius = 1f
+                span.shadowY = Math.max(1f, 0.04f * size)
+                span.shadowColor = mix(look.main, Color.BLACK, 0.6f)
             }
             NameLook.POP -> {
                 // White letters on a drop shadow in the color.
-                shadowRadius = 1f
-                shadowY = 0.08f * size + density(view)
-                shadowColor = look.main
+                span.shadowRadius = 1f
+                span.shadowY = 0.08f * size + density
+                span.shadowColor = look.main
             }
-            else -> color = look.main
+            else -> span.color = look.main
         }
-        view.paint.shader = shader
-        val own = state.ownColors
-        if (own == null || own.defaultColor != color) {
-            // A list of its own, so it's never mistaken for Discord's (setTextColor(Int) shares cached lists).
-            val mine = ColorStateList(arrayOf(IntArray(0)), intArrayOf(color))
-            state.ownColors = mine
-            view.setTextColor(mine)
+        return span
+    }
+
+    /**
+     * A name's font, spacing and colors, drawn over the view's own paint for its text only. A null [face] keeps the
+     * view's font, and a null [color] its color.
+     */
+    private class StyleSpan(private val face: Typeface?, private val spacing: Float, var color: Int? = null) :
+        MetricAffectingSpan() {
+        var shader: Shader? = null
+        var shadowRadius = 0f
+        var shadowY = 0f
+        var shadowColor = 0
+
+        override fun updateMeasureState(paint: TextPaint) {
+            if (face != null) paint.typeface = face
+            if (spacing != 0f) paint.letterSpacing = paint.letterSpacing + spacing
         }
-        view.setShadowLayer(shadowRadius, 0f, shadowY, shadowColor)
-        view.invalidate()
+
+        override fun updateDrawState(paint: TextPaint) {
+            updateMeasureState(paint)
+            color?.let { paint.color = it }
+            if (shader != null) paint.shader = shader
+            if (shadowColor != 0) paint.setShadowLayer(shadowRadius, 0f, shadowY, shadowColor)
+        }
     }
 
     private fun horizontal(width: Float, colors: IntArray) =
         LinearGradient(0f, 0f, width, 0f, colors, null, Shader.TileMode.CLAMP)
-
-    private fun density(view: View) = view.resources.displayMetrics.density
 
     /** [from] moved [amount] (0 to 1) of the way to [to]. */
     fun mix(from: Int, to: Int, amount: Float): Int {

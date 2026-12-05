@@ -46,6 +46,7 @@ import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
 import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
 import com.github.yutaplug.fixes.layout.HideCallButtonsFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
+import com.github.yutaplug.fixes.layout.HideChannelBannerFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
@@ -282,6 +283,7 @@ class Fixes : Plugin() {
         OldAudioLayoutFix(),
         FixesShortcutFix(),
         HideDmSearchFix(),
+        HideChannelBannerFix(),
         HideCallButtonsFix(),
         HideModActionsFix(),
         BiggerMediaPickerFix(),

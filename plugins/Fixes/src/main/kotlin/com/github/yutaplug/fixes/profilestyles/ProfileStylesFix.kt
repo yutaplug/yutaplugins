@@ -133,7 +133,6 @@ internal class ProfileStylesFix :
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
                 val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
                 val name = row.findViewById<TextView>(chatNameId) ?: return@Hook
-                if (name.visibility != View.VISIBLE) return@Hook
                 val author = entry.message.author
                 val member = entry.author
                 NamePainter.paint(name, lookOf(author, author?.id ?: 0L, member?.guildId ?: 0L) { member?.roles })

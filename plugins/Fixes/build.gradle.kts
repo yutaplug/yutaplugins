@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.2"
+version = "1.2.3"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.3
+        * Profile effects: names no longer get someone else's display name font or colors while scrolling, in DMs, or on the channel title. Styles are now part of each name's text, so they go away with it
+        * Profile effects: names with the Gummy effect have each letter in the next of their colors, like newer Discord, instead of a gradient
+        * Hide server banners in the channel list: new option in Layout. Hides the server's banner at the top of its channel list
+
         # 1.2.2
         * View main profile: new fix. The ⋮ menu of a profile opened in a server has View Main Profile, to see the person's own profile instead of their server profile
         * Hide server banners: new option in Other. Profiles show the person's own banner instead of the one they set for that server
