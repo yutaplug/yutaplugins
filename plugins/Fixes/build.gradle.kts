@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.3"
+version = "1.2.4"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,18 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.4
+        * Profile effects, Profile board and Profile connections: profiles show their colors, frame, effect and board again when another plugin (like a badges or decorations plugin) loads profiles its own way, which left them out
+        * Profile effects: a new "Full names in chat" option shows long names above messages in full: a name too long for its line gets the whole line, with its tags and time under it, instead of being cut off with "..."
+        * New badges: replaces the NewDiscordBadges and ModernNitroIcons plugins
+        * Hide server banners in the channel list: replaces the HideServerBanner plugin
+        * Forward messages: messages can be forwarded to threads and forum posts too (the open ones you can write in), shown with their channel and server
+        * Forward messages: a new "Go to the channel after forwarding" option opens the channel, thread or DM the message went to. It's also a switch in the Forward sheet itself
+        * Markdown while typing: the cursor and the selection highlight show inside code and spoilers in the chat box again, instead of being hidden behind their box
+        * Fixes settings: searching no longer lags while you type, switching tabs is faster, and the list updates after you answer the warning about replaced plugins
+        * Tap tap: a new "Double tap speed" option picks how quickly the second tap has to follow the first (200 to 700 ms; 300 ms as before)
+        * Tap tap: a new "Hide the buttons in the message menu" option hides the button a double tap already does (Reply, Edit or Delete) when you hold a message
+
         # 1.2.3
         * Profile effects: names no longer get someone else's display name font or colors while scrolling, in DMs, or on the channel title. Styles are now part of each name's text, so they go away with it
         * Profile effects: names with the Gummy effect have each letter in the next of their colors, like newer Discord, instead of a gradient

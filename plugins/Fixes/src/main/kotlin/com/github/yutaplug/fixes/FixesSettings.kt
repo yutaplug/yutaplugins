@@ -49,6 +49,23 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** What's typed in the search box, lowercase; while it's not empty, matches from every tab show instead of one tab. */
     private var searching = ""
 
+    /**
+     * Each fix's rows (its switch, then its extra rows), made once and moved between tabs and search results:
+     * inflating a switch for every match on each typed letter made the search lag. Emptied by [redraw], when
+     * what they show may have changed.
+     */
+    private val builtRows = HashMap<Fix, List<View>>()
+
+    /** Each fix's searchable text, lowercase. */
+    private val searchTexts = HashMap<Fix, String>()
+
+    /** Runs the search once typing pauses, not on every letter. */
+    private val searchDelay = android.os.Handler(android.os.Looper.getMainLooper())
+    private val runSearch = Runnable { if (pageOpen) show() }
+
+    /** Whether the page is open: Aliucord's proxy never adds it, so `isAdded` is always false (see CLAUDE.md). */
+    private var pageOpen = false
+
     /** The tab shown when not searching. */
     private var openTab = 0
 
@@ -81,6 +98,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     override fun onViewBound(view: View) {
         super.onViewBound(view)
+        pageOpen = true
+        // A new view: the rows made for the last one belong to it.
+        builtRows.clear()
         setActionBarTitle("Fixes")
         setActionBarSubtitle("Plugin settings")
         val context = requireContext()
@@ -207,7 +227,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     val wanted = typed.trim().lowercase(Locale.ROOT)
                     if (wanted == searching) return
                     searching = wanted
-                    redraw()
+                    searchDelay.removeCallbacks(runSearch)
+                    // Clearing the box shows the tab at once; typing waits for a pause.
+                    if (wanted.isEmpty()) show() else searchDelay.postDelayed(runSearch, SEARCH_PAUSE_MS)
                 }
             })
             val side = ThemeUi.dp(context, 12)
@@ -220,9 +242,22 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         }
     }
 
-    /** Shows the search's matches, or the open tab when not searching. */
+    /** Makes the fixes' rows again (what they say may have changed), then shows them. */
     private fun redraw() {
+        builtRows.clear()
+        show()
+    }
+
+    /** Shows the search's matches, or the open tab when not searching. */
+    private fun show() {
         if (searching.isNotEmpty()) showMatches(searching) else showTab(openTab)
+    }
+
+    override fun onDestroyView() {
+        pageOpen = false
+        searchDelay.removeCallbacks(runSearch)
+        builtRows.clear()
+        super.onDestroyView()
     }
 
     /** Every fix that matches [wanted] (its name, description, options or the plugins it replaces), under its tab's name. */
@@ -244,19 +279,16 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         if (found == 0) subtext("Nothing matches \"$wanted\".")
     }
 
-    private fun matches(fix: Fix, wanted: String): Boolean {
-        val words = ArrayList<String>()
-        words.add(fix.title)
-        words.add(fix.description)
-        words.addAll(fix.replaces)
-        for (option in fix.fixOptions) {
-            words.add(option.title)
-            words.add(option.description)
-        }
-        for (choice in fix.fixChoices) words.add(choice.title)
-        for (action in fix.fixActions) words.add(action.title)
-        return words.any { it.lowercase(Locale.ROOT).contains(wanted) }
-    }
+    private fun matches(fix: Fix, wanted: String): Boolean =
+        searchTexts.getOrPut(fix) {
+            val all = StringBuilder()
+            all.append(fix.title).append('\n').append(fix.description)
+            for (name in fix.replaces) all.append('\n').append(name)
+            for (option in fix.fixOptions) all.append('\n').append(option.title).append('\n').append(option.description)
+            for (choice in fix.fixChoices) all.append('\n').append(choice.title)
+            for (action in fix.fixActions) all.append('\n').append(action.title)
+            all.toString().lowercase(Locale.ROOT)
+        }.contains(wanted)
 
     /**
      * A warning card under the tabs while plugins that Fixes replaces are still enabled (until "Don't ask again").
@@ -298,7 +330,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 }
                 ReplacePluginsDialog.show(parentFragmentManager, choices) { answer ->
                     plugin.answerReplace(answer, choices)
-                    if (!isAdded) return@show
+                    if (!pageOpen) return@show
                     showConflictWarning()
                     // Redrawn, since the replaced plugins' notes under the switches may be gone.
                     if (searching.isNotEmpty() || openTab < Category.values().size) redraw()
@@ -350,7 +382,24 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         if (category == Category.BACKPORTS) subtext("More backports coming soon...")
     }
 
+    /** [fix]'s rows, made the first time and moved here after that. */
     private fun addFix(fix: Fix) {
+        builtRows[fix]?.let { rows ->
+            for (row in rows) {
+                (row.parent as? ViewGroup)?.removeView(row)
+                content.addView(row)
+            }
+            return
+        }
+        val first = content.childCount
+        makeFix(fix)
+        val rows = ArrayList<View>()
+        var i = first
+        while (i < content.childCount) rows.add(content.getChildAt(i++))
+        builtRows[fix] = rows
+    }
+
+    private fun makeFix(fix: Fix) {
         val context = requireContext()
         val replaced = plugin.enabledReplaced(fix)
         val subtext = SpannableStringBuilder().apply {
@@ -493,5 +542,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         const val OPEN_TAB = "settingsOpenTab"
         const val LOGS_TITLE = "Logs"
         const val PINNED_TAG = "FixesSettingsPinned"
+        const val SEARCH_PAUSE_MS = 200L
     }
 }

@@ -12,4 +12,5 @@ internal object TagKeys {
     val effectSku by lazy { Utils.getResId("view_premium_marketing_nitro_classic_boost_count", "id") }
     val frameSku by lazy { Utils.getResId("view_premium_marketing_nitro_classic_boost_discount", "id") }
     val sheetColors by lazy { Utils.getResId("view_premium_upsell_info_subheading", "id") }
+    val nameFit by lazy { Utils.getResId("view_premium_upsell_info_subheading_blurb", "id") }
 }

@@ -1,12 +1,14 @@
 package com.github.yutaplug.fixes.typingmarkdown
 
 import android.content.Context
+import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.text.Editable
 import android.text.Spanned
 import android.text.TextWatcher
-import android.text.style.BackgroundColorSpan
+import android.text.style.LineBackgroundSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.RelativeSizeSpan
 import android.text.style.StrikethroughSpan
@@ -44,7 +46,45 @@ internal class TypingMarkdownFix :
     private class Underline : UnderlineSpan(), Ours
     private class Strike : StrikethroughSpan(), Ours
     private class Mono : TypefaceSpan("monospace"), Ours
-    private class Shade(color: Int) : BackgroundColorSpan(color), Ours
+    /**
+     * A code or spoiler box. Drawn as a line background, which Android draws before the selection highlight and the
+     * cursor: a `BackgroundColorSpan` is drawn with the text, after them, so its opaque box hid both inside code.
+     * Each line it covers gets a box from where it starts on that line to where it ends, measured on the box's own
+     * layout (held weakly), so spans that change widths, like the code font, are measured right.
+     */
+    private class Shade(private val color: Int, box: EditText) : LineBackgroundSpan, Ours {
+        private val boxRef = WeakReference(box)
+
+        override fun drawBackground(
+            canvas: Canvas,
+            paint: Paint,
+            left: Int,
+            right: Int,
+            top: Int,
+            baseline: Int,
+            bottom: Int,
+            text: CharSequence,
+            lineStart: Int,
+            lineEnd: Int,
+            lineNumber: Int,
+        ) {
+            val spanned = text as? Spanned ?: return
+            val layout = boxRef.get()?.layout ?: return
+            val from = Math.max(spanned.getSpanStart(this), lineStart)
+            // A line's end includes its line break, which has no box.
+            var visibleEnd = lineEnd
+            if (visibleEnd > lineStart && text[visibleEnd - 1] == '\n') visibleEnd--
+            val to = Math.min(spanned.getSpanEnd(this), visibleEnd)
+            if (to <= from || lineNumber >= layout.lineCount) return
+            val x1 = layout.getPrimaryHorizontal(from)
+            // At the line's end the next offset can be on the next line, so the line's own right edge is used.
+            val x2 = if (to >= visibleEnd) layout.getLineRight(lineNumber) else layout.getPrimaryHorizontal(to)
+            val old = paint.color
+            paint.color = color
+            canvas.drawRect(Math.min(x1, x2), top.toFloat(), Math.max(x1, x2), bottom.toFloat(), paint)
+            paint.color = old
+        }
+    }
     private class Tint(color: Int) : ForegroundColorSpan(color), Ours
     private class Size(scale: Float) : RelativeSizeSpan(scale), Ours
 
@@ -112,8 +152,8 @@ internal class TypingMarkdownFix :
                 TypedMarkdown.Style.ITALIC -> arrayOf(Italic())
                 TypedMarkdown.Style.UNDERLINE -> arrayOf(Underline())
                 TypedMarkdown.Style.STRIKE -> arrayOf(Strike())
-                TypedMarkdown.Style.SPOILER -> arrayOf(Shade(spoilerBox))
-                TypedMarkdown.Style.CODE -> arrayOf(Mono(), Shade(codeBox))
+                TypedMarkdown.Style.SPOILER -> arrayOf(Shade(spoilerBox, box))
+                TypedMarkdown.Style.CODE -> arrayOf(Mono(), Shade(codeBox, box))
                 TypedMarkdown.Style.SYNTAX -> arrayOf(Tint(faded))
                 TypedMarkdown.Style.HEADING_1 -> arrayOf(Bold(), Size(1.25f))
                 TypedMarkdown.Style.HEADING_2 -> arrayOf(Bold(), Size(1.15f))

@@ -47,11 +47,18 @@ internal object ProfileLooks {
         val userId = try {
             val json = JSONObject(text)
             val userId = json.optJSONObject("user")?.optString("id")?.toLongOrNull() ?: return
-            looks["$userId:0"] = read(json.optJSONObject("user_profile"))
-            json.optJSONObject("guild_member_profile")?.let { server ->
-                val guildId = server.optString("guild_id").toLongOrNull()
-                if (guildId != null) looks["$userId:$guildId"] = read(server)
+            val own = read(json.optJSONObject("user_profile"))
+            looks["$userId:0"] = own
+            var server: ProfileLook? = null
+            json.optJSONObject("guild_member_profile")?.let { profile ->
+                val guildId = profile.optString("guild_id").toLongOrNull()
+                if (guildId != null) {
+                    server = read(profile)
+                    looks["$userId:$guildId"] = server!!
+                }
             }
+            // One line per opened profile, so a log shows whether looks arrived when someone reports them missing.
+            logger.verbose("Profile looks: account ${describe(own)}, server ${server?.let { describe(it) } ?: "none"}")
             userId
         } catch (e: Exception) {
             logger.error("Couldn't read a profile's looks", e)
@@ -59,6 +66,9 @@ internal object ProfileLooks {
         }
         Utils.mainThread.post { for (listener in listeners) listener(userId) }
     }
+
+    private fun describe(look: ProfileLook) =
+        "colors ${look.themeColors != null}, effect ${look.effectSku != 0L}, frame ${look.frameSku != 0L}"
 
     private fun read(profile: JSONObject?): ProfileLook {
         if (profile == null) return ProfileLook(null, 0, 0)
