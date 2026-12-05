@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.1"
+version = "1.2.2"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.2
+        * View main profile: new fix. The ⋮ menu of a profile opened in a server has View Main Profile, to see the person's own profile instead of their server profile
+        * Hide server banners: new option in Other. Profiles show the person's own banner instead of the one they set for that server
+        * Profile effects: while scrolling, names no longer take the color of the name shown before them in a reused row (people without a display name style got another person's role color, also in DMs)
+
         # 1.2.1
         * New badges: profiles show all their badges again (like Quest, Orbs, Clips and other newer ones), plus Aliucord's developer, contributor and donor badges. Aliucord's own badge list fails on current Aliucord, leaving only the three oldest Discord badges
         * Profile board: games show the same box art as newer Discord (games like Minecraft and osu! showed their icon instead), and games with only an icon are no longer cut off. Games I Like and Want to Play show their box art in a grid of three, and comments are in quotes, like newer Discord
