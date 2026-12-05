@@ -57,7 +57,3 @@ When a fix replaces a standalone plugin you have installed, Fixes offers to disa
 ### The plan
 
 The goal is for Fixes to hold every essential fix and every backported feature, so one plugin brings Discord 126.21 up to date instead of many separate ones. New backports are added to Fixes rather than released as new plugins. Existing standalone plugins are rebuilt inside Fixes, which then replaces them.
-
-Coming next:
-
-- **Backports:** profile effects, playing embeds, new themes, custom typing indicators and profile visibility.
