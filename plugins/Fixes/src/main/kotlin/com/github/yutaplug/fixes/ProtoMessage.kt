@@ -27,6 +27,28 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
         return out
     }
 
+    /** Every string in field [number], in order (a repeated string field). */
+    fun texts(number: Int): List<String> {
+        val out = ArrayList<String>()
+        for (field in fields) if (field.number == number && field.wireType == LENGTH) out.add(String(field.value, Charsets.UTF_8))
+        return out
+    }
+
+    /** Every varint in field [number], in order: a repeated number field, packed or not. */
+    fun numbers(number: Int): List<Long> {
+        val out = ArrayList<Long>()
+        for (field in fields) {
+            if (field.number != number) continue
+            if (field.wireType == VARINT) {
+                out.add(Cursor(field.value).varint())
+            } else if (field.wireType == LENGTH) {
+                val cursor = Cursor(field.value)
+                while (cursor.at < field.value.size) out.add(cursor.varint())
+            }
+        }
+        return out
+    }
+
     /** The fixed64 in field [number] (little-endian), or null. */
     fun fixed64(number: Int): Long? = last(number, FIXED64)?.let { field ->
         var value = 0L
@@ -110,6 +132,14 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
 
         /** A whole `google.protobuf.BoolValue` field. */
         fun boolWrapper(number: Int, value: Boolean): ByteArray = nested(number, varint(1, if (value) 1L else 0L))
+
+        /** A whole packed repeated varint field (nothing when [values] is empty, as protobuf writes it). */
+        fun packed(number: Int, values: List<Long>): ByteArray {
+            if (values.isEmpty()) return ByteArray(0)
+            val body = ByteArrayOutputStream()
+            for (value in values) body.write(encode(value))
+            return nested(number, body.toByteArray())
+        }
 
         private fun fieldsOf(bytes: ByteArray): List<Field> {
             val out = ArrayList<Field>()

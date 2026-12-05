@@ -6,6 +6,7 @@ import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.api.CommandsAPI
 import com.aliucord.api.SettingsAPI
 import com.aliucord.entities.Plugin
+import java.util.Locale
 import com.github.yutaplug.fixes.devicestatus.DeviceStatusFix
 import com.github.yutaplug.fixes.activities.ActivitiesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
@@ -115,6 +116,7 @@ import com.github.yutaplug.fixes.appresponses.DeleteAppResponsesFix
 import com.github.yutaplug.fixes.markallread.MarkAllReadFix
 import com.github.yutaplug.fixes.threadperms.ThreadPermissionsFix
 import com.github.yutaplug.fixes.recentavatars.RecentAvatarsFix
+import com.github.yutaplug.fixes.frecents.FrecentsFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
@@ -122,6 +124,7 @@ import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
 import com.github.yutaplug.fixes.mainprofile.MainProfileFix
+import com.github.yutaplug.fixes.mediacopylink.MediaCopyLinkFix
 import com.github.yutaplug.fixes.serverbanners.HideServerBannersFix
 import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
@@ -192,6 +195,7 @@ class Fixes : Plugin() {
         RoleHeaderNames(),
         OlderMessagesScrollFix(),
         MainProfileFix(),
+        MediaCopyLinkFix(),
     )
 
     /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog], and again for new ones. */
@@ -225,6 +229,7 @@ class Fixes : Plugin() {
         SuperReactionsFix(),
         ActivitiesFix(),
         RecentAvatarsFix(),
+        FrecentsFix(),
         BookmarksFix(),
         RemindersFix(),
         CloseDmFix(),
@@ -554,11 +559,35 @@ class Fixes : Plugin() {
     /** Every installed plugin (enabled or not) that a Fixes option replaces, whether that option is on or not. */
     internal fun installedReplaced(): List<String> = LegacyPlugins.installed(fixes.flatMap { it.replaces }.distinct())
 
-    /** Uninstalls every plugin Fixes replaces ([installedReplaced]). Returns the ones that were uninstalled. */
-    internal fun removeReplacedPlugins(): List<String> {
+    /** What "Remove all replaced plugins" did: the plugins uninstalled, and the options turned on in their place. */
+    internal class Removal(val uninstalled: List<String>, val turnedOn: List<Fix>)
+
+    /**
+     * Uninstalls every plugin Fixes replaces ([installedReplaced]) and turns on the options that take their place,
+     * so nothing a plugin did is lost (people expected that, and were left with neither).
+     */
+    internal fun removeReplacedPlugins(): Removal {
         val done = LegacyPlugins.uninstall(installedReplaced(), logger)
-        if (running) startUnblocked()
-        return done
+        val gone = done.map { it.lowercase(Locale.ROOT) }.toSet()
+        val turnedOn = ArrayList<Fix>()
+        for (fix in fixes) {
+            if (fix.disabledReason != null || isFixEnabled(fix)) continue
+            if (fix.replaces.none { it.lowercase(Locale.ROOT) in gone }) continue
+            settings.setBool(enabledKey(fix), true)
+            waiting.remove(fix)
+            turnedOn.add(fix)
+        }
+        if (running) {
+            startUnblocked()
+            for (fix in turnedOn) {
+                try {
+                    fix.onToggled()
+                } catch (error: Throwable) {
+                    logger.error("Could not apply ${fix.title}", error)
+                }
+            }
+        }
+        return Removal(done, turnedOn)
     }
 
     private fun keep(plugins: List<String>) {

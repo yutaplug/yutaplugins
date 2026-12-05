@@ -69,6 +69,67 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** The tab shown when not searching. */
     private var openTab = 0
 
+    /** Which fixes the tabs and search list: all, only the ones on, or only the ones off. Picked in the header. */
+    private var shown = SHOW_ALL
+
+    private fun passesFilter(fix: Fix): Boolean = when (shown) {
+        SHOW_ON -> fix.disabledReason == null && plugin.isFixActive(fix)
+        SHOW_OFF -> fix.disabledReason != null || !plugin.isFixActive(fix)
+        else -> true
+    }
+
+    /**
+     * A filter button at the right of the header (Discord's filter icon), opening a list to pick All, Enabled or
+     * Disabled. Highlighted while it hides some fixes.
+     */
+    private fun addFilterButton() {
+        val menu = headerBar.menu
+        menu.findItem(FILTER_ITEM)?.let { menu.removeItem(FILTER_ITEM) }
+        val item = menu.add(android.view.Menu.NONE, FILTER_ITEM, android.view.Menu.NONE, "Show")
+        item.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        showFilterState(item)
+        item.setOnMenuItemClickListener {
+            val activity = hostActivity() ?: return@setOnMenuItemClickListener true
+            SelectDialog().apply {
+                title = "Show"
+                items = FILTER_LABELS.toTypedArray()
+                onResultListener = { index ->
+                    shown = index
+                    plugin.settings.setInt(FILTER, index)
+                    if (pageOpen) {
+                        showFilterState(item)
+                        show()
+                    }
+                }
+            }.show(activity.supportFragmentManager, "FixesFilter")
+            true
+        }
+    }
+
+    private fun showFilterState(item: android.view.MenuItem) {
+        val context = linearLayout.context
+        item.title = "Show: " + FILTER_LABELS[shown]
+        val icon = Utils.getResId("ic_filter_list_white_24dp", "drawable")
+        if (icon == 0) return
+        val tint = if (shown == SHOW_ALL) {
+            ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+        } else {
+            ThemeUi.color(context, "colorInteractiveActive", Color.WHITE)
+        }
+        item.icon = DrawableCompat.getDrawable(context, icon, tint)
+        setActionBarSubtitle(if (shown == SHOW_ALL) "Plugin settings" else "Showing ${FILTER_LABELS[shown].lowercase(Locale.ROOT)} options")
+    }
+
+    /** The activity the page is shown in (see CLAUDE.md: the proxy never adds the page itself). */
+    private fun hostActivity(): androidx.fragment.app.FragmentActivity? {
+        var context: android.content.Context? = linearLayout.context
+        while (context is android.content.ContextWrapper) {
+            if (context is androidx.fragment.app.FragmentActivity) return context
+            context = context.baseContext
+        }
+        return Utils.appActivity
+    }
+
     /** The search box and tabs, kept at the top while the options scroll (see [pinnedArea]). */
     private lateinit var pinned: LinearLayout
 
@@ -108,6 +169,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         val background = ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY)
         linearLayout.setBackgroundColor(background)
         pinned = pinnedArea(background)
+        val savedFilter = plugin.settings.getInt(FILTER, SHOW_ALL)
+        shown = if (savedFilter >= 0 && savedFilter < FILTER_LABELS.size) savedFilter else SHOW_ALL
+        addFilterButton()
 
         val searchField = addSearchBox()
 
@@ -190,15 +254,22 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             val dialog = ConfirmDialog()
             dialog.setTitle("Remove all replaced plugins?")
                 .setDescription(
-                    "This uninstalls ${names(installed)}, enabled or not, since options in Fixes replace " +
-                        (if (installed.size == 1) "it" else "them") + ". To use one again, you'll have to download " +
-                        "it again.",
+                    "This uninstalls ${names(installed)}, enabled or not, and turns on the Fixes options that " +
+                        "replace " + (if (installed.size == 1) "it" else "them") + ". To use one again, you'll have " +
+                        "to download it again.",
                 )
                 .setIsDangerous(true)
                 .setOnOkListener {
                     dialog.dismiss()
-                    val done = plugin.removeReplacedPlugins()
-                    Utils.showToast(if (done.isEmpty()) "Nothing could be uninstalled" else "Uninstalled " + done.joinToString(", "), true)
+                    val removal = plugin.removeReplacedPlugins()
+                    val done = removal.uninstalled
+                    val message = if (done.isEmpty()) {
+                        "Nothing could be uninstalled"
+                    } else {
+                        val on = removal.turnedOn.map { it.title }.distinct()
+                        "Uninstalled " + done.joinToString(", ") + (if (on.isEmpty()) "" else ". Turned on " + on.joinToString(", "))
+                    }
+                    Utils.showToast(message, true)
                     if (plugin.installedReplaced().isEmpty()) remove.visibility = View.GONE
                     showConflictWarning()
                     redraw()
@@ -266,7 +337,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         var found = 0
         for (category in Category.values()) {
             val matching = plugin.fixes
-                .filter { it.category == category && matches(it, wanted) }
+                .filter { it.category == category && passesFilter(it) && matches(it, wanted) }
                 .sortedBy { it.title.lowercase() }
             if (matching.isEmpty()) continue
             content.addView(
@@ -276,7 +347,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             for (fix in matching) addFix(fix)
             found += matching.size
         }
-        if (found == 0) subtext("Nothing matches \"$wanted\".")
+        if (found == 0) {
+            subtext(if (shown == SHOW_ALL) "Nothing matches \"$wanted\"." else "No ${FILTER_LABELS[shown].lowercase(Locale.ROOT)} options match \"$wanted\".")
+        }
     }
 
     private fun matches(fix: Fix, wanted: String): Boolean =
@@ -378,8 +451,12 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private fun showCategory(category: Category) {
         content.removeAllViews()
         subtext(category.explanation)
-        for (fix in plugin.fixes.filter { it.category == category }.sortedBy { it.title.lowercase() }) addFix(fix)
-        if (category == Category.BACKPORTS) subtext("More backports coming soon...")
+        val listed = plugin.fixes.filter { it.category == category && passesFilter(it) }.sortedBy { it.title.lowercase() }
+        for (fix in listed) addFix(fix)
+        if (listed.isEmpty() && shown != SHOW_ALL) {
+            subtext("No ${FILTER_LABELS[shown].lowercase(Locale.ROOT)} options in ${category.title}.")
+        }
+        if (category == Category.BACKPORTS && shown == SHOW_ALL) subtext("More backports coming soon...")
     }
 
     /** [fix]'s rows, made the first time and moved here after that. */
@@ -543,5 +620,13 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         const val LOGS_TITLE = "Logs"
         const val PINNED_TAG = "FixesSettingsPinned"
         const val SEARCH_PAUSE_MS = 200L
+        const val FILTER = "settingsFilter"
+        const val SHOW_ALL = 0
+        const val SHOW_ON = 1
+        const val SHOW_OFF = 2
+        val FILTER_LABELS = listOf("All", "Enabled", "Disabled")
+
+        /** The filter button's menu id; the page's menu has no other items with ids. */
+        const val FILTER_ITEM = 0x46495854
     }
 }

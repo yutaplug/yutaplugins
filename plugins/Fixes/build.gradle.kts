@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.6"
+version = "1.2.7"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.7
+        * Synced favorites and recents: new backport. Favorite emojis, favorite GIFs, and your most used emojis and stickers come from your Discord account, like on newer Discord and desktop, and what you favorite or use here is saved there too. The GIF picker gets a Favorites category, and a GIF opened from the chat has a star in the top bar to favorite or unfavorite it. Replaces the Frecents plugin
+        * Copy link in the media viewer: new fix (on by default). The fullscreen image and video viewer's Share button is now Copy Link, which copies the media's link. Replaces the CopyInsteadOfShareImages plugin
+        * Member since: a new "Number of days" option adds how many days ago each date was ("Sep 22, 2020 (2,265 days)"), and counts in days when the section shows how long ago
+        * Member since: the section always takes the profile's colors, like About Me (it sometimes stayed dark), and shows Discord's current logo
+        * Fixes settings: "Remove all replaced plugins" also turns on the options that replace the plugins it uninstalls, so their features aren't lost
+        * Fixes settings: a filter button at the top right shows all options, only the enabled ones or only the disabled ones, in every tab and in search results
+
         # 1.2.6
         * Member since: tap the section to switch its times between dates and how long ago ("3 years ago")
         * Profile effects: "Full names in chat" works with plugins that add to the message time, like Pronouns in chat and Timezones (names stayed cut off)
