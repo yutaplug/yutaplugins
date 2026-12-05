@@ -1,13 +1,40 @@
 package com.github.yutaplug.fixes.silenttyping
 
+import android.app.Activity
 import android.content.Context
-import com.aliucord.patcher.InsteadHook
+import android.graphics.Canvas
+import android.graphics.ColorFilter
+import android.graphics.Paint
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.ViewGroup
+import android.widget.ImageView
+import android.widget.LinearLayout
+import androidx.core.content.ContextCompat
+import com.aliucord.Utils
+import com.aliucord.patcher.Hook
+import com.aliucord.patcher.PreHook
 import com.discord.stores.StoreUserTyping
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.OpenActivities
+import com.github.yutaplug.fixes.ThemeUi
+import com.lytefast.flexinput.fragment.FlexInputFragment
+import java.lang.ref.WeakReference
 
 /**
  * Others don't see "… is typing" while you type. The chat box tells Discord you're typing through
- * `StoreUserTyping.setUserTyping(channelId)` (a POST to `/channels/{id}/typing`), its only sender; it does nothing.
+ * `StoreUserTyping.setUserTyping(channelId)` (a POST to `/channels/{id}/typing`), its only sender; it does nothing
+ * while silent typing is on.
+ *
+ * The "Keyboard button" option puts a keyboard button in the chat box, next to the emoji button, to turn silent
+ * typing on and off without opening the settings. It's slashed while silent typing is on. The state is saved, and
+ * with the button hidden silent typing is always on, as before.
  */
 internal class SilentTypingFix :
     Fix(
@@ -17,12 +44,178 @@ internal class SilentTypingFix :
     ) {
     override val alsoReplaces get() = listOf("BestSilentTyping")
 
+    private val buttonOption = FixOption(
+        "silentTypingButton",
+        "Keyboard button in the chat box",
+        "A keyboard button next to the emoji button turns silent typing on and off. It's crossed out while others " +
+            "can't see you typing.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(buttonOption)
+
+    /** The button shows or goes away at once, in chat boxes already open too. */
+    override fun onOptionChanged(option: FixOption) {
+        if (isOptionOn(buttonOption)) addToOpenChatBoxes() else removeButtons()
+    }
+
+    /** Whether typing is hidden right now. Only the button turns it off; without it, it's always on. */
+    private val silent get() = !isOptionOn(buttonOption) || settings.getBool(SILENT_KEY, true)
+
+    /** Every button made, to update their look and remove them; dropped as their chat boxes go. */
+    private val buttons = ArrayList<WeakReference<ImageView>>()
+
     override fun start(context: Context) {
         patcher.patch(
             StoreUserTyping::class.java.getDeclaredMethod("setUserTyping", java.lang.Long.TYPE),
-            InsteadHook { null },
+            PreHook { call -> if (silent) call.result = null },
         )
+        patcher.patch(
+            FlexInputFragment::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
+            Hook { call ->
+                if (!isOptionOn(buttonOption)) return@Hook
+                try {
+                    addButton(call.args[0] as View)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add the silent typing button", e)
+                }
+            },
+        )
+        if (isOptionOn(buttonOption)) addToOpenChatBoxes()
     }
 
-    override fun stop(context: Context) {}
+    override fun stop(context: Context) = removeButtons()
+
+    // region button
+
+    /** Chat boxes made before the option was on (the chat behind the settings) get the button too. */
+    private fun addToOpenChatBoxes() {
+        val inputId = Utils.getResId("main_input_container", "id")
+        val screens = ArrayList<Activity>(OpenActivities.inBackground())
+        OpenActivities.front()?.let { if (!screens.contains(it)) screens.add(it) }
+        for (screen in screens) {
+            val root = screen.window?.decorView ?: continue
+            val input = root.findViewById<View>(inputId) ?: continue
+            try {
+                addButton(input.parent as? View ?: continue)
+            } catch (e: Throwable) {
+                logger.error("Couldn't add the silent typing button", e)
+            }
+        }
+    }
+
+    private fun removeButtons() {
+        for (ref in buttons) {
+            val button = ref.get() ?: continue
+            (button.parent as? ViewGroup)?.removeView(button)
+        }
+        buttons.clear()
+    }
+
+    /** A copy of the chat box's emoji button (its size, padding and icon color), right after it. */
+    private fun addButton(root: View) {
+        val input = root.findViewById<ViewGroup>(Utils.getResId("main_input_container", "id")) ?: return
+        if (findOurs(input) != null) return
+        val emoji = input.findViewById<View>(Utils.getResId("expression_btn_container", "id"))
+        val template = LayoutInflater.from(root.context).inflate(Utils.getResId("flex_input_widget", "layout"), null)
+        val button = template.findViewById<ImageView>(Utils.getResId("expression_btn", "id")) ?: return
+        (button.parent as ViewGroup).removeView(button)
+        val context = root.context
+        button.id = View.NO_ID
+        button.tag = BUTTON_TAG
+        // The emoji button starts hidden in the layout (Discord shows it later), and so would this copy.
+        button.visibility = View.VISIBLE
+        button.minimumWidth = 0
+        button.minimumHeight = 0
+        // The emoji button's own padding is the gap before this one; a little on the right before the box's edge.
+        button.setPaddingRelative(0, ThemeUi.dp(context, 8), ThemeUi.dp(context, 4), ThemeUi.dp(context, 8))
+        button.setOnClickListener { view ->
+            val now = !silent
+            settings.setBool(SILENT_KEY, now)
+            for (ref in buttons) ref.get()?.let { showState(it) }
+            Utils.showToast(if (now) "Silent typing on: others won't see you typing" else "Silent typing off")
+            view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
+        }
+        showState(button)
+        input.addView(
+            button,
+            if (emoji != null) input.indexOfChild(emoji) + 1 else input.childCount,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.CENTER_VERTICAL
+            },
+        )
+        buttons.removeAll { it.get() == null }
+        buttons.add(WeakReference(button))
+    }
+
+    private fun findOurs(input: ViewGroup): View? {
+        var i = 0
+        while (i < input.childCount) {
+            val child = input.getChildAt(i++)
+            if (child.tag == BUTTON_TAG) return child
+        }
+        return null
+    }
+
+    private fun showState(button: ImageView) {
+        val icon = ContextCompat.getDrawable(button.context, Utils.getResId("ic_keyboard_24dp", "drawable")) ?: return
+        val on = silent
+        val color = ThemeUi.color(button.context, "flexInputIconColor", 0xFFB9BBBE.toInt())
+        button.setImageDrawable(if (on) Slashed(icon, ThemeUi.dp(button.context, 2).toFloat(), color) else icon)
+        button.contentDescription = if (on) "Silent typing is on" else "Silent typing is off"
+    }
+
+    /**
+     * [inner] with a diagonal slash across it, in its own color, like Discord's muted icons: the line is cut out
+     * of the icon with a gap on each side, then drawn.
+     */
+    private class Slashed(private val inner: Drawable, private val width: Float, private val color: Int) : Drawable() {
+        private val cut = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            xfermode = PorterDuffXfermode(PorterDuff.Mode.CLEAR)
+            strokeCap = Paint.Cap.ROUND
+        }
+        private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            inner.bounds = b
+            val layer = canvas.saveLayer(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat(), null)
+            inner.draw(canvas)
+            val inset = b.width() * 0.12f
+            val x1 = b.left + inset
+            val y1 = b.top + inset
+            val x2 = b.right - inset
+            val y2 = b.bottom - inset
+            cut.strokeWidth = width * 3
+            canvas.drawLine(x1, y1, x2, y2, cut)
+            canvas.restoreToCount(layer)
+            line.color = color
+            line.alpha = inner.alpha
+            line.strokeWidth = width
+            line.colorFilter = inner.colorFilter
+            canvas.drawLine(x1, y1, x2, y2, line)
+        }
+
+        override fun getIntrinsicWidth() = inner.intrinsicWidth
+
+        override fun getIntrinsicHeight() = inner.intrinsicHeight
+
+        override fun setAlpha(alpha: Int) {
+            inner.alpha = alpha
+        }
+
+        override fun setColorFilter(filter: ColorFilter?) {
+            inner.colorFilter = filter
+        }
+
+        override fun getOpacity() = android.graphics.PixelFormat.TRANSLUCENT
+    }
+
+    // endregion
+
+    private companion object {
+        /** Whether silent typing is on, switched by the button. */
+        const val SILENT_KEY = "silentTypingOn"
+        const val BUTTON_TAG = "FixesSilentTypingButton"
+    }
 }

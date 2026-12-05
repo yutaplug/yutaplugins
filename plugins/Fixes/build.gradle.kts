@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.4"
+version = "1.2.5"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.5
+        * Silent typing: a new "Keyboard button in the chat box" option adds a keyboard button next to the emoji button that turns silent typing on and off. It's crossed out while others can't see you typing
+        * Account switcher: each account keeps its own collapsed channel categories. Switching to another account used to forget them
+
         # 1.2.4
         * Profile effects, Profile board and Profile connections: profiles show their colors, frame, effect and board again when another plugin (like a badges or decorations plugin) loads profiles its own way, which left them out
         * Profile effects: a new "Full names in chat" option shows long names above messages in full: a name too long for its line gets the whole line, with its tags and time under it, instead of being cut off with "..."

@@ -172,6 +172,13 @@ internal class AccountSwitcherFix :
     fun switchTo(activity: FragmentActivity, account: SavedAccount) {
         if (leaving) return
         saveCurrentFromStore()
+        // Before the switch replaces the logged-in user: this account's collapsed categories, under its id.
+        val leavingId = StoreStream.getUsers().me?.id ?: 0L
+        try {
+            CollapsedPerAccount.saveCurrent(settings, leavingId)
+        } catch (e: Throwable) {
+            logger.error("Couldn't save the collapsed categories", e)
+        }
         Utils.showToast("Switching to ${account.name}…")
         Utils.threadPool.execute {
             if (SavedAccounts.stillValid(account.token) == false) {
@@ -190,6 +197,12 @@ internal class AccountSwitcherFix :
             }
             SavedAccounts.flushToken()
             if (SavedAccounts.storedToken() != account.token) logger.warn("The new account's token wasn't saved in time")
+            // The new account's own collapsed categories, for Discord to load when the app starts again.
+            try {
+                CollapsedPerAccount.loadFor(settings, account.id)
+            } catch (e: Throwable) {
+                logger.error("Couldn't load the collapsed categories", e)
+            }
             // A fresh start, so nothing of the other account is left in the app.
             Utils.mainThread.post { Utils.restartAliucord(activity) }
         }
