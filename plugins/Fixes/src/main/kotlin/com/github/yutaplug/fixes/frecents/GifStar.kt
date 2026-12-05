@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.frecents
 
 import android.content.Intent
 import android.content.res.Resources
+import android.net.Uri
 import android.graphics.drawable.Drawable
 import android.view.Menu
 import android.view.MenuItem
@@ -17,10 +18,10 @@ import java.util.regex.Pattern
 /** What a GIF in Discord's fullscreen viewer is, and how a favorite GIF is previewed in the picker. */
 internal object GifMedia {
     /**
-     * The GIF the viewer shows, or null when it isn't one. Tenor and other GIF embeds play as video (their key is the
+     * The GIF the viewer shows (or with [anyMedia], any picture or video), or null when it isn't one. Tenor and other GIF embeds play as video (their key is the
      * embed's link, which is what the picker sends, as newer Discord saves them); GIF files and links are images.
      */
-    fun fromViewer(intent: Intent): FavoriteGif? {
+    fun fromViewer(intent: Intent, anyMedia: Boolean): FavoriteGif? {
         val url = intent.getStringExtra("INTENT_MEDIA_URL")?.trim().orEmpty()
         val image = intent.getStringExtra("INTENT_IMAGE_URL")?.trim().orEmpty()
         val width = intent.getIntExtra("INTENT_MEDIA_WIDTH", 0)
@@ -30,26 +31,126 @@ internal object GifMedia {
         } catch (_: Throwable) {
             null
         }
-        val video = source?.j?.toString()
+        // 126.21 plays embeds from Discord's media proxy; the favorite keeps the real address, as newer clients save it.
+        val video = source?.j?.toString()?.let { unproxied(it) }
         if (video != null && (source.l == MediaType.GIFV || isGifSite(url))) {
+            // A Klipy GIF's video has no picture version under its name, but the embed's picture is Klipy's own
+            // animated webp. Saved as a picture favorite, it shows here, and newer clients show picture favorites too.
+            val picture = unproxied(image)
+            if (isKlipy(video) && isKlipy(picture)) {
+                return FavoriteGif(if (url.isNotEmpty()) url else picture, picture, false, width, height, 0)
+            }
             return FavoriteGif(if (url.isNotEmpty()) url else video, video, true, width, height, 0)
         }
         val file = when {
             isGifFile(url) -> url
             isGifFile(image) -> image
-            else -> return null
+            else -> return if (anyMedia) anyMedia(url, image, video, width, height) else null
         }
         return FavoriteGif(canonical(if (url.isNotEmpty()) url else file), canonical(file), false, width, height, 0)
+    }
+
+    /**
+     * Any other picture or video, for "Favorite any media": saved like a GIF, a picture as an image and a video as a
+     * video (the picker shows a still of it), in the same synced favorites.
+     */
+    private fun anyMedia(url: String, image: String, video: String?, width: Int, height: Int): FavoriteGif? {
+        if (video != null) {
+            val file = canonical(video)
+            return FavoriteGif(canonical(if (url.isNotEmpty()) url else file), file, true, width, height, 0)
+        }
+        val picture = when {
+            isPicture(url) -> url
+            image.isNotEmpty() -> unproxied(image)
+            else -> return null
+        }
+        return FavoriteGif(canonical(if (url.isNotEmpty()) url else picture), canonical(picture), false, width, height, 0)
+    }
+
+    /**
+     * A GIF from the picker ([page] is its Tenor page, [image] the small GIF the picker loads), saved the way newer
+     * clients save one from their picker: the page as its key and Tenor's mp4 as a video. A picture that isn't
+     * Tenor's is saved as an image.
+     */
+    fun fromPicker(page: String, image: String, width: Int, height: Int): FavoriteGif {
+        val tenor = TENOR_GIF.matcher(image)
+        if (tenor.find()) {
+            val video = image.substring(0, tenor.start()) + tenor.group(1) + TENOR_MP4 + tenor.group(2) + ".mp4"
+            return FavoriteGif(page, video, true, width, height, 0)
+        }
+        return FavoriteGif(if (page.isNotEmpty()) page else image, image, false, width, height, 0)
     }
 
     /** An animated picture Fresco can draw for [gif]: its own file, or a GIF version of a Tenor or Giphy video. */
     fun previewOf(gif: FavoriteGif): String {
         if (!gif.video) return gif.src
-        val tenor = TENOR_VIDEO.matcher(gif.src)
-        if (tenor.find()) return gif.src.substring(0, tenor.start()) + tenor.group(1) + TENOR_TINY_GIF + tenor.group(2) + ".gif"
-        val giphy = GIPHY_VIDEO.matcher(gif.src)
-        if (giphy.find()) return gif.src.substring(0, giphy.start()) + giphy.group(1) + "200w.gif"
+        // Favorites starred here before 1.2.9 were saved with the media proxy's link. The proxy signs the path, so
+        // the GIF version below has to come from the real address, or the proxy refuses it and the tile stays blank.
+        val src = unproxied(gif.src)
+        val tenor = TENOR_VIDEO.matcher(src)
+        if (tenor.find()) return src.substring(0, tenor.start()) + tenor.group(1) + TENOR_TINY_GIF + tenor.group(2) + ".gif"
+        val giphy = GIPHY_VIDEO.matcher(src)
+        if (giphy.find()) return src.substring(0, giphy.start()) + giphy.group(1) + "200w.gif"
         return if (isGifFile(gif.url)) gif.url else gif.src
+    }
+
+    /**
+     * Whether a saved favorite ([url], [src]) is the same GIF as [gif]. Clients save one GIF under slightly different
+     * links (the media proxy or the CDN, attachment links with new `ex`/`is`/`hm` parameters each time, http or
+     * https), so links are compared without those differences, and a matching media file counts too.
+     */
+    fun sameGif(url: String, src: String?, gif: FavoriteGif): Boolean {
+        if (url == gif.url) return true
+        if (identity(url) == identity(gif.url)) return true
+        return src != null && src.isNotEmpty() && identity(src) == identity(gif.src)
+    }
+
+    /** A link without its scheme, query, fragment, trailing slash and letter case, behind any proxy. */
+    fun identity(link: String): String {
+        var out = canonical(unproxied(link.trim()))
+        val scheme = out.indexOf("://")
+        if (scheme >= 0) out = out.substring(scheme + 3)
+        val query = out.indexOf('?')
+        if (query >= 0) out = out.substring(0, query)
+        val fragment = out.indexOf('#')
+        if (fragment >= 0) out = out.substring(0, fragment)
+        while (out.endsWith("/")) out = out.substring(0, out.length - 1)
+        if (out.startsWith("www.")) out = out.substring(4)
+        return out.lowercase(Locale.ROOT)
+    }
+
+    /**
+     * The address behind a Discord media proxy link (`https://images-ext-1.discordapp.net/external/<signature>/
+     * [%3F<query>/]https/<host>/<path>`), or [url] itself when it isn't one.
+     */
+    fun unproxied(url: String): String {
+        val marker = url.indexOf(PROXY_EXTERNAL)
+        // Any of Discord's proxy hosts (images-ext-1, media.discordapp.net, ...): the host part ends at the marker.
+        if (marker < 0 || url.indexOf('/', url.indexOf("://") + 3) < marker) return url
+        val rest = url.substring(marker + PROXY_EXTERNAL.length)
+        // Past the signature.
+        var at = rest.indexOf('/')
+        if (at < 0) return url
+        var query = ""
+        var next = rest.indexOf('/', at + 1)
+        if (next < 0) return url
+        var segment = rest.substring(at + 1, next)
+        if (segment.startsWith("%3F") || segment.startsWith("%3f")) {
+            query = "?" + Uri.decode(segment.substring(3))
+            at = next
+            next = rest.indexOf('/', at + 1)
+            if (next < 0) return url
+            segment = rest.substring(at + 1, next)
+        }
+        if (segment != "https" && segment != "http") return url
+        return segment + "://" + rest.substring(next + 1) + query
+    }
+
+    /** Whether [url] is a picture Fresco can draw (not a video). */
+    fun isPicture(url: String): Boolean {
+        val path = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+        return path.endsWith(".gif") || path.endsWith(".webp") || path.endsWith(".png") ||
+            path.endsWith(".jpg") || path.endsWith(".jpeg") || path.startsWith("file:")
     }
 
     private fun isGifFile(url: String): Boolean {
@@ -63,8 +164,15 @@ internal object GifMedia {
 
     private fun isGifSite(url: String): Boolean {
         val lower = url.lowercase(Locale.ROOT)
-        return lower.contains("://tenor.com/") || lower.contains("://giphy.com/") || lower.contains("://www.giphy.com/")
+        return lower.contains("://tenor.com/") || lower.contains("://giphy.com/") || lower.contains("://www.giphy.com/") ||
+            lower.contains("://klipy.com/") || lower.contains("://www.klipy.com/")
     }
+
+    /**
+     * A file on Klipy's media host (`static.klipy.com`). Each format of a GIF has its own name there, and any other
+     * name gets a "no longer available" placeholder (with status 200), so formats can't be derived from one another.
+     */
+    private fun isKlipy(url: String): Boolean = url.lowercase(Locale.ROOT).contains("://static.klipy.com/")
 
     /** Uploaded files by their own address, not the media proxy's, as Discord's clients save them. */
     private fun canonical(url: String): String =
@@ -73,27 +181,64 @@ internal object GifMedia {
     /** A Tenor video: the media id ends in five characters naming the format (AAAPo for mp4). */
     private val TENOR_VIDEO = Pattern.compile("((?:media\\d*|c)\\.tenor\\.com/[A-Za-z0-9_-]+)[A-Za-z0-9_-]{5}(/[^/?#]+?)\\.mp4")
     private const val TENOR_TINY_GIF = "AAAAM"
+    private const val TENOR_MP4 = "AAAPo"
+
+    /** A Tenor GIF file, as the picker loads them: the same media id and format suffix as [TENOR_VIDEO], as .gif. */
+    private val TENOR_GIF = Pattern.compile("((?:media\\d*|c)\\.tenor\\.com/[A-Za-z0-9_-]+)[A-Za-z0-9_-]{5}(/[^/?#]+?)\\.gif")
     private val GIPHY_VIDEO = Pattern.compile("(giphy\\.com/media/(?:v1\\.[^/]+/)?[A-Za-z0-9]+/)[^/?#]+\\.mp4")
+    private const val PROXY_EXTERNAL = ".discordapp.net/external/"
     private const val PROXY_ATTACHMENTS = "https://media.discordapp.net/attachments/"
     private const val CDN_ATTACHMENTS = "https://cdn.discordapp.com/attachments/"
 }
 
 /** The star in the media viewer's top bar for a GIF: favorites or unfavorites it. */
 internal object GifStar {
-    fun add(screen: WidgetMedia, resources: Resources?) {
+    fun add(screen: WidgetMedia, resources: Resources?, anyMedia: Boolean) {
         val intent = screen.mostRecentIntent ?: return
-        val gif = GifMedia.fromViewer(intent) ?: return
+        val gif = GifMedia.fromViewer(intent, false)
+        // Any other picture or video, with "Favorite any media": kept on this phone for the Media tab.
+        val media = if (gif == null && anyMedia) GifMedia.fromViewer(intent, true) else null
+        if (gif == null && media == null) return
         // Discord inflated the viewer's menu again just before, so the star is added each time.
         val toolbar = (screen.activity as? AppActivity)?.u ?: return
         val menu = toolbar.menu ?: return
         val item = menu.findItem(ITEM_ID) ?: menu.add(Menu.NONE, ITEM_ID, Menu.NONE, "Favorite").apply {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        show(item, resources, FrecencyStore.isFavoriteGif(gif.url))
+        if (media != null) {
+            show(item, resources, MediaFavorites.contains(media))
+            item.setOnMenuItemClickListener {
+                val favorite = !MediaFavorites.contains(media)
+                if (!MediaFavorites.set(media, favorite)) {
+                    Utils.showToast("Couldn't save this favorite")
+                    return@setOnMenuItemClickListener true
+                }
+                show(item, resources, favorite)
+                Utils.showToast(if (favorite) "Added to favorite media" else "Removed from favorite media")
+                true
+            }
+            return
+        }
+        gif ?: return
+        show(item, resources, FrecencyStore.isFavoriteGif(gif))
         // The item's own listener runs before the toolbar's, which only knows Discord's items.
         item.setOnMenuItemClickListener {
-            val favorite = !FrecencyStore.isFavoriteGif(gif.url)
+            val favorite = !FrecencyStore.isFavoriteGif(gif)
             FrecencyStore.setFavoriteGif(gif, favorite)
+            // What was saved and what the picker will draw for it: favorites starred here have shown blank on some
+            // phones, and a log with this line shows which link broke. These are public media links.
+            if (favorite) {
+                val source = try {
+                    intent.getParcelableExtra<android.os.Parcelable>("INTENT_MEDIA_SOURCE") as? MediaSource
+                } catch (_: Throwable) {
+                    null
+                }
+                LOG.info(
+                    "Favorited a GIF: page ${gif.url}, file ${gif.src}, ${if (gif.video) "video" else "image"} " +
+                        "${gif.width}x${gif.height}, preview ${GifMedia.previewOf(gif)}; viewer had " +
+                        "${source?.l} ${source?.j}, image ${intent.getStringExtra("INTENT_IMAGE_URL")}",
+                )
+            }
             show(item, resources, favorite)
             Utils.showToast(if (favorite) "Added to favorite GIFs" else "Removed from favorite GIFs")
             true
@@ -111,5 +256,6 @@ internal object GifStar {
 
     /** Any id works for a menu item; this one isn't used by the viewer's own menu. */
     private const val ITEM_ID = 0x46524543
+    private val LOG = com.aliucord.Logger("Fixes/Frecents")
     private const val OWN_PACKAGE = "com.github.yutaplug.fixes"
 }

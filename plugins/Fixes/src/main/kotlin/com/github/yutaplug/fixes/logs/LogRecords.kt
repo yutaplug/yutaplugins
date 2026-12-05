@@ -1,8 +1,6 @@
 package com.github.yutaplug.fixes.logs
 
 import android.content.Context
-import com.aliucord.Utils
-import com.github.yutaplug.fixes.Fixes
 import rx.Subscription
 import rx.functions.Action1
 import java.io.PrintWriter
@@ -42,7 +40,7 @@ internal class LogRecord(val severity: Severity, val said: String, val trace: St
     val haystack: String = (said + (trace?.let { "\n$it" } ?: "")).lowercase(Locale.ROOT)
 
     /** What was said and the trace under it, as one entry is copied (its row already shows the level). */
-    fun text(): String = if (trace == null) said else "$said\n$trace"
+    fun text(): String = if (trace == null) said else if (said.isEmpty()) trace else "$said\n$trace"
 
     /** As it's written out in a whole log: its level's letter, then [text]. */
     fun written(): String = buildString {
@@ -68,47 +66,6 @@ internal abstract class LogOrigin {
 }
 
 /**
- * The phone's log for this app, as the Logs tab collects it ([AppLog]: a summary of the phone, the app and its
- * plugins, then logcat). Read once; each line is a record, logcat's lines at their own level, the summary's as info.
- */
-internal class PhoneLogOrigin(private val plugin: Fixes) : LogOrigin() {
-    override val heading = "App log"
-    override val fileStem = "fixes-log"
-
-    @Volatile private var cancelled = false
-
-    override fun begin(context: Context, into: (List<LogRecord>) -> Unit) {
-        cancelled = false
-        Utils.threadPool.execute {
-            val records = try {
-                AppLog.collect(context, plugin).split('\n').filter { it.isNotEmpty() }.map { line ->
-                    LogRecord(levelOf(line), LogSecrets.hide(line), null)
-                }
-            } catch (e: Throwable) {
-                listOf(LogRecord(Severity.ERROR, "The log couldn't be read: ${e.message ?: e.javaClass.simpleName}", null))
-            }
-            if (!cancelled) into(records)
-        }
-    }
-
-    override fun end() {
-        cancelled = true
-    }
-
-    /**
-     * Logcat's "threadtime" lines are "MM-DD HH:MM:SS.mmm  PID  TID L Tag: text": the level letter is the first
-     * single-letter word after the time and the two numbers.
-     */
-    private fun levelOf(line: String): Severity {
-        if (line.length < 20 || line[2] != '-' || line[5] != ' ') return Severity.INFO
-        val words = line.split(' ').filter { it.isNotEmpty() }
-        if (words.size < 5) return Severity.INFO
-        val mark = words[4]
-        return if (mark.length == 1) Severity.ofLetter(mark[0]) ?: Severity.INFO else Severity.INFO
-    }
-}
-
-/**
  * Discord's in-app debug log (`com.discord.app.AppLog`, what its Debug page lists): Discord's, Aliucord's and plugins'
  * entries. Subscribing replays the last 5000, then new ones come as they're logged.
  */
@@ -123,7 +80,11 @@ internal class DiscordLogOrigin : LogOrigin() {
         end()
         listening = com.discord.app.AppLog.d.W(
             Action1<com.discord.app.AppLog.LoggedItem> { item ->
-                into(listOf(LogRecord(Severity.ofPriority(item.k), item.l ?: "", item.m?.let { stackOf(it) })))
+                // Some entries are only line breaks (the HTTP log's blank lines) or start with them, which listed as
+                // blank rows: the text is trimmed, and an entry with nothing to show is left out.
+                val said = (item.l ?: "").trim()
+                val trace = item.m?.let { stackOf(it) }
+                if (said.isNotEmpty() || trace != null) into(listOf(LogRecord(Severity.ofPriority(item.k), said, trace)))
             },
             Action1<Throwable> { },
         )

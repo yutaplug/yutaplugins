@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.8"
+version = "1.2.9"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,26 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.9
+        * Silent typing: new options for the keyboard button: put it before the emoji button, make it see-through, and turn off the message shown when you tap it
+        * Copy user info: your own profile has a copy button where other profiles have ⋮, which opens Copy User Info for your own profile right away
+        * Copy media: new fix (Other). A Copy button in the fullscreen image and video viewer's top bar copies the picture or video itself to the clipboard, not its link, ready to paste in other apps. Replaces ImageToClipboard
+        * Theme settings shortcut: new fix (on by default). If you have the Themer or Themes plugin, it shows up in the Aliucord section of User Settings, under Plugins, and opens its settings in one tap
+        * Activities: the players' avatars in the activity's top bar are round again (some showed square, with blank edges and a broken ring), and show their avatar decorations
+        * Copy link in the media viewer: Copy Link has a link icon, so it isn't mistaken for Copy media's button
+        * Klipy search label: new fix (on by default). The GIF picker's search bar says Search Klipy instead of Search Tenor, since Discord's GIFs come from Klipy now
+        * GIF loading spinner: new fix (on by default). GIFs in the GIF picker that are still loading show a spinner instead of an empty box, and ones that couldn't load show a warning icon
+        * Synced favorites and recents: GIFs starred with the star in the media viewer show in the Favorites category (they were blank here, though they showed on desktop and in the browser). Klipy GIFs (Discord's GIF provider now) are saved with their animated picture, and Klipy favorites saved as videos (by other clients, or here before) show a still of their first frame
+        * Synced favorites and recents: the media viewer's star knows a GIF you favorited elsewhere under a slightly different link, so it no longer lets you favorite it again, and unstarring removes it. GIFs that were favorited twice show once
+        * Synced favorites and recents: the GIF picker's Favorites category has a search box, which finds your favorite GIFs by the words in their links and file names
+        * Synced favorites and recents: a new "Favorite any media" option puts the media viewer's star on every picture and video, not only GIFs, and adds a Media tab after Stickers that lists them. Tap one to send it, hold it to remove it or copy its link. They're kept on this phone only
+        * Synced favorites and recents: favorites that are Discord attachments keep loading after their links expire
+        * Synced favorites and recents: hold a GIF in the GIF picker for a menu to add it to your favorites (or remove it) or copy its link
+        * Settings: the Logs tab only has Share log and Save log to Downloads, so it's clear what to send. The debug log still opens from Open Debug Log in Aliucord's settings
+        * Debug log: no more blank entries (Discord's empty lines), and entries that started with a line break show their text
+        * Text file previews and the audio player: no more crash ("PreviewBox cannot be cast to PreviewBox") or missing player on attachments that were on screen when Fixes updated without restarting the app
+        * Activities: activities get your avatar decoration and server avatar, and everyone else's, so profile pictures in them show with their frames like on newer Discord
+
         # 1.2.8
         * GitHub updater: a new "Pause updates on mobile data" setting in the Updater. On mobile data, nothing is checked or downloaded on startup; the check runs once you're on Wi-Fi again
         * Message apps: with the keyboard open, the search box stays right under the list instead of leaving a big empty space between them on some phones

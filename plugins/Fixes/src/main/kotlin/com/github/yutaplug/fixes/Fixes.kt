@@ -28,6 +28,8 @@ import com.github.yutaplug.fixes.gamementions.GameMentionsFix
 import com.github.yutaplug.fixes.gifdownload.GifSaving
 import com.github.yutaplug.fixes.gifpicker.GifPickerAnimationFix
 import com.github.yutaplug.fixes.gifpicker.GifPickerCacheFix
+import com.github.yutaplug.fixes.gifpicker.GifTileStatesFix
+import com.github.yutaplug.fixes.gifpicker.KlipySearchLabelFix
 import com.github.yutaplug.fixes.gifpicker.StickerPickerAnimationFix
 import com.github.yutaplug.fixes.gifsticker.GifStickerFix
 import com.github.yutaplug.fixes.accounts.AccountSwitcherFix
@@ -69,6 +71,7 @@ import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
 import com.github.yutaplug.fixes.messagelinkcopy.CopyLinkFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
+import com.github.yutaplug.fixes.themeshortcut.ThemeShortcutFix
 import com.github.yutaplug.fixes.plugininstall.InstallAnywhereFix
 import com.github.yutaplug.fixes.plugininstall.PluginInstallFix
 import com.github.yutaplug.fixes.screenshare.ScreenShareResizeFix
@@ -124,6 +127,7 @@ import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
 import com.github.yutaplug.fixes.mainprofile.MainProfileFix
+import com.github.yutaplug.fixes.mediaclipboard.CopyMediaFix
 import com.github.yutaplug.fixes.mediacopylink.MediaCopyLinkFix
 import com.github.yutaplug.fixes.serverbanners.HideServerBannersFix
 import com.github.yutaplug.fixes.modactions.HideModActionsFix
@@ -171,6 +175,8 @@ class Fixes : Plugin() {
         GifStickerFix(),
         TypingMarkdownFix(),
         GifPickerAnimationFix(),
+        GifTileStatesFix(),
+        KlipySearchLabelFix(),
         StickerPickerAnimationFix(),
         MediaPermissionFix(),
         AttachmentPreviewFix(),
@@ -184,6 +190,7 @@ class Fixes : Plugin() {
         CopyLinkFix(),
         PluginBrowserFix(),
         PluginInstallFix(),
+        ThemeShortcutFix(),
         ScreenShareResizeFix(),
         EmojiNamesFix(),
         FullBioFix(),
@@ -251,6 +258,7 @@ class Fixes : Plugin() {
     /** Optional changes. Off until turned on. */
     private val other: List<Fix> = listOf(
         InstantSend(),
+        CopyMediaFix(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
         MediaDimFix(),

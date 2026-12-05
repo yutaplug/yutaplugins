@@ -136,6 +136,25 @@ internal object FrecencyStore {
         while (running) {
             try {
                 accept(ProtoMessage.read(request("GET", null)))
+                // Once per load, so a log shows whether they loaded and what came (the GIF picker's Favorites
+                // category only shows with at least one favorite GIF).
+                view?.let {
+                    logger.info(
+                        "Loaded your favorites and recents: ${it.favoriteGifs.size} favorite GIFs, " +
+                            "${it.favoriteEmojis.size} favorite emojis, ${it.recentEmojis.size} recent emojis, " +
+                            "${it.recentStickers.size} recent stickers",
+                    )
+                    // Favorites the picker can't draw (its preview is a video, not a picture) show as blank tiles.
+                    var reported = 0
+                    for (gif in it.favoriteGifs) {
+                        if (reported >= 5) break
+                        val preview = GifMedia.previewOf(gif)
+                        val path = preview.substringBefore('?').lowercase(java.util.Locale.ROOT)
+                        if (path.endsWith(".gif") || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".jpg")) continue
+                        logger.warn("A favorite GIF has no picture to show: page ${gif.url}, file ${gif.src}, preview $preview")
+                        reported++
+                    }
+                }
                 return
             } catch (e: Throwable) {
                 if (++attempt >= LOAD_TRIES) {
@@ -186,6 +205,11 @@ internal object FrecencyStore {
         settings = shown
         view = read(shown)
         publish()
+    }
+
+    /** Tells everything showing favorites to draw them again (a picture for one became ready). */
+    fun refresh() {
+        if (running) publish()
     }
 
     private fun publish() {
@@ -241,6 +265,18 @@ internal object FrecencyStore {
         emojiScores.sortWith(Comparator { a, b -> b.second.compareTo(a.second) })
         stickerScores.sortWith(Comparator { a, b -> b.second.compareTo(a.second) })
         gifs.sortWith(Comparator { a, b -> b.order.compareTo(a.order) })
+        // A GIF saved twice under different links (before 1.2.9 the star could add it again) is listed once, newest.
+        val seen = HashSet<String>()
+        val iterator = gifs.iterator()
+        while (iterator.hasNext()) {
+            val gif = iterator.next()
+            val byPage = GifMedia.identity(gif.url)
+            val byFile = GifMedia.identity(gif.src)
+            val repeated = seen.contains(byPage) || seen.contains(byFile)
+            seen.add(byPage)
+            seen.add(byFile)
+            if (repeated) iterator.remove()
+        }
         return FrecencyView(
             favoriteEmojis,
             firstKeys(emojiScores, MAX_RECENT_EMOJIS),
@@ -298,9 +334,10 @@ internal object FrecencyStore {
         }
     }
 
-    fun isFavoriteGif(url: String): Boolean {
+    /** Whether [wanted] is a favorite already, under any of the links clients save one GIF with. */
+    fun isFavoriteGif(wanted: FavoriteGif): Boolean {
         val gifs = view?.favoriteGifs ?: return false
-        for (gif in gifs) if (gif.url == url) return true
+        for (gif in gifs) if (GifMedia.sameGif(gif.url, gif.src, wanted)) return true
         return false
     }
 
@@ -312,7 +349,10 @@ internal object FrecencyStore {
             for (entry in section.children(1)) {
                 val order = entry.child(2)?.number(5) ?: 0L
                 if (order > last) last = order
-                if (entry.text(1) == gif.url) continue
+                // The same GIF under another link is replaced too, so starring never makes a second copy and
+                // unstarring removes the one that was there.
+                val entryUrl = entry.text(1)
+                if (entryUrl != null && GifMedia.sameGif(entryUrl, entry.child(2)?.text(2), gif)) continue
                 out.write(ProtoMessage.nested(1, entry.toBytes()))
             }
             if (favorite) {

@@ -46,8 +46,8 @@ internal class MediaCopyLinkFix :
         val ctx = toolbar.context
         val label = Utils.getResId("copy_link", "string")
         item.title = if (label != 0) ctx.getString(label) else "Copy Link"
-        // White, like the share icon it replaces (the viewer's top bar is always dark).
-        val icon = Utils.getResId("ic_copy_24dp", "drawable")
+        // A white link icon, like the share icon it replaces (the viewer's top bar is always dark).
+        val icon = Utils.getResId("ic_link_white_24dp", "drawable")
         if (icon != 0) ContextCompat.getDrawable(ctx, icon)?.let { item.icon = it }
         val copied = ownLink(link)
         // The item's own listener runs before the toolbar's, which would share it.

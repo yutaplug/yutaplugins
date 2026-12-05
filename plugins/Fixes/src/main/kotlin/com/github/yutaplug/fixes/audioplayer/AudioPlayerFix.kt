@@ -102,7 +102,7 @@ internal class AudioPlayerFix :
         val newer = !OldAudioLayoutFix.active
         // The other layout's bar, from before the option changed (rows are reused), goes away.
         (card.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG) as? PlayerBar)?.let { hide(it) }
-        val bar = AttachmentCardSlots.slot(card, if (newer) NEWER_SLOT_TAG else SLOT_TAG) { PlayerBar(card.context, newer) } as? PlayerBar ?: return
+        val bar = AttachmentCardSlots.slot(card, if (newer) NEWER_SLOT_TAG else SLOT_TAG) { PlayerBar(card.context, newer) } ?: return
         // Discord's own card contents (icon, name, size, download), which the newer layout shows its own way.
         val details = (card.getChildAt(0) as? ViewGroup)?.getChildAt(0)
         val url = file.f()

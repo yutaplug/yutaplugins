@@ -1,11 +1,14 @@
 package com.github.yutaplug.fixes.frecents
 
 import android.content.Context
+import android.content.ContextWrapper
 import android.view.View
 import android.widget.ImageView
 import com.aliucord.Utils
+import com.aliucord.fragments.SelectDialog
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import androidx.fragment.app.FragmentActivity
 import com.discord.api.sticker.Sticker
 import com.discord.models.domain.emoji.Emoji
 import com.discord.models.domain.emoji.EmojiSet
@@ -16,11 +19,15 @@ import com.discord.stores.StoreGifPicker
 import com.discord.stores.StoreMediaFavorites
 import com.discord.stores.StoreStickers
 import com.discord.stores.StoreStream
+import com.discord.widgets.chat.input.gifpicker.GifAdapterItem
 import com.discord.widgets.chat.input.gifpicker.GifCategoryItem
 import com.discord.widgets.chat.input.gifpicker.GifCategoryViewHolder
 import com.discord.widgets.chat.input.gifpicker.GifPickerViewModel
+import com.discord.widgets.chat.input.gifpicker.GifViewHolder
+import com.discord.widgets.chat.input.gifpicker.WidgetGifCategory
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import de.robv.android.xposed.XC_MethodHook
 import rx.Observable
 import rx.functions.Func2
@@ -48,6 +55,21 @@ internal class FrecentsFix :
     /** Set while `onEmojiUsed(Emoji)` runs, so its call to `onEmojiUsed(String)` doesn't count the use twice. */
     private val countingEmoji = ThreadLocal<Boolean>()
 
+    private val anyMediaOption = FixOption(
+        "frecentsAnyMedia",
+        "Favorite any media",
+        "The star in the media viewer's top bar shows on every picture and video, not only GIFs, and a Media tab " +
+            "after Stickers lists them. They're kept on this phone only (Discord has nothing to sync them with).",
+        false,
+    )
+
+    override val fixOptions get() = listOf(anyMediaOption)
+
+    /** The star is added each time the viewer opens, and the tab is added to (or taken from) open pickers right away. */
+    override fun onOptionChanged(option: FixOption) {
+        if (option == anyMediaOption) MediaTab.refresh(isOptionOn(anyMediaOption))
+    }
+
     /** Open GIF pickers and the categories they were last given, to redraw them when favorites change. */
     private val gifPickers = WeakHashMap<GifPickerViewModel, GifPickerViewModel.StoreState>()
 
@@ -66,24 +88,33 @@ internal class FrecentsFix :
         patchEmojis()
         patchStickers()
         patchGifPicker()
+        MediaFavorites.start(settings)
+        MediaTab.patch(patcher) { isOptionOn(anyMediaOption) }
+        MediaTab.refresh(isOptionOn(anyMediaOption))
         patcher.patch(
             WidgetMedia::class.java.getDeclaredMethod("onViewBoundOrOnResume"),
             Hook { call ->
                 try {
-                    GifStar.add(call.thisObject as WidgetMedia, resources)
+                    GifStar.add(call.thisObject as WidgetMedia, resources, isOptionOn(anyMediaOption))
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the favorite star to the media viewer", e)
                 }
             },
         )
         FrecencyStore.addListener(onChange)
+        VideoStills.start(context)
         FrecencyStore.start()
     }
 
     override fun stop(context: Context) {
         FrecencyStore.removeListener(onChange)
         FrecencyStore.stop()
+        VideoStills.stop()
+        AttachmentLinks.stop()
+        MediaTab.refresh(false)
+        MediaFavorites.stop()
         mirrored = null
+        GifSearch.reset()
         // Open GIF pickers lose the Favorites category (the store is stopped, so the hook adds none).
         for ((picker, state) in openGifPickers()) redraw(picker, state)
         gifPickers.clear()
@@ -284,7 +315,7 @@ internal class FrecentsFix :
                 if (gifs == null || gifs.isEmpty()) return@PreHook
                 // Built here instead of by Discord, which always puts Trending first: Favorites comes before it.
                 val items = ArrayList<GifCategoryItem>(state.gifCategories.size + 2)
-                items.add(GifCategoryItem.Standard(ModelGifCategory(FAVORITES, GifMedia.previewOf(gifs[0]))))
+                items.add(GifCategoryItem.Standard(ModelGifCategory(FAVORITES, shownPreview(gifs[0]))))
                 val trending = state.trendingGifCategoryPreviewUrl
                 if (trending != null && trending.isNotEmpty()) items.add(GifCategoryItem.Trending(trending))
                 for (category in state.gifCategories) items.add(GifCategoryItem.Standard(category))
@@ -311,23 +342,140 @@ internal class FrecentsFix :
                 }
             },
         )
-        // Opening the category: its GIFs are the favorites, not a search for its name.
+        // Opening the category: its GIFs are the favorites matching its search box, not a search for its name.
         patcher.patch(
             StoreGifPicker::class.java.getDeclaredMethod("observeGifsForSearchQuery", String::class.java),
             PreHook { call ->
                 if (call.args[0] != FAVORITES) return@PreHook
-                call.result = FrecencyStore.changes.G<List<ModelGif>> { _ ->
-                    val out = ArrayList<ModelGif>()
-                    for (gif in FrecencyStore.view?.favoriteGifs.orEmpty()) {
-                        val width = if (gif.width > 0) gif.width else DEFAULT_SIZE
-                        val height = if (gif.height > 0) gif.height else DEFAULT_SIZE
-                        out.add(ModelGif(GifMedia.previewOf(gif), gif.url, width, height))
-                    }
-                    out
+                call.result = Observable.j(
+                    FrecencyStore.changes,
+                    GifSearch.query,
+                    Func2<Long?, String?, List<ModelGif>> { _, wanted ->
+                        val out = ArrayList<ModelGif>()
+                        for (gif in FrecencyStore.view?.favoriteGifs.orEmpty()) {
+                            if (!GifSearch.matches(gif, wanted ?: "")) continue
+                            val width = if (gif.width > 0) gif.width else DEFAULT_SIZE
+                            val height = if (gif.height > 0) gif.height else DEFAULT_SIZE
+                            out.add(ModelGif(shownPreview(gif), AttachmentLinks.current(gif.url, stillReady), width, height))
+                        }
+                        out
+                    },
+                )
+            },
+        )
+        // Holding a GIF in the picker opens a menu to favorite it (or remove it from your favorites) or copy its link, in
+        // every category and search. Each bind only tags the tile with its GIF and sets the one shared listener.
+        patcher.patch(
+            GifViewHolder.Gif::class.java.getDeclaredMethod(
+                "configure",
+                GifAdapterItem.GifItem::class.java,
+                Int::class.javaPrimitiveType,
+                kotlin.jvm.functions.Function1::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[0] as? GifAdapterItem.GifItem ?: return@Hook
+                val key = gifLinkTag
+                if (key == 0) return@Hook
+                val tile = (call.thisObject as GifViewHolder.Gif).itemView
+                tile.setTag(key, item.gif)
+                tile.setOnLongClickListener(holdForMenu)
+            },
+        )
+        // The category's screen gets a search box under its title. The box starts empty, so the query does too.
+        patcher.patch(
+            WidgetGifCategory::class.java.getDeclaredMethod("onViewBound", View::class.java),
+            Hook { call ->
+                val screen = call.thisObject as WidgetGifCategory
+                val item = screen.arguments?.getSerializable(WidgetGifCategory.ARG_GIF_CATEGORY_ITEM) as? GifCategoryItem.Standard
+                if (item?.gifCategory?.categoryName != FAVORITES) return@Hook
+                GifSearch.reset()
+                try {
+                    val title = (call.args[0] as View).findViewById<View>(Utils.getResId("gif_category_title", "id")) ?: return@Hook
+                    GifSearch.addBox(title)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add the favorite GIF search box", e)
                 }
             },
         )
     }
+
+    /**
+     * A view tag key for a picker tile's GIF. Android only takes resource ids as keys: this is the id of a view on
+     * Discord's Nitro page, never a GIF tile.
+     */
+    private val gifLinkTag by lazy { Utils.getResId("view_premium_marketing_learn_more", "id") }
+
+    /**
+     * Shared by every tile (it holds no view): holding a GIF opens a menu to favorite it (or remove it when it's one
+     * already, under any of the links clients save one GIF with) or to copy its link.
+     */
+    private val holdForMenu = View.OnLongClickListener { tile ->
+        val model = tile.getTag(gifLinkTag) as? ModelGif ?: return@OnLongClickListener false
+        val activity = activityOf(tile) ?: return@OnLongClickListener false
+        val held = GifMedia.fromPicker(model.tenorGifUrl ?: "", model.gifImageUrl ?: "", model.width, model.height)
+        val saved = savedFavorite(held)
+        val link = model.tenorGifUrl ?: model.gifImageUrl ?: ""
+        SelectDialog().apply {
+            items = arrayOf(if (saved != null) "Remove from favorites" else "Add to favorites", "Copy link")
+            onResultListener = { which ->
+                if (which == 0) toggleFavorite(held) else copyLink(link)
+            }
+        }.show(activity.supportFragmentManager, "FavoriteGifMenu")
+        true
+    }
+
+    /** The saved favorite that's [gif], or null. */
+    private fun savedFavorite(gif: FavoriteGif): FavoriteGif? {
+        for (each in FrecencyStore.view?.favoriteGifs.orEmpty()) {
+            if (GifMedia.sameGif(each.url, each.src, gif)) return each
+        }
+        return null
+    }
+
+    /** Looked up again on the tap, in case favorites changed while the menu was open. */
+    private fun toggleFavorite(held: FavoriteGif) {
+        if (FrecencyStore.view == null) {
+            Utils.showToast("Your favorite GIFs haven't loaded yet")
+            return
+        }
+        val saved = savedFavorite(held)
+        if (saved != null) {
+            FrecencyStore.setFavoriteGif(saved, false)
+            Utils.showToast("Removed from favorite GIFs")
+        } else {
+            FrecencyStore.setFavoriteGif(held, true)
+            Utils.showToast("Added to favorite GIFs")
+        }
+    }
+
+    private fun copyLink(link: String) {
+        if (link.isEmpty()) {
+            Utils.showToast("This GIF has no link")
+            return
+        }
+        Utils.setClipboard("GIF link", link)
+        Utils.showToast("Link copied")
+    }
+
+    /** The activity the tile is in (not `Utils.appActivity`, which can be a closed screen; see CLAUDE.md). */
+    private fun activityOf(view: View): FragmentActivity? {
+        var context: Context? = view.context
+        while (context is ContextWrapper && context !is FragmentActivity) context = context.baseContext
+        return context as? FragmentActivity ?: Utils.appActivity
+    }
+
+    /**
+     * What the picker draws for [gif]: its picture, or for a video with no picture version (Klipy's), a still of its
+     * first frame once [VideoStills] has made one (the picker is redrawn then).
+     */
+    private fun shownPreview(gif: FavoriteGif): String {
+        // A favorite that's a Discord attachment has a signed link that expires: it's refreshed first.
+        val preview = AttachmentLinks.current(GifMedia.previewOf(gif), stillReady)
+        if (GifMedia.isPicture(preview)) return preview
+        return VideoStills.stillOf(preview, stillReady) ?: preview
+    }
+
+    private val stillReady: () -> Unit = { FrecencyStore.refresh() }
 
     private fun redraw(picker: GifPickerViewModel, state: GifPickerViewModel.StoreState) {
         try {

@@ -70,7 +70,7 @@ internal object SegmentedTabs {
      * Keeps a tab's title on one line: Discord's segment wraps its text, so on narrow screens or with a large font
      * "Backports" broke in two. The text fills the segment (evenly padded) and shrinks to fit when it must.
      */
-    private fun fitOnOneLine(segment: CardSegment) {
+    fun fitOnOneLine(segment: CardSegment) {
         val text = segment.findViewById<TextView>(Utils.getResId("card_segment_text", "id")) ?: return
         val row = text.parent as? LinearLayout ?: return
         val side = ThemeUi.dp(segment.context, 4)
