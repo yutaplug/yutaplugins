@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.9"
+version = "1.2.10"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.10
+        * Voice messages: sending no longer sometimes fails with "Invalid Form Body (files.0.file_size ...)". On some phones the recording came out as an empty file, and it was kept in the app's cache, which Android can clear by itself, so it was sometimes gone before it was sent
+        * Voice and video calls: joining voice channels in some servers works again. Discord's newer voice servers closed the connection right away, so the call kept reconnecting and never connected
+
         # 1.2.9
         * Silent typing: new options for the keyboard button: put it before the emoji button, make it see-through, and turn off the message shown when you tap it
         * Copy user info: your own profile has a copy button where other profiles have ⋮, which opens Copy User Info for your own profile right away

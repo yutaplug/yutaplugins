@@ -234,8 +234,12 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
 
     // region views
 
+    /**
+     * Where a recording is written until it's sent. Not in the cache folder: Android deletes cache files by itself
+     * when it wants space, sometimes while one was being recorded, and the upload then found no file.
+     */
     private fun tempFile(): File {
-        val dir = File(Utils.appContext.cacheDir, "fixes-voice").apply { mkdirs() }
+        val dir = File(Utils.appContext.filesDir, "fixes-voice").apply { mkdirs() }
         dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 60 * 60_000L) it.delete() }
         return File(dir, "voice-${System.currentTimeMillis()}")
     }

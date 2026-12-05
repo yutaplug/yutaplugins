@@ -21,6 +21,8 @@ internal object VoiceSender {
     /** Blocking; throws [VoiceError] with Discord's reason. */
     fun send(channelId: Long, clip: VoiceClip) {
         val size = clip.file.length()
+        if (!clip.file.exists()) throw VoiceError("The voice message's file was deleted before it could be sent")
+        if (size <= 0L) throw VoiceError("The voice message's file came out empty")
         val slot = discord(
             "/channels/$channelId/attachments",
             JSONObject().put(

@@ -62,7 +62,10 @@ internal object VoiceFormat {
 /** Encodes mono 16-bit PCM at 48 kHz into [file], in [VoiceFormat]. */
 internal class ClipEncoder(private val file: File) {
     private val codec: MediaCodec
-    private val muxer: MediaMuxer
+
+    /** Opus goes into Fixes' own Ogg writer, AAC into Android's MP4 muxer. */
+    private val ogg: OggOpusWriter?
+    private val muxer: MediaMuxer?
     private val info = MediaCodec.BufferInfo()
     private var track = -1
     private var muxing = false
@@ -88,7 +91,8 @@ internal class ClipEncoder(private val file: File) {
             }
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             codec.start()
-            muxer = MediaMuxer(file.path, if (opus) MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            ogg = if (opus) OggOpusWriter(file) else null
+            muxer = if (opus) null else MediaMuxer(file.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         } catch (e: Throwable) {
             codec.release()
             throw e
@@ -133,7 +137,7 @@ internal class ClipEncoder(private val file: File) {
             }
             drain(true)
             if (!muxing) throw VoiceError("Nothing was recorded")
-            muxer.stop()
+            if (ogg != null) ogg.finish(written) else muxer?.stop()
         } finally {
             release()
         }
@@ -155,8 +159,9 @@ internal class ClipEncoder(private val file: File) {
         } catch (_: Throwable) {
         }
         codec.release()
+        ogg?.close()
         try {
-            muxer.release()
+            muxer?.release()
         } catch (_: Throwable) {
         }
     }
@@ -170,17 +175,21 @@ internal class ClipEncoder(private val file: File) {
                 if (!toEnd || ++idle > 300) return
             } else if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
                 if (!muxing) {
-                    track = muxer.addTrack(codec.outputFormat)
-                    muxer.start()
+                    if (ogg != null) {
+                        ogg.start(codec.outputFormat)
+                    } else if (muxer != null) {
+                        track = muxer.addTrack(codec.outputFormat)
+                        muxer.start()
+                    }
                     muxing = true
                 }
             } else if (index >= 0) {
                 val buffer = codec.getOutputBuffer(index)
-                // The codec setup (Opus header, AAC config) reaches the muxer through the output format instead.
+                // The codec setup (Opus header, AAC config) reaches the file through the output format instead.
                 if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0 && info.size > 0 && muxing && buffer != null) {
                     buffer.position(info.offset)
                     buffer.limit(info.offset + info.size)
-                    muxer.writeSampleData(track, buffer, info)
+                    if (ogg != null) ogg.write(buffer, info.size) else muxer?.writeSampleData(track, buffer, info)
                 }
                 codec.releaseOutputBuffer(index, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) return

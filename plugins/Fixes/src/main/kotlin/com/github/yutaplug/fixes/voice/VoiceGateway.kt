@@ -254,6 +254,10 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                 it.put("max_dave_protocol_version", MAX_DAVE_VERSION)
                 ensureIds()
                 if (selfUserId == 0L) selfUserId = jLong(it, "user_id")
+                // The app sends its user ID as a JSON number, too big for a double. Region endpoints like
+                // enam.discord.media closed the socket with 1011 right after such an Identify, before READY.
+                // Snowflakes are strings in the protocol, so send it as one.
+                if (selfUserId != 0L) it.put("user_id", selfUserId.toString())
                 if (channelId != 0L && !it.has("channel_id")) it.put("channel_id", channelId.toString())
             }
             OP_SELECT_PROTOCOL -> selectProtocol(toJson(payload))
