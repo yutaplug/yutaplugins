@@ -5,6 +5,8 @@ import com.aliucord.Utils
 import com.aliucord.api.rn.user.RNUserProfile
 import com.aliucord.entities.Plugin
 import com.aliucord.PluginManager
+import com.aliucord.patcher.PreHook
+import com.discord.utilities.views.SimpleRecyclerAdapter
 import com.discord.api.user.UserProfile
 import com.discord.models.user.User
 import com.discord.widgets.user.Badge
@@ -42,6 +44,7 @@ internal class NewBadgesFix :
     override val alsoReplaces get() = listOf("NewDiscordBadges", "ModernNitroIcons")
 
     private var warned = false
+    private var dedupeLogged = false
 
     override fun start(context: Context) {
         patcher.patch(
@@ -84,9 +87,56 @@ internal class NewBadgesFix :
                 }
             },
         )
+
+        // Every list the profile header shows goes through its adapter's setData, also when another plugin builds
+        // its own list or adds badges after Discord (or more than one plugin adds the profile's badges): each
+        // badge is kept once there. Other adapters return at the first element's type check.
+        patcher.patch(
+            SimpleRecyclerAdapter::class.java.getDeclaredMethod("setData", List::class.java),
+            PreHook { param ->
+                val list = param.args[0] as? List<*> ?: return@PreHook
+                if (list.size < 2 || list[0] !is Badge) return@PreHook
+                val unique = withoutRepeats(list)
+                if (unique.size != list.size) {
+                    if (!dedupeLogged) {
+                        dedupeLogged = true
+                        logger.info("Removed ${list.size - unique.size} repeated badges from a profile")
+                    }
+                    param.args[0] = unique
+                }
+            },
+        )
     }
 
     override fun stop(context: Context) {}
+
+    /**
+     * [list] without badges already in it: the same icon resource and tooltip, or (for image badges) the same image
+     * or the same tooltip, so one badge added by two plugins with different image links is still caught.
+     */
+    private fun withoutRepeats(list: List<*>): List<Any?> {
+        val tooltips = HashSet<String>()
+        val images = HashSet<String>()
+        val out = ArrayList<Any?>(list.size)
+        for (item in list) {
+            val badge = item as? Badge
+            if (badge == null) {
+                out.add(item)
+                continue
+            }
+            val tooltip = (badge.tooltip ?: badge.text)?.toString()?.trim()?.lowercase(Locale.ROOT) ?: ""
+            val image = if (badge.icon != 0) "res:${badge.icon}" else badge.objectType?.substringBefore('?') ?: ""
+            val repeated = if (badge.icon != 0) {
+                !images.add("$image|$tooltip")
+            } else {
+                val seenImage = image.isNotEmpty() && !images.add(image)
+                val seenTooltip = tooltip.isNotEmpty() && !tooltips.add(tooltip)
+                seenImage || seenTooltip
+            }
+            if (!repeated) out.add(badge)
+        }
+        return out
+    }
 
     /** The profile's badges (as PNGs, in the core plugin's order), then the user's Aliucord badges. */
     private fun build(profile: RNUserProfile, user: User?): List<Badge> {
