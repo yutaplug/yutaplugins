@@ -640,6 +640,13 @@ class UpdaterPage : SettingsPage() {
             "Installs Aliucord updates found on startup, then asks to restart.",
             Updater.autoCore,
         ) { Updater.settings?.setBool(Updater.AUTO_CORE, it) }
+        switch(
+            context,
+            "Pause updates on mobile data",
+            "While you're on mobile data, nothing is checked or downloaded on startup; it happens once you're on " +
+                "Wi-Fi (or another connection) again. Checking or updating here still works.",
+            Updater.setting(Updater.PAUSE_ON_CELLULAR, false),
+        ) { Updater.settings?.setBool(Updater.PAUSE_ON_CELLULAR, it) }
         restartPromptRow(context)
     }
 

@@ -44,6 +44,9 @@ internal object Updater {
 
     /** Whether to also post Android notifications for updates (default off). */
     const val SHOW_NOTIFICATIONS = "updater_showNotifications"
+
+    /** Whether the startup check waits while the phone is on mobile data (default off). */
+    const val PAUSE_ON_CELLULAR = "updater_pauseOnCellular"
     private const val LAST_CHECK = "updater_lastCheck"
     private const val IGNORED = "updater_ignored"
 

@@ -3,6 +3,10 @@ package com.github.yutaplug.fixes.updater
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.Build
 import android.os.Bundle
 import android.text.SpannableStringBuilder
 import android.text.Spanned
@@ -58,6 +62,7 @@ internal class UpdaterFix :
     }
 
     override fun stop(context: Context) {
+        stopWaitingForWifi()
         Updater.removeListener(entryListener)
         patcher.unpatchAll()
         entry = null
@@ -222,6 +227,11 @@ internal class UpdaterFix :
     private fun startupCheck(attempt: Int) {
         Utils.mainThread.postDelayed({
             if (!started) return@postDelayed
+            if (Updater.setting(Updater.PAUSE_ON_CELLULAR, false) && onMobileData()) {
+                Updater.logger.info("On mobile data: the startup update check waits for another connection")
+                waitForWifi()
+                return@postDelayed
+            }
             Updater.logger.info("Startup update check, attempt ${attempt + 1}")
             Updater.check { result ->
                 // Only network trouble is worth retrying, not e.g. a plugin missing from its repo's updater.
@@ -244,6 +254,64 @@ internal class UpdaterFix :
                 }
             }
         }, if (attempt == 0) 3000L else 20_000L)
+    }
+
+    /** Whether the phone's connection right now is mobile data (a VPN over mobile data counts too). */
+    @Suppress("DEPRECATION")
+    private fun onMobileData(): Boolean {
+        val manager = Utils.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= 23) {
+                val caps = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            } else {
+                manager.activeNetworkInfo?.type == ConnectivityManager.TYPE_MOBILE
+            }
+        } catch (e: Throwable) {
+            false
+        }
+    }
+
+    /** Listens for the connection changing while the startup check waits for one that isn't mobile data. */
+    private var wifiWait: ConnectivityManager.NetworkCallback? = null
+
+    /** Runs the startup check once the phone leaves mobile data (Android 7+; older ones check on the next start). */
+    private fun waitForWifi() {
+        if (wifiWait != null || Build.VERSION.SDK_INT < 24) return
+        val manager = Utils.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                ) {
+                    return
+                }
+                Utils.mainThread.post {
+                    if (wifiWait !== this) return@post
+                    stopWaitingForWifi()
+                    if (started) startupCheck(0)
+                }
+            }
+        }
+        try {
+            manager.registerDefaultNetworkCallback(callback)
+            wifiWait = callback
+        } catch (e: Throwable) {
+            Updater.logger.warn("Couldn't wait for Wi-Fi: $e")
+        }
+    }
+
+    private fun stopWaitingForWifi() {
+        val callback = wifiWait ?: return
+        wifiWait = null
+        try {
+            (Utils.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager)
+                ?.unregisterNetworkCallback(callback)
+        } catch (_: Throwable) {
+        }
     }
 
     /** Updates already announced in a notification this session, so a retried startup check doesn't repeat them. */
