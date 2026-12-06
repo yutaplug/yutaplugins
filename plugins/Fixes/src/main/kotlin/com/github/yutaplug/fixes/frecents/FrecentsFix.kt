@@ -28,6 +28,7 @@ import com.discord.widgets.chat.input.gifpicker.WidgetGifCategory
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.lytefast.flexinput.viewmodel.FlexInputState
 import de.robv.android.xposed.XC_MethodHook
 import rx.Observable
 import rx.functions.Func2
@@ -78,6 +79,45 @@ internal class FrecentsFix :
 
     private val onChange: () -> Unit = { changed() }
 
+    /**
+     * Whether the chat's expression tray (emoji, GIF and sticker pickers) is open. While it is, the recents the pickers
+     * show keep their order ([shownEmojis], [shownStickers]), so using an emoji doesn't move the others under your
+     * finger; they catch up when it closes, like newer Discord.
+     */
+    @Volatile private var trayOpen = false
+    @Volatile private var shownEmojis: List<String>? = null
+    @Volatile private var shownStickers: List<Long>? = null
+
+    private fun recentEmojis(view: FrecencyView): List<String> {
+        val shown = shownEmojis
+        if (trayOpen && shown != null) return shown
+        shownEmojis = view.recentEmojis
+        return view.recentEmojis
+    }
+
+    private fun recentStickers(view: FrecencyView): List<Long> {
+        val shown = shownStickers
+        if (trayOpen && shown != null) return shown
+        shownStickers = view.recentStickers
+        return view.recentStickers
+    }
+
+    /** Follows the tray from the chat box's own state; when it closes, the pickers get the recents' new order. */
+    private fun patchTray() {
+        patcher.patch(
+            Class.forName("com.lytefast.flexinput.fragment.FlexInputFragment\$d")
+                .getDeclaredMethod("invoke", FlexInputState::class.java),
+            Hook { call ->
+                val open = (call.args[0] as? FlexInputState)?.i ?: return@Hook
+                if (open == trayOpen) return@Hook
+                trayOpen = open
+                if (open) return@Hook
+                val view = FrecencyStore.view ?: return@Hook
+                if (shownEmojis != view.recentEmojis || shownStickers != view.recentStickers) FrecencyStore.refresh()
+            },
+        )
+    }
+
     private val handleGifCategories by lazy {
         GifPickerViewModel::class.java
             .getDeclaredMethod("handleStoreState", GifPickerViewModel.StoreState::class.java)
@@ -87,6 +127,11 @@ internal class FrecentsFix :
     override fun start(context: Context) {
         patchEmojis()
         patchStickers()
+        try {
+            patchTray()
+        } catch (e: Throwable) {
+            logger.warn("Couldn't follow the expression tray, recents may move while it's open: $e")
+        }
         patchGifPicker()
         MediaFavorites.start(settings)
         MediaTab.patch(patcher) { isOptionOn(anyMediaOption) }
@@ -114,6 +159,9 @@ internal class FrecentsFix :
         MediaTab.refresh(false)
         MediaFavorites.stop()
         mirrored = null
+        trayOpen = false
+        shownEmojis = null
+        shownStickers = null
         GifSearch.reset()
         // Open GIF pickers lose the Favorites category (the store is stopped, so the hook adds none).
         for ((picker, state) in openGifPickers()) redraw(picker, state)
@@ -198,7 +246,7 @@ internal class FrecentsFix :
             val favorites = LinkedHashSet<Emoji>()
             for (key in view.favoriteEmojis) EmojiKeys.uniqueIdOf(key)?.let { id -> index[id]?.let { favorites.add(it) } }
             val recents = ArrayList<Emoji>()
-            for (key in view.recentEmojis) EmojiKeys.uniqueIdOf(key)?.let { id -> index[id]?.let { recents.add(it) } }
+            for (key in recentEmojis(view)) EmojiKeys.uniqueIdOf(key)?.let { id -> index[id]?.let { recents.add(it) } }
             EmojiSet(set.unicodeEmojis, set.customEmojis, index, if (recents.isEmpty()) set.recentEmojis else recents, favorites)
         } catch (e: Throwable) {
             logger.warn("Couldn't show synced emojis: $e")
@@ -288,7 +336,7 @@ internal class FrecentsFix :
                     original,
                     FrecencyStore.changes,
                     Func2<List<Long>?, Long?, List<Long>?> { local, _ ->
-                        val synced = FrecencyStore.view?.recentStickers
+                        val synced = FrecencyStore.view?.let { recentStickers(it) }
                         if (synced != null && synced.isNotEmpty()) synced else local
                     },
                 )

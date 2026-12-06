@@ -97,16 +97,28 @@ internal class ProfileStylesFix :
     private val headerNameId by lazy { Utils.getResId("user_profile_header_primary_name", "id") }
     private val usernameTextId by lazy { Utils.getResId("username_text", "id") }
 
+    /** Whether names get display name styles / role gradients: set while the fix runs. */
+    private var namesOn = false
+    private var rolesOn = false
+
     override fun start(context: Context) {
         val names = isOptionOn(nameStyles)
         val roles = isOptionOn(roleGradients)
+        namesOn = names
+        rolesOn = roles
         if (roles) RoleGradients.start(patcher, logger)
-        if (names || roles) patchNames(names, roles)
+        if (names || roles) {
+            patchNames(names, roles)
+            running = this
+        }
         patchFullNames(isOptionOn(fullNames))
         if (isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)) patchProfiles()
     }
 
     override fun stop(context: Context) {
+        if (running === this) running = null
+        namesOn = false
+        rolesOn = false
         ProfileResponses.forget(onProfile)
         sheets.stop()
         RoleGradients.stop()
@@ -116,27 +128,27 @@ internal class ProfileStylesFix :
         StyleFonts.clear()
     }
 
-    private fun patchNames(names: Boolean, roles: Boolean) {
-        /** The person's own style, from the user object Discord gave the row or else the user store. */
-        fun styleOf(user: Any?, userId: Long): NameLook? =
-            if (names) NameLooks.ofUser(user) ?: NameLooks.ofUserId(userId) else null
+    /** The person's own style, from the user object Discord gave the row or else the user store. */
+    private fun styleOf(user: Any?, userId: Long): NameLook? =
+        if (namesOn) NameLooks.ofUser(user) ?: NameLooks.ofUserId(userId) else null
 
-        /**
-         * A name in a server: only the font of the person's style, in their role's color (its gradient if it has
-         * one, else Discord's own role color), like newer Discord. Elsewhere, the whole style.
-         */
-        fun lookOf(user: Any?, userId: Long, guildId: Long, roleIds: () -> List<Long>?): NameLook? {
-            val style = styleOf(user, userId)
-            if (guildId == 0L) return style
-            val gradient = if (roles) NameLooks.ofRoles(guildId, roleIds()) else null
-            val font = style?.fontId ?: 0
-            return when {
-                gradient != null -> if (font != 0) NameLook(font, NameLook.ROLE, gradient.colors) else gradient
-                font != 0 -> style?.fontOnly()
-                else -> null
-            }
+    /**
+     * A name in a server: only the font of the person's style, in their role's color (its gradient if it has
+     * one, else Discord's own role color), like newer Discord. Elsewhere, the whole style.
+     */
+    private fun lookOf(user: Any?, userId: Long, guildId: Long, roleIds: () -> List<Long>?): NameLook? {
+        val style = styleOf(user, userId)
+        if (guildId == 0L) return style
+        val gradient = if (rolesOn) NameLooks.ofRoles(guildId, roleIds()) else null
+        val font = style?.fontId ?: 0
+        return when {
+            gradient != null -> if (font != 0) NameLook(font, NameLook.ROLE, gradient.colors) else gradient
+            font != 0 -> style?.fontOnly()
+            else -> null
         }
+    }
 
+    private fun patchNames(names: Boolean, roles: Boolean) {
         // Chat: the author's name above a message.
         patcher.patch(
             WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
@@ -284,6 +296,21 @@ internal class ProfileStylesFix :
         }
         if (look.colors.isNotEmpty()) {
             for (span in text.getSpans(0, text.length, ForegroundColorSpan::class.java)) text.removeSpan(span)
+        }
+    }
+
+    companion object {
+        /** The running fix, while it styles names; holds no views. */
+        @Volatile private var running: ProfileStylesFix? = null
+
+        /**
+         * Styles a name Fixes draws itself (e.g. the reactions sheet) like the names Discord draws: [user] is a model or
+         * API user (or null to look them up), [guildId] 0 outside servers. Main thread only. Does nothing while the fix
+         * is off.
+         */
+        fun paintName(view: TextView, user: Any?, userId: Long, guildId: Long) {
+            val fix = running ?: return
+            NamePainter.paint(view, fix.lookOf(user, userId, guildId) { NameLooks.rolesOf(guildId, userId) })
         }
     }
 

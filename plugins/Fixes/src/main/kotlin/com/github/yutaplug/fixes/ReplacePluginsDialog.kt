@@ -259,8 +259,11 @@ internal object ReplacePluginsDialog {
         root.addView(scroll, at, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
     }
 
-    /** A "Don't ask again" button before Cancel: the dialog layout's own Cancel button, from another copy of it. */
-    private fun addNeverButton(dialog: ConfirmDialog, onClick: () -> Unit) {
+    /**
+     * A "Don't ask again" button before Cancel: the dialog layout's own Cancel button, from another copy of it. Also
+     * used by [BackportsDialog].
+     */
+    fun addNeverButton(dialog: ConfirmDialog, onClick: () -> Unit) {
         val cancel = dialog.cancelButton
         val buttons = cancel.parent as ViewGroup
         val copy = LayoutInflater.from(cancel.context).inflate(Utils.getResId("leave_guild_dialog", "layout"), buttons, false)
@@ -270,7 +273,7 @@ internal object ReplacePluginsDialog {
         never.text = "Don't ask again"
         never.setOnClickListener { onClick() }
         // Three buttons don't fit at their usual size: this one takes what's left on the left (two lines at most),
-        // and the text buttons lose some padding, so Disable/Uninstall keeps its one line.
+        // and the text buttons lose some padding, so the main button keeps its one line.
         val side = (8 * never.resources.displayMetrics.density).toInt()
         for (button in listOf(never, cancel)) {
             button.minWidth = 0

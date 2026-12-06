@@ -19,7 +19,7 @@ import java.lang.ref.WeakReference
 /**
  * Asks which backports to turn on, once, when Fixes is installed or updated to the version where backports became
  * optional, and again with only the new ones when an update adds backports: Discord's confirm dialog with a "Select all" switch (off selects none), a native switch per backport, and
- * an "uninstall instead" checkbox when a backport replaces a plugin that's enabled.
+ * an "uninstall instead" checkbox when a backport replaces a plugin that's enabled, then Don't ask again / Later / Save.
  *
  * Like [ReplacePluginsDialog], it waits until a screen has stayed in front for a moment (Discord relaunches its first
  * screen soon after startup) and fills in the bare copy Android restores when the screen is rebuilt.
@@ -30,8 +30,11 @@ internal object BackportsDialog {
     /** A backport to offer, and the enabled plugins turning it on disables or uninstalls. */
     class Choice(val fix: Fix, val plugins: List<String>)
 
-    /** The backports picked, and whether their plugins are uninstalled instead of disabled. Null: asked again later. */
-    class Answer(val chosen: Set<Fix>, val uninstall: Boolean)
+    /**
+     * The backports picked, and whether their plugins are uninstalled instead of disabled. Null: asked again later.
+     * [never]: "Don't ask again", nothing changes and the question isn't asked again (not even about new backports).
+     */
+    class Answer(val chosen: Set<Fix>, val uninstall: Boolean, val never: Boolean = false)
 
     private class Question(
         val choices: List<Choice>,
@@ -171,6 +174,7 @@ internal object BackportsDialog {
         dialog.okButton.setOnClickListener { answer(asked, Answer(LinkedHashSet(asked.chosen), asked.uninstall)) }
         dialog.cancelButton.setText("Later")
         dialog.cancelButton.setOnClickListener { answer(asked, null) }
+        ReplacePluginsDialog.addNeverButton(dialog) { answer(asked, Answer(emptySet(), false, never = true)) }
 
         val root = body.parent as ViewGroup
         val context = body.context
