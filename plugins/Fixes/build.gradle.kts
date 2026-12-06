@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.11"
+version = "1.2.12"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,13 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.12
+        * The backports question at startup has a Don't ask again button, like the one about replaced plugins: it closes without changing anything and isn't shown again, not even when an update adds backports. You can still turn backports on and off in Fixes' settings, under Backports
+        * Don't ask again in the question about replaced plugins now really means never: it no longer comes back when an update makes a fix you have on replace another of your plugins. A fix whose plugin is still enabled stays off, and its switch in the settings says so
+        * Reactions sheet: names show in their role's color and with their server nickname, like the member list, and with Profile effects on, in their display name style or role gradient. Members Discord hadn't loaded yet get theirs as soon as they arrive
+        * Synced favorites and recents: Frequently Used emojis and recent stickers no longer change order while the emoji and sticker pickers are open, so using one doesn't move the rest under your finger. The new order shows the next time you open them
+        * Copy media: Copy link in the media viewer and Copy media are now one fix, Copy media (on by default). The fullscreen image and video viewer's Share button becomes Copy: tap it to copy the media's link, hold it to copy the picture or video itself. Its "Separate buttons" option brings back Copy Link and Copy as two buttons. If you had the old Copy media on, it stays on
+
         # 1.2.11
         * New badges: profiles no longer show the same badges twice when another plugin also adds them
 

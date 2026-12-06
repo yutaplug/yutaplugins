@@ -1,94 +1,32 @@
-package com.github.yutaplug.fixes.mediaclipboard
+package com.github.yutaplug.fixes.mediacopylink
 
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.graphics.PorterDuff
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.view.MenuItem
-import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import com.aliucord.Http
+import com.aliucord.Logger
 import com.aliucord.Utils
-import com.aliucord.patcher.Hook
-import com.discord.app.AppActivity
-import com.discord.player.MediaSource
-import com.discord.widgets.media.WidgetMedia
-import com.github.yutaplug.fixes.Fix
 import java.io.File
 import java.io.FileOutputStream
 
 /**
- * A Copy button in the fullscreen media viewer's top bar that puts the picture or video itself on the clipboard, not
- * its link, so it can be pasted into apps that take images. The file is downloaded to Fixes' own folder in the app's
- * files (one file at a time: each copy replaces the last) and handed out through Discord's own file provider, which
- * covers that folder, as a content link the clipboard grants to the app that pastes it.
+ * Puts a picture or video itself on the clipboard, not its link, so it can be pasted into apps that take images. The
+ * file is downloaded to Fixes' own folder in the app's files (one file at a time: each copy replaces the last) and
+ * handed out through Discord's own file provider, which covers that folder, as a content link the clipboard grants to
+ * the app that pastes it.
  */
-internal class CopyMediaFix :
-    Fix(
-        "ImageToClipboard",
-        "Copy media",
-        "Adds a Copy button to the top bar of the fullscreen image and video viewer, which copies the picture or " +
-            "video itself to the clipboard (not its link), ready to paste in other apps.",
-    ) {
+internal object MediaFileCopy {
+    private val logger = Logger("Fixes/CopyMedia")
     private val main = Handler(Looper.getMainLooper())
 
-    /** The copy that's downloading, so tapping again doesn't start another. */
+    /** The copy that's downloading, so asking again doesn't start another. */
     @Volatile private var busy = false
 
-    override fun start(context: Context) {
-        // Public, and sets up the viewer's menu again each time the screen is shown (after Discord's own items).
-        patcher.patch(
-            WidgetMedia::class.java.getDeclaredMethod("onViewBoundOrOnResume"),
-            Hook { call ->
-                try {
-                    addButton(call.thisObject as WidgetMedia)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add Copy to the media viewer", e)
-                }
-            },
-        )
-    }
-
-    override fun stop(context: Context) {
-        main.removeCallbacksAndMessages(null)
-    }
-
-    private fun addButton(screen: WidgetMedia) {
-        val intent = screen.mostRecentIntent ?: return
-        val toolbar = (screen.activity as? AppActivity)?.u ?: return
-        val menu = toolbar.menu ?: return
-        if (menu.findItem(ITEM_ID) != null) return
-        val ctx = toolbar.context
-        // A video plays from its own file; anything else is the picture the viewer shows.
-        val source = try {
-            intent.getParcelableExtra<android.os.Parcelable>("INTENT_MEDIA_SOURCE") as? MediaSource
-        } catch (_: Throwable) {
-            null
-        }
-        val file = source?.j?.toString() ?: intent.getStringExtra("INTENT_IMAGE_URL")?.trim().orEmpty()
-        if (file.isEmpty()) return
-        val item = menu.add(0, ITEM_ID, 1, "Copy")
-        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-        // Material's copy icon, white like the bar's others (the viewer's top bar is always dark); Copy Link has
-        // a link icon, so the two can be told apart.
-        val icon = Utils.getResId("ic_content_copy_white_a60_24dp", "drawable")
-        if (icon != 0) {
-            ContextCompat.getDrawable(ctx, icon)?.mutate()?.let {
-                it.setColorFilter(0xffffffff.toInt(), PorterDuff.Mode.SRC_IN)
-                item.icon = it
-            }
-        }
-        // The item's own listener runs before the toolbar's, which wouldn't know this item.
-        item.setOnMenuItemClickListener {
-            copy(ctx.applicationContext, file)
-            true
-        }
-    }
-
-    private fun copy(context: Context, link: String) {
+    fun copy(context: Context, link: String) {
         if (busy) return
         busy = true
         Utils.showToast("Copying…")
@@ -161,11 +99,6 @@ internal class CopyMediaFix :
         return "$base.$ext"
     }
 
-    private companion object {
-        /** Under the app's files, which Discord's file provider shares as `files`. */
-        const val FOLDER = "fixes-clipboard"
-
-        /** The menu item's id; menus take any number, and this isn't one of Discord's. */
-        const val ITEM_ID = 0x4f1c0e01
-    }
+    /** Under the app's files, which Discord's file provider shares as `files`. */
+    private const val FOLDER = "fixes-clipboard"
 }

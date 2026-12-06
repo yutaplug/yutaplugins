@@ -29,13 +29,16 @@ import com.discord.views.ReactionView
 import com.discord.widgets.emoji.WidgetEmojiSheet
 import com.discord.widgets.user.usersheet.WidgetUserSheet
 import com.facebook.drawee.view.SimpleDraweeView
+import com.aliucord.utils.RxUtils.subscribe
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.github.yutaplug.fixes.superreactions.BurstCounts
 import com.github.yutaplug.fixes.superreactions.BurstLook
 import com.github.yutaplug.fixes.superreactions.BurstTally
 import com.lytefast.flexinput.R
 import org.json.JSONArray
 import org.json.JSONObject
+import rx.Subscription
 
 /**
  * Who reacted to a message, like newer Discord's reactions sheet: a row of the message's reactions as tabs (super
@@ -66,6 +69,16 @@ internal class ReactionsSheet(
     /** Bumped for each tab picked, so pages of an older tab are dropped. */
     private var generation = 0
 
+    /** The channel's server (0 in DMs), read once. */
+    private val serverId by lazy { guildId() }
+
+    /**
+     * Names shown before Discord had the person's server member (big servers only load members on demand): their
+     * role color and style are put on once the member arrives ([watchMembers]). Rows of this sheet only.
+     */
+    private val unstyled = HashMap<Long, Pair<TextView, User?>>()
+    private var members: Subscription? = null
+
     override fun onViewCreated(view: View, bundle: Bundle?) {
         super.onViewCreated(view, bundle)
         if (channelId == 0L) {
@@ -89,6 +102,9 @@ internal class ReactionsSheet(
 
     override fun onDestroyView() {
         open = false
+        members?.unsubscribe()
+        members = null
+        unstyled.clear()
         super.onDestroyView()
     }
 
@@ -170,6 +186,7 @@ internal class ReactionsSheet(
         for (each in tabs) draw(each)
         generation++
         list.removeAllViews()
+        unstyled.clear()
         status.visibility = View.VISIBLE
         status.text = "Loading…"
         load(tab, generation)
@@ -244,7 +261,9 @@ internal class ReactionsSheet(
     }
 
     private fun show(tab: Tab, people: List<JSONObject>, last: Boolean) {
+        val before = unstyled.size
         for (person in people) row(tab, person)?.let { list.addView(it) }
+        if (unstyled.size > before) askForMembers()
         if (list.childCount == 0) {
             if (last) status.text = "No one reacted with this"
         } else {
@@ -266,7 +285,11 @@ internal class ReactionsSheet(
         row.findViewById<SimpleDraweeView>(Utils.getResId("manage_reactions_result_user_avatar", "id"))?.let {
             MGImages.setImage(it, avatarUrl(userId, person))
         }
-        row.findViewById<TextView>(Utils.getResId("manage_reactions_result_user_name", "id"))?.text = nameOf(userId, person)
+        val user = userOf(person)
+        row.findViewById<TextView>(Utils.getResId("manage_reactions_result_user_name", "id"))?.let { name ->
+            name.text = nameOf(userId, person)
+            if (!styleName(name, userId, user)) unstyled[userId] = name to user
+        }
         row.findViewById<ImageView>(Utils.getResId("manage_reactions_result_remove_reaction", "id"))?.apply {
             val mine = userId == StoreStream.getUsers().me?.id
             if (mine || canManage()) {
@@ -278,8 +301,77 @@ internal class ReactionsSheet(
         }
         row.isClickable = true
         row.setBackgroundResource(selectableBackground(context))
-        row.setOnClickListener { openProfile(userId, person) }
+        row.setOnClickListener { openProfile(userId, user) }
         return row
+    }
+
+    /** The person as Discord's API user, which also carries their display name style. */
+    private fun userOf(person: JSONObject): User? = try {
+        GsonUtils.gsonRestApi.fromJson(person.toString(), User::class.java)
+    } catch (e: Throwable) {
+        logger.warn("Couldn't read a user: $e")
+        null
+    }
+
+    /**
+     * Their name in their role's color, like Discord's member list, and with Profile effects' style when that's on.
+     * Returns false when it's a server member Discord hasn't loaded yet, so it's styled again once they arrive.
+     */
+    private fun styleName(name: TextView, userId: Long, user: User?): Boolean {
+        val server = serverId
+        val member = if (server == 0L) {
+            null
+        } else {
+            try {
+                StoreStream.getGuilds().members[server]?.get(userId)
+            } catch (_: Throwable) {
+                null
+            }
+        }
+        if (member != null) {
+            member.nick?.takeIf { it.isNotEmpty() }?.let { name.text = it }
+            // Opaque black is Discord's "no role color".
+            if (member.color != NO_COLOR) name.setTextColor(member.color)
+        }
+        ProfileStylesFix.paintName(name, user, userId, server)
+        return server == 0L || member != null
+    }
+
+    /** Asks Discord's gateway for the members whose names are still unstyled, and restyles them as they come. */
+    private fun askForMembers() {
+        val server = serverId
+        if (server == 0L) return
+        val ids = unstyled.keys.toList()
+        try {
+            var at = 0
+            while (at < ids.size) {
+                StoreStream.getGatewaySocket().requestGuildMembers(server, null, ids.subList(at, Math.min(at + PAGE, ids.size)))
+                at += PAGE
+            }
+        } catch (e: Throwable) {
+            logger.warn("Couldn't ask for members: $e")
+            return
+        }
+        if (members != null) return
+        members = StoreStream.getGuilds().observeComputed(server).subscribe {
+            Utils.mainThread.post { if (open) restyle() }
+        }
+    }
+
+    private fun restyle() {
+        if (unstyled.isEmpty()) return
+        val known = try {
+            StoreStream.getGuilds().members[serverId] ?: return
+        } catch (_: Throwable) {
+            return
+        }
+        val iterator = unstyled.entries.iterator()
+        while (iterator.hasNext()) {
+            val (userId, entry) = iterator.next()
+            if (!known.containsKey(userId)) continue
+            styleName(entry.first, userId, entry.second)
+            iterator.remove()
+        }
     }
 
     /**
@@ -287,7 +379,7 @@ internal class ReactionsSheet(
      * (not in the chat or member list) isn't, so it loaded forever. They're added to the store first (on its own
      * thread), then the profile opens.
      */
-    private fun openProfile(userId: Long, person: JSONObject) {
+    private fun openProfile(userId: Long, user: User?) {
         val fragments = parentFragmentManager
         val show = Runnable {
             try {
@@ -296,8 +388,11 @@ internal class ReactionsSheet(
                 logger.error("Couldn't open the profile", e)
             }
         }
+        if (user == null) {
+            show.run()
+            return
+        }
         try {
-            val user = GsonUtils.gsonRestApi.fromJson(person.toString(), User::class.java)
             val users = StoreStream.getUsers()
             StoreApplicationInteractions.`access$getDispatcher$p`(StoreStream.getInteractions()).schedule {
                 users.handleUserUpdated(user)
@@ -386,5 +481,6 @@ internal class ReactionsSheet(
         const val PAGE = 100
         const val MAX_PEOPLE = 1000
         const val MANAGE_MESSAGES = 8192L
+        const val NO_COLOR = -0x1000000
     }
 }

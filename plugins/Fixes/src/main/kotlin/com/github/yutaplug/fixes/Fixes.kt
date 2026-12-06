@@ -127,7 +127,6 @@ import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
 import com.github.yutaplug.fixes.mainprofile.MainProfileFix
-import com.github.yutaplug.fixes.mediaclipboard.CopyMediaFix
 import com.github.yutaplug.fixes.mediacopylink.MediaCopyLinkFix
 import com.github.yutaplug.fixes.serverbanners.HideServerBannersFix
 import com.github.yutaplug.fixes.modactions.HideModActionsFix
@@ -258,7 +257,6 @@ class Fixes : Plugin() {
     /** Optional changes. Off until turned on. */
     private val other: List<Fix> = listOf(
         InstantSend(),
-        CopyMediaFix(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
         MediaDimFix(),
@@ -339,6 +337,7 @@ class Fixes : Plugin() {
         mediaGroupsBackOn()
         turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
         OldAudioLayoutFix.carryOverOption(settings)
+        copyMediaMerged()
         ImageLoadLog.patch(patcher)
         GuildListDrag.patch(patcher)
 
@@ -414,6 +413,8 @@ class Fixes : Plugin() {
      * user already chose to keep aren't asked about again; the settings page's warning still offers them.
      */
     private fun askToReplace() {
+        // "Don't ask again" means never at startup, also for plugins a later update replaces.
+        if (conflictWarningHidden) return
         val kept = keptPlugins()
         val choices = conflicts().filter { it.plugin !in kept }
         if (choices.isEmpty()) return
@@ -426,7 +427,9 @@ class Fixes : Plugin() {
      * answer. Once answered, it's asked again only for backports added since ([newBackports]). Returns whether to ask.
      */
     private fun prepareBackportsQuestion(): Boolean {
-        if (settings.getBool(BACKPORTS_ASKED, false)) return newBackports().isNotEmpty()
+        if (settings.getBool(BACKPORTS_ASKED, false)) {
+            return !settings.getBool(BACKPORTS_NEVER_ASK, false) && newBackports().isNotEmpty()
+        }
         // Every earlier version saved this on its first start.
         val updating = settings.exists(MARKDOWN_MIGRATED)
         if (!settings.getBool(BACKPORTS_KEPT, false)) {
@@ -434,7 +437,7 @@ class Fixes : Plugin() {
             if (updating) for (fix in backports) if (!settings.exists(enabledKey(fix))) settings.setBool(enabledKey(fix), true)
             settings.setBool(BACKPORTS_KEPT, true)
         }
-        return true
+        return !settings.getBool(BACKPORTS_NEVER_ASK, false)
     }
 
     /**
@@ -457,7 +460,12 @@ class Fixes : Plugin() {
         // "Don't ask again"), so it starts off, and Save keeps that plugin instead of disabling it.
         val picked = offered.filter { isFixEnabled(it) && enabledReplaced(it).isEmpty() }.toSet()
         BackportsDialog.ask(choices, picked, uninstallReplaced, onlyNew) { answer ->
-            if (answer != null && running) answerBackports(answer, offered)
+            if (answer?.never == true) {
+                // Nothing changes: backports keep their switches, and the settings page still lists every one.
+                settings.setBool(BACKPORTS_NEVER_ASK, true)
+            } else if (answer != null && running) {
+                answerBackports(answer, offered)
+            }
             // Later (or closed): asked again next start, with what's on now.
             if (running && waiting.isNotEmpty()) askToReplace()
         }
@@ -687,6 +695,17 @@ class Fixes : Plugin() {
         settings.setBool(MEDIA_GROUPS_BACK_ON, true)
     }
 
+    /**
+     * Copy media (`ImageToClipboard`, its own button) became part of Copy link in the media viewer (`MediaCopyLink`,
+     * where holding Copy copies the file). Whoever had Copy media on keeps being able to copy files: the merged fix is
+     * turned on for them, once.
+     */
+    private fun copyMediaMerged() {
+        if (!settings.exists("enabled_ImageToClipboard")) return
+        if (settings.getBool("enabled_ImageToClipboard", false)) settings.setBool("enabled_MediaCopyLink", true)
+        settings.remove("enabled_ImageToClipboard")
+    }
+
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
 
     private companion object {
@@ -697,6 +716,9 @@ class Fixes : Plugin() {
 
         /** Set once the first start of this version kept an updating user's backports on (they were on by default). */
         const val BACKPORTS_KEPT = "backportsKept"
+
+        /** Set by "Don't ask again" in the backports dialog: it isn't shown again, not even for new backports. */
+        const val BACKPORTS_NEVER_ASK = "backportsNeverAsk"
 
         /** Set once Media groups was turned off for everyone (images could disappear with it). */
         const val MEDIA_GROUPS_TURNED_OFF = "mediaGroupsTurnedOff"
@@ -710,7 +732,10 @@ class Fixes : Plugin() {
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"
 
-        /** Set by "Don't ask again" in the replacement dialog: no warning about replaced plugins in the settings. */
+        /**
+         * Set by "Don't ask again" in the replacement dialog: the dialog isn't shown at startup again, and the settings
+         * show no warning about replaced plugins.
+         */
         const val HIDE_CONFLICT_WARNING = "hideReplaceWarning"
         const val UNINSTALL_REPLACED = "uninstallReplacedPlugins"
     }
