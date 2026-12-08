@@ -634,9 +634,14 @@ internal class Soundboard(
     /** "Voice Changer: <effect>": picks the effect of [VoiceChanger], which applies right away, also mid-call. */
     private fun configureVoiceChanger(row: TextView) {
         VoiceChanger.load(settings)
-        row.text = "Voice Changer: " + VoiceChanger.tuning.title()
-        val icon = Utils.getResId("ic_mic_white_24dp", "drawable")
-        if (icon != 0) row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
+        // This runs on every call update (each time someone starts or stops talking). Setting the same text or a new
+        // icon each time laid the controls sheet out again and again, which scrolled the call's member list back up.
+        val text = "Voice Changer: " + VoiceChanger.tuning.title()
+        if (row.text?.toString() != text) row.text = text
+        if (row.compoundDrawablesRelative[0] == null) {
+            val icon = Utils.getResId("ic_mic_white_24dp", "drawable")
+            if (icon != 0) row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
+        }
         row.visibility = View.VISIBLE
         row.setOnClickListener { v ->
             Utils.openPageWithProxy(v.context, VoiceChangerPage(settings) { row.text = "Voice Changer: " + VoiceChanger.tuning.title() })

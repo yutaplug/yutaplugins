@@ -278,6 +278,14 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
         title.isClickable = canSet
     }
 
+    /** Whether [shown] already reads [wanted], spans included (custom emojis in a status are spans). */
+    private fun sameText(shown: CharSequence?, wanted: CharSequence?): Boolean {
+        if (shown == null || wanted == null) return shown == wanted
+        if (shown.toString() != wanted.toString()) return false
+        // Same words: only the same if neither has spans, or it's the very text set last time.
+        return shown === wanted || (shown !is android.text.Spanned && wanted !is android.text.Spanned)
+    }
+
     private fun configureHeader(sheet: WidgetVoiceBottomSheet, state: WidgetVoiceBottomSheetViewModel.ViewState) {
         val root = sheet.view ?: return
         val title = root.findViewById<TextView>(id("voice_bottom_sheet_header_title")) ?: return
@@ -288,8 +296,10 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
         val status = statuses[channel.k()]?.let { render(it, subtitle.textSize) }
         val canSet = canSetStatus(channel)
         val text = status ?: if (canSet) "Set a channel status" else state.subtitle
-        subtitle.text = text
-        subtitle.visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        // This runs on every update (each time someone talks): views are only touched when something changed.
+        if (!sameText(subtitle.text, text)) subtitle.text = text
+        val visibility = if (text.isNullOrEmpty()) View.GONE else View.VISIBLE
+        if (subtitle.visibility != visibility) subtitle.visibility = visibility
         val click = if (canSet) View.OnClickListener { editStatus(sheet, channel) } else null
         title.setOnClickListener(click)
         subtitle.setOnClickListener(click)

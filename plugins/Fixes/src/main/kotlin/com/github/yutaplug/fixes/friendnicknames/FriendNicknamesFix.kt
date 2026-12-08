@@ -15,13 +15,18 @@ import com.aliucord.fragments.InputDialog
 import com.aliucord.patcher.Hook
 import com.aliucord.utils.SerializedName
 import com.discord.api.channel.Channel
+import com.discord.api.channel.ChannelUtils
 import com.discord.models.member.GuildMember
 import com.discord.stores.StoreStream
+import com.discord.widgets.channels.list.WidgetChannelsListAdapter
+import com.discord.widgets.channels.list.items.ChannelListItem
+import com.discord.widgets.channels.list.items.ChannelListItemPrivate
 import com.discord.widgets.friends.FriendsListViewModel
 import com.discord.widgets.friends.WidgetFriendsListAdapter
 import com.github.yutaplug.fixes.Fix
 import org.json.JSONArray
 import org.json.JSONObject
+import java.lang.reflect.Method
 import java.util.concurrent.ConcurrentHashMap
 import b.a.a.d.a as UserActionsDialog
 import com.discord.models.user.User as ModelUser
@@ -252,12 +257,34 @@ internal class FriendNicknamesFix :
                 nicknameOf((call.args[0] as ModelUser).id)?.let { call.result = it }
             },
         )
-        // An unnamed group DM's name, made from its members' names.
+        // A DM's or unnamed group DM's name, made from its members' names one at a time by this lambda.
         patcher.patch(
-            Class.forName("com.discord.api.channel.ChannelUtils\$getDisplayName\$1").getDeclaredMethod("invoke", Any::class.java),
+            recipientName,
             Hook { call ->
                 val user = call.args[0] as? com.discord.api.user.User ?: return@Hook
                 nicknameOf(user.id)?.let { call.result = it }
+            },
+        )
+        // That lambda is too small to rely on: ART can compile it into its caller, and then its hook only runs some
+        // of the time (DM names showed nicknames after some restarts and not others). So the name it's part of is
+        // also made again here (the DM list, the chat's title bar)...
+        patcher.patch(
+            ChannelUtils::class.java.getDeclaredMethod("c", Channel::class.java),
+            Hook { call -> privateName(call.args[0] as Channel)?.let { call.result = it } },
+        )
+        // ...and set on the DM list's rows, in case that one's compiled into the row too.
+        patcher.patch(
+            WidgetChannelsListAdapter.ItemChannelPrivate::class.java.getDeclaredMethod(
+                "onConfigure",
+                Integer.TYPE,
+                ChannelListItem::class.java,
+            ),
+            Hook { call ->
+                val item = call.args[1] as? ChannelListItemPrivate ?: return@Hook
+                val name = privateName(item.channel) ?: return@Hook
+                val view = (call.thisObject as WidgetChannelsListAdapter.ItemChannelPrivate).itemView
+                    .findViewById<TextView>(Utils.getResId("channels_list_item_private_name", "id")) ?: return@Hook
+                if (view.text?.toString() != name) view.text = name
             },
         )
         // The friends list shows usernames directly.
@@ -270,6 +297,37 @@ internal class FriendNicknamesFix :
                     .findViewById<TextView>(Utils.getResId("friends_list_item_name", "id"))?.text = nickname
             },
         )
+    }
+
+    private val recipientName: Method by lazy {
+        Class.forName("com.discord.api.channel.ChannelUtils\$getDisplayName\$1").getDeclaredMethod("invoke", Any::class.java)
+    }
+    private val recipientNamer: Any by lazy {
+        Class.forName("com.discord.api.channel.ChannelUtils\$getDisplayName\$1").getField("INSTANCE").get(null)!!
+    }
+
+    /**
+     * A DM's name with friend nicknames, or null when Discord's own stands: a DM is named after the other person,
+     * a group DM without its own name after everyone in it (as Discord joins them). Null when nobody in it has one.
+     */
+    private fun privateName(channel: Channel): String? {
+        if (!running || nicknames.isEmpty()) return null
+        val type = channel.D()
+        if (type != DM && type != GROUP_DM) return null
+        if (type == GROUP_DM && !channel.p().isNullOrEmpty()) return null
+        val people = channel.z() ?: return null
+        if (people.isEmpty()) return null
+        if (type == DM) return nicknameOf(people[0].id)
+        var anyNickname = false
+        for (person in people) if (nicknames.containsKey(person.id)) anyNickname = true
+        if (!anyNickname) return null
+        val names = StringBuilder()
+        for (person in people) {
+            if (names.isNotEmpty()) names.append(", ")
+            // Through Discord's own lambda (called directly, so its hook runs): nickname or Discord's name.
+            names.append(nicknameOf(person.id) ?: (recipientName.invoke(recipientNamer, person) as? String ?: person.username))
+        }
+        return names.toString()
     }
 
     // endregion
@@ -357,6 +415,8 @@ internal class FriendNicknamesFix :
 
     private companion object {
         const val FRIEND = 1
+        const val DM = 1
+        const val GROUP_DM = 3
 
         /** The last known nicknames, by user id (JSON), for the next start. */
         const val CACHE_KEY = "friendNicknamesCache"

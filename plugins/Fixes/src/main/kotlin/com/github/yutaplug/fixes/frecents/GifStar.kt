@@ -100,24 +100,53 @@ internal object GifMedia {
      * https), so links are compared without those differences, and a matching media file counts too.
      */
     fun sameGif(url: String, src: String?, gif: FavoriteGif): Boolean {
-        if (url == gif.url) return true
-        if (identity(url) == identity(gif.url)) return true
-        return src != null && src.isNotEmpty() && identity(src) == identity(gif.src)
+        // An empty link names nothing, so it never matches.
+        if (url.isNotEmpty() && gif.url.isNotEmpty() && (url == gif.url || identity(url) == identity(gif.url))) return true
+        return src != null && src.isNotEmpty() && gif.src.isNotEmpty() && identity(src) == identity(gif.src)
     }
 
-    /** A link without its scheme, query, fragment, trailing slash and letter case, behind any proxy. */
+    /**
+     * A link as it identifies its media, behind any proxy: without its scheme, fragment, trailing slash, `www.` and
+     * the query parameters that change between copies of one file (attachment signatures, the proxy's size and
+     * format). The rest stays: paths are case-sensitive on most hosts (Tenor's and Giphy's ids are), and some links
+     * name their GIF only in the query, so dropping those made different GIFs count as one (the star showed a GIF as
+     * a favorite already, and starring it removed the other one instead).
+     */
     fun identity(link: String): String {
         var out = canonical(unproxied(link.trim()))
         val scheme = out.indexOf("://")
         if (scheme >= 0) out = out.substring(scheme + 3)
-        val query = out.indexOf('?')
-        if (query >= 0) out = out.substring(0, query)
         val fragment = out.indexOf('#')
         if (fragment >= 0) out = out.substring(0, fragment)
+        var query = ""
+        val queryAt = out.indexOf('?')
+        if (queryAt >= 0) {
+            query = kept(out.substring(queryAt + 1))
+            out = out.substring(0, queryAt)
+        }
         while (out.endsWith("/")) out = out.substring(0, out.length - 1)
-        if (out.startsWith("www.")) out = out.substring(4)
-        return out.lowercase(Locale.ROOT)
+        val slash = out.indexOf('/')
+        var host = if (slash >= 0) out.substring(0, slash) else out
+        val path = if (slash >= 0) out.substring(slash) else ""
+        host = host.lowercase(Locale.ROOT)
+        if (host.startsWith("www.")) host = host.substring(4)
+        return if (query.isEmpty()) host + path else "$host$path?$query"
     }
+
+    /** A query's parameters that name the media, sorted. */
+    private fun kept(query: String): String {
+        val params = ArrayList<String>()
+        for (param in query.split('&')) {
+            if (param.isEmpty()) continue
+            val name = param.substringBefore('=').lowercase(Locale.ROOT)
+            if (name !in VOLATILE_PARAMS) params.add(param)
+        }
+        params.sort()
+        return params.joinToString("&")
+    }
+
+    /** Signatures on Discord's attachment links, and the sizes and formats its media proxy is asked for. */
+    private val VOLATILE_PARAMS = setOf("ex", "is", "hm", "width", "height", "format", "quality", "size", "animated", "passthrough")
 
     /**
      * The address behind a Discord media proxy link (`https://images-ext-1.discordapp.net/external/<signature>/

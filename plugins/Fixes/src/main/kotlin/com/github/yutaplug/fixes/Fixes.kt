@@ -20,7 +20,10 @@ import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
 import com.github.yutaplug.fixes.forward.ForwardFix
+import com.github.yutaplug.fixes.forumbrowse.ForumBrowseFix
 import com.github.yutaplug.fixes.forumtag.ForumTagsFix
+import com.github.yutaplug.fixes.emojisections.EmojiSectionsFix
+import com.github.yutaplug.fixes.friendstabs.FriendsTabsFix
 import com.github.yutaplug.fixes.forms.FormsFix
 import com.github.yutaplug.fixes.friend.FriendRequestsFix
 import com.github.yutaplug.fixes.fullbio.FullBioFix
@@ -133,6 +136,7 @@ import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
+import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
 import com.github.yutaplug.fixes.layout.ServerIconShapeFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
@@ -215,6 +219,9 @@ class Fixes : Plugin() {
         TimeMention(),
         AltText(),
         ForumTagsFix(),
+        ForumBrowseFix(),
+        FriendsTabsFix(),
+        EmojiSectionsFix(),
         NotificationSettings(),
         ReportMenusBackport(),
         RaidReportRow(),
@@ -301,6 +308,7 @@ class Fixes : Plugin() {
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
         ServerIconShapeFix(),
+        SpacedChannelNamesFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
@@ -529,6 +537,40 @@ class Fixes : Plugin() {
         return choices
     }
 
+    /**
+     * The other way round from [conflicts]: installed plugins (enabled or not) that Fixes replaces while the fix
+     * replacing them is off, each with that fix. Nothing takes over from such a plugin, and one merged into Fixes no
+     * longer gets updates, so the settings suggest turning the fix on. Plugins dismissed with "Don't ask again" are
+     * left out, so one a later update replaces is still suggested.
+     */
+    internal fun offReplacements(): List<Pair<String, Fix>> {
+        val candidates = fixes.filter { it.disabledReason == null && !isFixEnabled(it) }
+        if (candidates.isEmpty()) return emptyList()
+        val installed = LegacyPlugins.installed(candidates.flatMap { it.replacedPlugins }.distinct())
+            .map { it.lowercase(Locale.ROOT) }.toSet()
+        if (installed.isEmpty()) return emptyList()
+        val dismissed = dismissedSuggestions()
+        val found = ArrayList<Pair<String, Fix>>()
+        val seen = HashSet<String>()
+        for (fix in candidates) {
+            for (name in fix.replacedPlugins) {
+                val key = name.lowercase(Locale.ROOT)
+                if (key in installed && key !in dismissed && seen.add(key)) found.add(name to fix)
+            }
+        }
+        return found
+    }
+
+    /** "Don't ask again" on the suggestion: those plugins aren't suggested again. */
+    internal fun dismissSuggestions(plugins: Collection<String>) {
+        val all = dismissedSuggestions().toMutableSet()
+        for (name in plugins) all.add(name.lowercase(Locale.ROOT))
+        settings.setString(SUGGEST_DISMISSED, all.joinToString(","))
+    }
+
+    private fun dismissedSuggestions(): Set<String> =
+        settings.getString(SUGGEST_DISMISSED, "").split(',').filter { it.isNotEmpty() }.toSet()
+
     /** Whether the user chose "Don't ask again", which hides the settings page's warning about [conflicts]. */
     internal val conflictWarningHidden: Boolean get() = settings.getBool(HIDE_CONFLICT_WARNING, false)
 
@@ -737,6 +779,9 @@ class Fixes : Plugin() {
          * show no warning about replaced plugins.
          */
         const val HIDE_CONFLICT_WARNING = "hideReplaceWarning"
+
+        /** Plugins (lowercase, comma separated) whose "turn the fix on" suggestion was dismissed. */
+        const val SUGGEST_DISMISSED = "replaceSuggestDismissed"
         const val UNINSTALL_REPLACED = "uninstallReplacedPlugins"
     }
 }

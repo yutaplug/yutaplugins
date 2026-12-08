@@ -9,10 +9,13 @@ import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.drawable.Drawable
 import android.os.Bundle
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import androidx.core.content.ContextCompat
@@ -53,18 +56,18 @@ internal class SilentTypingFix :
         false,
     )
 
-    private val leftOption = FixOption(
-        "silentTypingButtonLeft",
-        "Button before the emoji button",
-        "Puts the keyboard button on the left of the emoji button instead of the right.",
-        false,
-    )
-
     private val toastOption = FixOption(
         "silentTypingToast",
         "Message when switched",
         "Shows a short message saying whether silent typing is on or off when you tap the keyboard button.",
         true,
+    )
+
+    private val hideOption = FixOption(
+        "silentTypingButtonHideTyping",
+        "Hide the button while typing",
+        "The keyboard button goes away once the chat box has text in it, and comes back when it's empty.",
+        false,
     )
 
     private val opacityChoice = FixChoice(
@@ -75,7 +78,7 @@ internal class SilentTypingFix :
         "100",
     )
 
-    override val fixOptions get() = listOf(buttonOption, leftOption, toastOption)
+    override val fixOptions get() = listOf(buttonOption, hideOption, toastOption)
 
     override val fixChoices get() = listOf(opacityChoice)
 
@@ -98,6 +101,9 @@ internal class SilentTypingFix :
 
     /** Every button made, to update their look and remove them; dropped as their chat boxes go. */
     private val buttons = ArrayList<WeakReference<ImageView>>()
+
+    /** The chat boxes' text fields watched for "Hide the button while typing", to stop watching them. */
+    private val watched = ArrayList<Pair<WeakReference<EditText>, TextWatcher>>()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -147,6 +153,32 @@ internal class SilentTypingFix :
             (button.parent as? ViewGroup)?.removeView(button)
         }
         buttons.clear()
+        for ((field, watcher) in watched) field.get()?.removeTextChangedListener(watcher)
+        watched.clear()
+    }
+
+    /** With "Hide the button while typing", [button] shows only while [field] is empty. */
+    private fun followText(field: EditText, button: ImageView) {
+        val ref = WeakReference(button)
+        val watcher = object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+
+            override fun afterTextChanged(text: Editable?) {
+                ref.get()?.let { showForText(it, text) }
+            }
+        }
+        field.addTextChangedListener(watcher)
+        watched.removeAll { it.first.get() == null }
+        watched.add(WeakReference(field) to watcher)
+        showForText(button, field.text)
+    }
+
+    private fun showForText(button: ImageView, text: CharSequence?) {
+        val wanted = if (text.isNullOrEmpty()) View.VISIBLE else View.GONE
+        // Only on a change: hiding or showing lays the chat box out again.
+        if (button.visibility != wanted) button.visibility = wanted
     }
 
     /** A copy of the chat box's emoji button (its size, padding and icon color), right after it. */
@@ -164,10 +196,8 @@ internal class SilentTypingFix :
         button.visibility = View.VISIBLE
         button.minimumWidth = 0
         button.minimumHeight = 0
-        // The emoji button's own padding is the gap between them; a little on the outer side.
-        val left = isOptionOn(leftOption)
-        val edge = ThemeUi.dp(context, 4)
-        button.setPaddingRelative(if (left) edge else 0, ThemeUi.dp(context, 8), if (left) 0 else edge, ThemeUi.dp(context, 8))
+        // Before the emoji button. Its own padding is the gap between them; a little on the outer side.
+        button.setPaddingRelative(ThemeUi.dp(context, 4), ThemeUi.dp(context, 8), 0, ThemeUi.dp(context, 8))
         button.alpha = buttonAlpha()
         button.setOnClickListener { view ->
             val now = !silent
@@ -179,17 +209,14 @@ internal class SilentTypingFix :
         showState(button)
         input.addView(
             button,
-            when {
-                emoji == null -> input.childCount
-                left -> input.indexOfChild(emoji)
-                else -> input.indexOfChild(emoji) + 1
-            },
+            if (emoji == null) input.childCount else input.indexOfChild(emoji),
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
                 gravity = Gravity.CENTER_VERTICAL
             },
         )
         buttons.removeAll { it.get() == null }
         buttons.add(WeakReference(button))
+        if (isOptionOn(hideOption)) root.findViewById<EditText>(Utils.getResId("text_input", "id"))?.let { followText(it, button) }
     }
 
     private fun findOurs(input: ViewGroup): View? {

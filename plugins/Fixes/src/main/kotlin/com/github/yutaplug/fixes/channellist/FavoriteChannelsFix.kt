@@ -82,7 +82,15 @@ internal class FavoriteChannelsFix :
         false,
     )
 
-    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption)
+    private val closeOption = FixOption(
+        CLOSE_KEY,
+        "Close button on categories",
+        "Shows an X on the Favorites and Pinned categories at the top of a server, to hide them there. Off, you can " +
+            "still hide or show them with Show Favorites in the server's sheet (tap the server's name).",
+        true,
+    )
+
+    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption, closeOption)
 
     /** Pins apply right away (the lists are drawn again); the Favorites server needs a restart of the fix. */
     override fun onOptionChanged(option: FixOption) {
@@ -143,17 +151,20 @@ internal class FavoriteChannelsFix :
 
     /**
      * The category row's + button (only shown to people who can make channels) as an X on the Pinned category.
-     * Rows are reused for other categories, so they get their + back.
+     * Rows are reused for other categories, so they get their + back. With the close button option off, the top
+     * categories have no button at all.
      */
     private fun configureCloseButton(row: View, category: Channel) {
         val button = row.findViewById<ImageView>(Utils.getResId("channels_item_category_add", "id")) ?: return
-        if (!isTopCategory(category) || server?.isServerCategory(category) == true) {
+        val top = isTopCategory(category) && server?.isServerCategory(category) != true
+        if (!top || !isOptionOn(closeOption)) {
             if (button.tag == CLOSE_TAG) {
                 button.tag = null
                 button.setImageResource(Utils.getResId("ic_add_24dp", "drawable"))
                 Utils.getResId("guild_settings_action_filter_channel_create", "string").takeIf { it != 0 }
                     ?.let { button.contentDescription = button.context.getString(it) }
             }
+            if (top) button.visibility = View.GONE
             return
         }
         button.tag = CLOSE_TAG
@@ -464,6 +475,7 @@ internal class FavoriteChannelsFix :
         const val SERVER_KEY = "favoritesServer"
         const val PINS_KEY = "favoritesShowPins"
         const val SERVER_PINS_KEY = "favoritesServerPins"
+        const val CLOSE_KEY = "favoritesCloseButton"
         const val COLLAPSED_KEY = "favoritesServerCollapsed"
         /**
          * Servers whose top categories were closed with their X. A new key: the old one ("favoritesHiddenServers")

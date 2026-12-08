@@ -46,6 +46,18 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** What's typed in the search box, lowercase; while it's not empty, matches from every tab show instead of one tab. */
     private var searching = ""
 
+    /** The search box's text as typed, put back when the page's view is made again. */
+    private var typed = ""
+
+    /**
+     * Whether [content] shows the search's matches. Picking a tab keeps the search: an option tab scrolls the matches
+     * to its section, and Logs shows the Logs tab with the text left in the box for the next option tab.
+     */
+    private var resultsShown = false
+
+    /** Each category's header in the shown matches, to scroll to when its tab is picked. */
+    private val matchHeaders = HashMap<Category, View>()
+
     /**
      * Each fix's rows (its switch, then its extra rows), made once and moved between tabs and search results:
      * inflating a switch for every match on each typed letter made the search lag. Emptied by [redraw], when
@@ -184,8 +196,19 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 it.setSelectedIndex(index)
                 plugin.settings.setInt(OPEN_TAB, index)
                 openTab = index
-                // Picking a tab ends the search (clearing the box redraws).
-                if (searching.isNotEmpty()) searchField?.setText("") else showTab(index)
+                if (searching.isEmpty()) {
+                    showTab(index)
+                } else if (index < categories.size) {
+                    // The search stays: its matches, at this tab's section.
+                    if (!resultsShown) {
+                        resultsShown = true
+                        showMatches(searching)
+                    }
+                    scrollToMatches(categories[index])
+                } else {
+                    resultsShown = false
+                    showTab(index)
+                }
             }
             it.a(openTab)
             pinned.addView(it)
@@ -196,7 +219,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         showConflictWarning()
         content = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(content)
-        showTab(openTab)
+        // Back from a fix's options page (a new view): the search is still there.
+        if (typed.isNotEmpty()) searchField?.setText(typed)
+        show()
     }
 
     /**
@@ -290,11 +315,13 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
 
                 override fun afterTextChanged(text: Editable?) {
-                    val typed = text?.toString() ?: ""
-                    box.b(typed)
-                    val wanted = typed.trim().lowercase(Locale.ROOT)
+                    val now = text?.toString() ?: ""
+                    typed = now
+                    box.b(now)
+                    val wanted = now.trim().lowercase(Locale.ROOT)
                     if (wanted == searching) return
                     searching = wanted
+                    resultsShown = wanted.isNotEmpty()
                     searchDelay.removeCallbacks(runSearch)
                     // Clearing the box shows the tab at once; typing waits for a pause.
                     if (wanted.isEmpty()) show() else searchDelay.postDelayed(runSearch, SEARCH_PAUSE_MS)
@@ -313,34 +340,59 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** Makes the fixes' rows again (what they say may have changed), then shows them. */
     private fun redraw() {
         builtRows.clear()
+        // A fix turned on or a plugin removed can end a notice above the options.
+        if (::warning.isInitialized) showConflictWarning()
         show()
     }
 
-    /** Shows the search's matches, or the open tab when not searching. */
+    /** Shows the search's matches, or the open tab when not searching (or on Logs, which keeps the search). */
     private fun show() {
-        if (searching.isNotEmpty()) showMatches(searching) else showTab(openTab)
+        if (resultsShown && searching.isNotEmpty()) showMatches(searching) else showTab(openTab)
+    }
+
+    /** Scrolls the shown matches to [category]'s section, or says there are none in it. */
+    private fun scrollToMatches(category: Category) {
+        val header = matchHeaders[category]
+        if (header == null) {
+            Utils.showToast("No ${category.title} options match \"$searching\"")
+            return
+        }
+        var scroller: android.view.ViewParent? = content.parent
+        while (scroller != null && scroller !is android.widget.ScrollView && scroller !is androidx.core.widget.NestedScrollView) {
+            scroller = scroller.parent
+        }
+        val scrollView = scroller as? ViewGroup ?: return
+        // After layout, so the header has its place in the scrolling list.
+        scrollView.post {
+            if (!pageOpen || header.parent == null) return@post
+            val place = android.graphics.Rect()
+            header.getDrawingRect(place)
+            scrollView.offsetDescendantRectToMyCoords(header, place)
+            scrollView.scrollTo(0, place.top)
+        }
     }
 
     override fun onDestroyView() {
         pageOpen = false
         searchDelay.removeCallbacks(runSearch)
         builtRows.clear()
+        matchHeaders.clear()
         super.onDestroyView()
     }
 
     /** Every fix that matches [wanted] (its name, description, options or the plugins it replaces), under its tab's name. */
     private fun showMatches(wanted: String) {
         content.removeAllViews()
+        matchHeaders.clear()
         var found = 0
         for (category in Category.values()) {
             val matching = plugin.fixes
                 .filter { it.category == category && passesFilter(it) && matches(it, wanted) }
                 .sortedBy { it.title.lowercase() }
             if (matching.isEmpty()) continue
-            content.addView(
-                TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title },
-                LinearLayout.LayoutParams(-1, -2),
-            )
+            val header = TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title }
+            matchHeaders[category] = header
+            content.addView(header, LinearLayout.LayoutParams(-1, -2))
             for (fix in matching) addFix(fix)
             found += matching.size
         }
@@ -366,50 +418,110 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
      */
     private fun showConflictWarning() {
         warning.removeAllViews()
+        showOffSuggestion()
         if (plugin.conflictWarningHidden) return
         val conflicts = plugin.conflicts()
         if (conflicts.isEmpty()) return
+        val names = conflicts.map { it.plugin }
+        val message = if (names.size == 1) {
+            "The ${names[0]} plugin is still enabled, so the Fixes option replacing it stays off. " +
+                "Tap to disable or uninstall it."
+        } else {
+            "The ${names(names)} plugins are still enabled, so the Fixes options replacing them stay off. " +
+                "Tap to disable or uninstall them."
+        }
+        addNotice(message, "ic_warning_circle_24dp", "status_yellow") {
+            val choices = plugin.conflicts()
+            if (choices.isEmpty()) {
+                showConflictWarning()
+                return@addNotice
+            }
+            ReplacePluginsDialog.show(parentFragmentManager, choices) { answer ->
+                plugin.answerReplace(answer, choices)
+                if (!pageOpen) return@show
+                showConflictWarning()
+                // Redrawn, since the replaced plugins' notes under the switches may be gone.
+                if (searching.isNotEmpty() || openTab < Category.values().size) redraw()
+            }
+        }
+    }
+
+    /**
+     * A card for installed plugins that Fixes replaces while the fix replacing them is off ([Fixes.offReplacements]):
+     * nothing takes over from them, so it offers to turn those fixes on (which disables or uninstalls the plugins).
+     */
+    private fun showOffSuggestion() {
+        val found = plugin.offReplacements()
+        if (found.isEmpty()) return
+        val fixesOff = found.map { it.second }.distinct()
+        val message = if (found.size == 1) {
+            "You have the ${found[0].first} plugin, and Fixes' ${fixesOff[0].title} option, which replaces it, is " +
+                "off. Tap to turn it on."
+        } else {
+            "You have the ${names(found.map { it.first })} plugins, and the Fixes options that replace them are " +
+                "off. Tap to turn them on."
+        }
+        addNotice(message, "ic_info_24dp", "brand_500") { askTurnOn(found) }
+    }
+
+    private fun askTurnOn(found: List<Pair<String, Fix>>) {
+        val fixesOff = found.map { it.second }.distinct()
+        val plugins = found.map { it.first }
+        val lines = fixesOff.joinToString("\n") { fix ->
+            "• ${fix.title}, replacing " + names(found.filter { it.second === fix }.map { it.first })
+        }
+        val action = if (plugin.uninstallReplaced) "uninstalled" else "disabled"
+        val dialog = ConfirmDialog()
+        dialog.setTitle(if (fixesOff.size == 1) "Turn on ${fixesOff[0].title}?" else "Turn on these options?")
+            .setDescription(
+                "$lines\n\nThe ${if (plugins.size == 1) "plugin is" else "plugins are"} $action, and Fixes does " +
+                    "what ${if (plugins.size == 1) "it" else "they"} did. Plugins that were merged into Fixes no " +
+                    "longer get updates of their own.",
+            )
+            .setOnOkListener {
+                dialog.dismiss()
+                for (fix in fixesOff) plugin.setFixEnabled(fix, true)
+                if (pageOpen) redraw()
+            }
+        dialog.show(parentFragmentManager, "FixesTurnOnReplacements")
+        try {
+            parentFragmentManager.executePendingTransactions()
+            dialog.okButton.setText("Turn on")
+            dialog.cancelButton.setText("Not now")
+            ReplacePluginsDialog.addNeverButton(dialog) {
+                dialog.dismiss()
+                plugin.dismissSuggestions(plugins)
+                if (pageOpen) showConflictWarning()
+            }
+        } catch (error: Throwable) {
+            com.aliucord.Logger("Fixes").error("Could not set up the suggestion's buttons", error)
+        }
+    }
+
+    /** Discord's own notice card (from its Nitro settings) under the tabs, with [iconName] in [colorName]. */
+    private fun addNotice(message: String, iconName: String, colorName: String, onClick: () -> Unit) {
         val context = requireContext()
         try {
             val card = LayoutInflater.from(context)
                 .inflate(Utils.getResId("widget_settings_premium_price_change_notice", "layout"), warning, false)
             val text = card.findViewById<TextView>(Utils.getResId("textview", "id"))
-            val names = conflicts.map { it.plugin }
-            text.text = if (names.size == 1) {
-                "The ${names[0]} plugin is still enabled, so the Fixes option replacing it stays off. " +
-                    "Tap to disable or uninstall it."
-            } else {
-                "The ${names(names)} plugins are still enabled, so the Fixes options replacing them stay off. " +
-                    "Tap to disable or uninstall them."
-            }
-            val icon = Utils.getResId("ic_warning_circle_24dp", "drawable")
-            if (icon != 0) {
-                val yellow = ContextCompat.getColor(context, Utils.getResId("status_yellow", "color"))
-                text.setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(context, icon, yellow), null, null, null)
+            text.text = message
+            val icon = Utils.getResId(iconName, "drawable")
+            val color = Utils.getResId(colorName, "color")
+            if (icon != 0 && color != 0) {
+                val tint = ContextCompat.getColor(context, color)
+                text.setCompoundDrawablesRelativeWithIntrinsicBounds(DrawableCompat.getDrawable(context, icon, tint), null, null, null)
             }
             val ripple = TypedValue()
             if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
                 text.background = context.getDrawable(ripple.resourceId)
             }
             text.isClickable = true
-            text.setOnClickListener {
-                val choices = plugin.conflicts()
-                if (choices.isEmpty()) {
-                    showConflictWarning()
-                    return@setOnClickListener
-                }
-                ReplacePluginsDialog.show(parentFragmentManager, choices) { answer ->
-                    plugin.answerReplace(answer, choices)
-                    if (!pageOpen) return@show
-                    showConflictWarning()
-                    // Redrawn, since the replaced plugins' notes under the switches may be gone.
-                    if (searching.isNotEmpty() || openTab < Category.values().size) redraw()
-                }
-            }
+            text.setOnClickListener { onClick() }
             (card.layoutParams as? ViewGroup.MarginLayoutParams)?.topMargin = ThemeUi.dp(context, 8)
             warning.addView(card)
         } catch (error: Throwable) {
-            com.aliucord.Logger("Fixes").error("Could not show the replaced plugins warning", error)
+            com.aliucord.Logger("Fixes").error("Could not show a notice", error)
         }
     }
 
