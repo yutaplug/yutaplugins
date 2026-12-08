@@ -2,8 +2,12 @@ package com.github.yutaplug.fixes.profileimages
 
 import android.content.Context
 import android.view.View
+import android.view.ViewGroup
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
+import com.discord.widgets.guilds.profile.WidgetGuildProfileSheet
+import com.discord.widgets.guilds.profile.WidgetGuildProfileSheetViewModel
+import de.robv.android.xposed.XC_MethodHook
 import com.discord.models.user.User
 import com.discord.player.MediaType
 import com.discord.utilities.icon.IconUtils
@@ -25,7 +29,8 @@ internal class ProfileImagesFix :
     Fix(
         "ViewProfileImages",
         "View profile pictures",
-        "Tap the avatar or banner in someone's profile to see it in full screen.",
+        "Tap the avatar or banner in someone's profile, or the icon or banner in a server's profile, to see it in " +
+            "full screen.",
     ) {
     private val avatarId by lazy { Utils.getResId("large_avatar", "id") }
     private val bannerId by lazy { Utils.getResId("banner", "id") }
@@ -36,20 +41,83 @@ internal class ProfileImagesFix :
                 "updateViewState",
                 UserProfileHeaderViewModel.ViewState.Loaded::class.java,
             ),
-            Hook { call ->
-                val state = call.args[0] as UserProfileHeaderViewModel.ViewState.Loaded
-                if (state.editable) return@Hook
-                val header = call.thisObject as View
-                val title = state.user.username
-                header.findViewById<View>(avatarId)?.let { view ->
-                    val url = avatarUrl(state)
-                    view.setOnClickListener { open(it.context, title, url) }
+            // Highest priority: its after-part runs last, after Aliucord's avatar decorations configured theirs.
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun afterHookedMethod(param: MethodHookParam) {
+                    val state = param.args[0] as UserProfileHeaderViewModel.ViewState.Loaded
+                    if (state.editable) return
+                    val header = param.thisObject as View
+                    val title = state.user.username
+                    header.findViewById<View>(avatarId)?.let { avatar ->
+                        val url = avatarUrl(state)
+                        // Aliucord draws avatar decorations as a bigger view on top of the picture, which took the
+                        // tap: everything in the avatar opens it.
+                        onTapInside(avatar, View.OnClickListener { open(it.context, title, url) })
+                    }
+                    // Without a banner image the color strip keeps Discord's listener.
+                    val banner = bannerUrl(state) ?: return
+                    header.findViewById<View>(bannerId)?.setOnClickListener { open(it.context, title, banner) }
                 }
-                // Without a banner image the color strip keeps Discord's listener.
-                val banner = bannerUrl(state) ?: return@Hook
-                header.findViewById<View>(bannerId)?.setOnClickListener { open(it.context, title, banner) }
             },
         )
+
+        // The server profile sheet (tap the server's name): its icon and banner open in full size too.
+        patcher.patch(
+            WidgetGuildProfileSheet::class.java.getDeclaredMethod("configureUI", WidgetGuildProfileSheetViewModel.ViewState.Loaded::class.java),
+            Hook { call ->
+                val root = (call.thisObject as WidgetGuildProfileSheet).view ?: return@Hook
+                val state = call.args[0] as WidgetGuildProfileSheetViewModel.ViewState.Loaded
+                val name = state.guildName ?: ""
+                val icon = serverIconUrl(state.guildId, state.guildIcon)
+                root.findViewById<View>(Utils.getResId("guild_profile_sheet_icon", "id"))?.let { view ->
+                    if (icon != null) {
+                        view.setOnClickListener { open(it.context, name, icon) }
+                    } else {
+                        view.setOnClickListener(null)
+                        view.isClickable = false
+                    }
+                }
+                val banner = serverBannerUrl(state.banner)
+                root.findViewById<View>(Utils.getResId("guild_profile_sheet_banner", "id"))?.let { view ->
+                    if (banner != null) {
+                        view.setOnClickListener { open(it.context, name, banner) }
+                    } else {
+                        view.setOnClickListener(null)
+                        view.isClickable = false
+                    }
+                }
+            },
+        )
+    }
+
+    /** [listener] on [view] and everything inside it. */
+    private fun onTapInside(view: View, listener: View.OnClickListener) {
+        view.setOnClickListener(listener)
+        if (view !is ViewGroup) return
+        var i = 0
+        while (i < view.childCount) onTapInside(view.getChildAt(i++), listener)
+    }
+
+    /** A server's icon at full size (animated ones as GIFs), or null when it has none. */
+    private fun serverIconUrl(guildId: Long, hash: String?): String? {
+        if (hash == null || hash.isEmpty()) return null
+        val ext = if (hash.startsWith("a_")) "gif" else "png"
+        return "https://cdn.discordapp.com/icons/$guildId/$hash.$ext?size=$LARGEST"
+    }
+
+    /** The sheet's banner at full size: the server's banner, or its invite splash, which the sheet shows instead. */
+    private fun serverBannerUrl(banner: WidgetGuildProfileSheetViewModel.Banner?): String? {
+        val hash = banner?.hash ?: return null
+        if (hash.isEmpty()) return null
+        return when (banner.type) {
+            WidgetGuildProfileSheetViewModel.Banner.Type.BANNER -> {
+                val ext = if (hash.startsWith("a_")) "gif" else "png"
+                "https://cdn.discordapp.com/banners/${banner.guildId}/$hash.$ext?size=$LARGEST"
+            }
+            WidgetGuildProfileSheetViewModel.Banner.Type.SPLASH ->
+                "https://cdn.discordapp.com/splashes/${banner.guildId}/$hash.png?size=$LARGEST"
+            else -> null
+        }
     }
 
     override fun stop(context: Context) {}

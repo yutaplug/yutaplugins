@@ -7,7 +7,6 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.TextWatcher
 import android.text.style.ClickableSpan
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
@@ -24,7 +23,6 @@ import com.aliucord.utils.MDUtils
 import com.aliucord.views.Button
 import com.aliucord.views.TextInput
 import com.aliucord.widgets.PluginCard
-import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.Fixes
 import com.github.yutaplug.fixes.ThemeUi
@@ -72,7 +70,6 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
     private lateinit var status: TextView
     private lateinit var cards: LinearLayout
     private lateinit var more: Button
-    private lateinit var developerValue: TextView
 
     private val searchDelay = Runnable { if (open) applyFilters() }
 
@@ -92,9 +89,10 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
         super.onViewBound(view)
         open = true
         setActionBarTitle("Browse Plugins")
-        setActionBarSubtitle("Aliucord plugin repository")
+        setActionBarSubtitle(SUBTITLE)
         val ctx = linearLayout.context
-        linearLayout.setBackgroundColor(ThemeUi.color(ctx, "colorBackgroundPrimary", Color.DKGRAY))
+        val background = ThemeUi.color(ctx, "colorBackgroundPrimary", Color.DKGRAY)
+        linearLayout.setBackgroundColor(background)
 
         val refresh = Utils.getResId("ic_refresh_white_a60_24dp", "drawable")
         if (refresh != 0) {
@@ -103,6 +101,7 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
                 true
             }
         }
+        addFilterButton()
 
         val search = TextInput(ctx)
         val searchHint = Utils.getResId("search", "string")
@@ -121,28 +120,7 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
                 Utils.mainThread.postDelayed(searchDelay, 250)
             }
         })
-        addView(search)
-
-        val statusValue = choiceRow("Show") { shown -> pickStatus(shown) }
-        statusValue.text = statusFilter.label
-        developerValue = choiceRow("Developer") { pickDeveloper() }
-        showDeveloper()
-        val orderValue = choiceRow("Sort by") { shown -> pickOrder(shown) }
-        orderValue.text = order.label
-        addView(
-            Utils.createCheckedSetting(
-                ctx,
-                CheckedSetting.ViewType.SWITCH,
-                "Hide plugins Fixes replaces",
-                "Plugins whose features a fix that's on already has.",
-            ).apply {
-                isChecked = hideFixesPlugins
-                setOnCheckedListener { checked ->
-                    hideFixesPlugins = checked
-                    applyFilters()
-                }
-            },
-        )
+        pinSearch(search, background)
 
         status = TextView(ctx, null, 0, R.i.UiKit_Settings_Item_SubText)
         addView(status)
@@ -158,8 +136,82 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
     override fun onDestroyView() {
         open = false
         Utils.mainThread.removeCallbacks(searchDelay)
+        filterItem = null
         super.onDestroyView()
     }
+
+    /**
+     * The search box goes under the toolbar, in the page's app bar, which doesn't scroll (its toolbar has no scroll
+     * flags), so it stays on screen while the plugins scroll under it. In the list if the layout isn't the expected one.
+     */
+    private fun pinSearch(search: View, background: Int) {
+        val ctx = linearLayout.context
+        val area = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = PINNED_TAG
+            setBackgroundColor(background)
+            // Lined up with the cards below, which sit inside the page's own padding.
+            val vertical = ThemeUi.dp(ctx, 8)
+            setPadding(linearLayout.paddingLeft, vertical, linearLayout.paddingRight, vertical)
+        }
+        val appBar = headerBar.parent as? com.google.android.material.appbar.AppBarLayout
+        if (appBar == null) {
+            addView(search)
+            return
+        }
+        area.addView(search)
+        // The same view can be bound again: drop the last copy.
+        appBar.findViewWithTag<View>(PINNED_TAG)?.let { appBar.removeView(it) }
+        appBar.addView(area, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    // region filter button
+
+    private var filterItem: android.view.MenuItem? = null
+
+    /** Discord's filter icon at the right of the header, opening the filters ([PluginFiltersSheet]). */
+    private fun addFilterButton() {
+        val menu = headerBar.menu
+        menu.findItem(FILTER_ITEM)?.let { menu.removeItem(FILTER_ITEM) }
+        val item = menu.add(android.view.Menu.NONE, FILTER_ITEM, android.view.Menu.NONE, "Filters")
+        item.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        item.setOnMenuItemClickListener {
+            dialogs()?.let { PluginFiltersSheet(this).show(it, "FixesPluginFilters") }
+            true
+        }
+        filterItem = item
+        showFilterState()
+    }
+
+    /** Whether the filters hide some plugins: Show or Developer narrowed. Sort only orders, and hiding replaced plugins is the default. */
+    private fun filtersActive() = statusFilter != Status.ALL || developer != null
+
+    /** The filter icon, with a red dot while [filtersActive]. */
+    private fun showFilterState() {
+        val item = filterItem ?: return
+        val ctx = linearLayout.context
+        val icon = Utils.getResId("ic_filter_list_white_24dp", "drawable")
+        if (icon == 0) return
+        val tint = ThemeUi.color(ctx, "colorInteractiveNormal", Color.LTGRAY)
+        val drawable = com.discord.utilities.drawable.DrawableCompat.getDrawable(ctx, icon, tint) ?: return
+        if (!filtersActive()) {
+            item.icon = drawable
+            return
+        }
+        val size = ThemeUi.dp(ctx, 8)
+        val dot = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(ContextCompat.getColor(ctx, Utils.getResId("status_red", "color")))
+            setSize(size, size)
+        }
+        val full = ThemeUi.dp(ctx, 24)
+        item.icon = android.graphics.drawable.LayerDrawable(arrayOf(drawable, dot)).apply {
+            // The dot in the icon's top right corner.
+            setLayerInset(1, full - size, 0, 0, full - size)
+        }
+    }
+
+    // endregion
 
     // region loading
 
@@ -172,7 +224,8 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
         }
         cards.removeAllViews()
         more.visibility = View.GONE
-        status.text = "Loading plugins…"
+        setActionBarSubtitle(SUBTITLE)
+        showStatus("Loading plugins…")
         Utils.threadPool.execute {
             val fetched = try {
                 RepoCatalog.fetch()
@@ -183,11 +236,10 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
             Utils.mainThread.post {
                 if (!open) return@post
                 if (fetched == null) {
-                    status.text = "Couldn't load the plugin list. Check your connection and tap Refresh."
+                    showStatus("Couldn't load the plugin list. Check your connection and tap Refresh.")
                     return@post
                 }
                 catalog = fetched
-                showDeveloper()
                 applyFilters()
             }
         }
@@ -197,22 +249,43 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
 
     // region filters
 
-    /** A row of Discord's Account settings: [title] on the left, the current value and an arrow on the right. */
-    private fun choiceRow(title: String, onClick: (TextView) -> Unit): TextView {
-        val account = LayoutInflater.from(linearLayout.context)
-            .inflate(Utils.getResId("widget_settings_account", "layout"), linearLayout, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
-        val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
-        row.setOnClickListener { onClick(value) }
-        addView(row)
-        return value
+    // What the filters sheet shows and changes. Each change filters the list again and updates the filter icon.
+
+    fun statusLabel() = statusFilter.label
+
+    fun orderLabel() = order.label
+
+    fun developerLabel(): String {
+        val key = developer ?: return "Everyone"
+        return catalog.asSequence().flatMap { it.developers.asSequence() }
+            .firstOrNull { it.shownName.lowercase() == key }?.shownName ?: key
+    }
+
+    var hidesReplacedPlugins: Boolean
+        get() = hideFixesPlugins
+        set(value) {
+            hideFixesPlugins = value
+            filtersChanged()
+        }
+
+    /** Back to every plugin: Show all, everyone's. Sort and hiding replaced plugins are kept. */
+    fun resetFilters() {
+        statusFilter = Status.ALL
+        developer = null
+        filtersChanged()
+    }
+
+    fun hasActiveFilters() = filtersActive()
+
+    private fun filtersChanged() {
+        if (!open) return
+        showFilterState()
+        applyFilters()
     }
 
     private fun select(title: String, labels: List<String>, picked: (Int) -> Unit) {
         // The page runs through Aliucord's proxy, which has no fragment manager of its own: dialogs go on the activity.
-        val manager = ChannelListParts.activityOf(linearLayout.context)?.supportFragmentManager ?: return
+        val manager = dialogs() ?: return
         SelectDialog().apply {
             this.title = title
             items = labels.toTypedArray()
@@ -220,26 +293,26 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
         }.show(manager, "FixesPluginBrowserFilter")
     }
 
-    private fun pickStatus(shown: TextView) {
+    fun pickStatus(then: () -> Unit) {
         val all = Status.values()
         select("Show", all.map { it.label }) { which ->
             statusFilter = all[which]
-            shown.text = all[which].label
-            applyFilters()
+            filtersChanged()
+            then()
         }
     }
 
-    private fun pickOrder(shown: TextView) {
+    fun pickOrder(then: () -> Unit) {
         val all = Order.values()
         select("Sort by", all.map { it.label }) { which ->
             order = all[which]
-            shown.text = all[which].label
-            applyFilters()
+            filtersChanged()
+            then()
         }
     }
 
     /** Everyone, then each developer by name, with how many plugins they have listed. */
-    private fun pickDeveloper() {
+    fun pickDeveloper(then: () -> Unit) {
         if (catalog.isEmpty()) return
         val counts = HashMap<String, Int>()
         val names = HashMap<String, String>()
@@ -256,24 +329,13 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
         for (key in keys) labels.add("${names[key]} (${counts[key]})")
         select("Developer", labels) { which ->
             setDeveloper(if (which == 0) null else keys[which - 1])
+            then()
         }
     }
 
     private fun setDeveloper(key: String?) {
         developer = key
-        showDeveloper()
-        applyFilters()
-    }
-
-    private fun showDeveloper() {
-        if (!::developerValue.isInitialized) return
-        val key = developer
-        developerValue.text = if (key == null) {
-            "Everyone"
-        } else {
-            catalog.asSequence().flatMap { it.developers.asSequence() }
-                .firstOrNull { it.shownName.lowercase() == key }?.shownName ?: key
-        }
+        filtersChanged()
     }
 
     /** The fix that already does what [plugin] does, when Fixes replaces it. */
@@ -327,15 +389,24 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
     private fun redraw(count: Int) {
         cards.removeAllViews()
         drawn = 0
-        status.text = when {
-            catalog.isEmpty() -> "No plugins listed"
-            matches.isEmpty() -> "No plugins match"
-            matches.size == 1 -> "1 plugin"
-            else -> "${matches.size} plugins"
-        }
+        // The count is in the subtitle; the line under the search only says when there's nothing to show.
+        setActionBarSubtitle(SUBTITLE + " • " + if (matches.size == 1) "1 plugin" else "${matches.size} plugins")
+        showStatus(
+            when {
+                catalog.isEmpty() -> "No plugins listed"
+                matches.isEmpty() -> if (filtersActive()) "No plugins match. Check the filters at the top right." else "No plugins match"
+                else -> null
+            },
+        )
         val target = Math.min(Math.max(count, PAGE), matches.size)
         while (drawn < target) cards.addView(card(matches[drawn++]))
         updateMore()
+    }
+
+    /** The line above the cards, for loading, errors and no matches; hidden otherwise. */
+    private fun showStatus(text: String?) {
+        status.text = text ?: ""
+        status.visibility = if (text == null) View.GONE else View.VISIBLE
     }
 
     private fun drawMore() {
@@ -503,5 +574,11 @@ internal class PluginBrowserPage(private val fixes: Fixes) : SettingsPage() {
         const val STATUS_KEY = "pluginBrowserShow"
         const val ORDER_KEY = "pluginBrowserSort"
         const val HIDE_REPLACED_KEY = "pluginBrowserHideReplaced"
+
+        const val SUBTITLE = "Aliucord plugin repository"
+        const val PINNED_TAG = "fixes_plugin_browser_search"
+
+        /** The filter button's menu item id: anything that doesn't clash with the page's other header buttons. */
+        const val FILTER_ITEM = 0x46504c42
     }
 }

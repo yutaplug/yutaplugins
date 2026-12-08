@@ -10,11 +10,13 @@ import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.graphics.Outline
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
+import android.view.WindowInsets
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.webkit.CookieManager
@@ -259,10 +261,13 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
 
         val frame = FrameLayout(context)
         frame.addView(column)
-        frame.setOnApplyWindowInsetsListener { view, insets ->
-            if (!minimized) view.setPadding(0, insets.systemWindowInsetTop, 0, insets.systemWindowInsetBottom)
+        frame.setOnApplyWindowInsetsListener { _, insets ->
+            fitBars(insets)
             insets
         }
+        // Discord's own views come first in the screen and usually take the insets before they reach this frame, so
+        // they're also read from the window whenever the frame is laid out (rotation, the keyboard, a new screen).
+        frame.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> fitBars(null) }
         root = frame
         panel = column
         bar = top
@@ -395,6 +400,54 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
         }
     }
 
+    /**
+     * Keeps the activity clear of the status bar, the navigation bar (at the side in landscape) and cutouts: full
+     * size as padding, minimized as the small window's distance from the edges. [given] is null when they're read
+     * from the window itself.
+     */
+    private fun fitBars(given: WindowInsets?) {
+        val frame = root ?: return
+        val column = panel ?: return
+        val insets = given ?: (if (Build.VERSION.SDK_INT >= 23) frame.rootWindowInsets else null)
+        val context = frame.context
+        val left: Int
+        val top: Int
+        val right: Int
+        val bottom: Int
+        if (insets != null) {
+            left = insets.systemWindowInsetLeft
+            top = insets.systemWindowInsetTop
+            right = insets.systemWindowInsetRight
+            bottom = insets.systemWindowInsetBottom
+        } else {
+            // Android 5: the bars' usual sizes.
+            left = 0
+            right = 0
+            top = systemSize(context, "status_bar_height")
+            bottom = systemSize(context, "navigation_bar_height")
+        }
+        if (minimized) {
+            if (frame.paddingLeft != 0 || frame.paddingTop != 0 || frame.paddingRight != 0 || frame.paddingBottom != 0) {
+                frame.setPadding(0, 0, 0, 0)
+            }
+            val place = column.layoutParams as? FrameLayout.LayoutParams ?: return
+            val margin = ThemeUi.dp(context, 12)
+            val wanted = intArrayOf(margin + left, margin + top, margin + right, ThemeUi.dp(context, 96) + bottom)
+            if (place.leftMargin != wanted[0] || place.topMargin != wanted[1] || place.rightMargin != wanted[2] || place.bottomMargin != wanted[3]) {
+                place.setMargins(wanted[0], wanted[1], wanted[2], wanted[3])
+                frame.post { column.layoutParams = place }
+            }
+        } else if (frame.paddingLeft != left || frame.paddingTop != top || frame.paddingRight != right || frame.paddingBottom != bottom) {
+            // Posted: padding set during a layout pass only takes effect on the next one.
+            frame.post { if (!minimized) frame.setPadding(left, top, right, bottom) }
+        }
+    }
+
+    private fun systemSize(context: Context, name: String): Int {
+        val id = context.resources.getIdentifier(name, "dimen", "android")
+        return if (id == 0) 0 else context.resources.getDimensionPixelSize(id)
+    }
+
     /** Lays the views out for full size or minimized. */
     private fun layout() {
         val frame = root ?: return
@@ -427,6 +480,7 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             column.elevation = 0f
             frame.requestApplyInsets()
         }
+        fitBars(null)
     }
 
     fun minimize() {

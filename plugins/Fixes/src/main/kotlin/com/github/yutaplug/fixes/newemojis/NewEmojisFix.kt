@@ -8,6 +8,7 @@ import com.discord.stores.StoreEmoji
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import org.json.JSONObject
 import java.io.InputStreamReader
 
 /**
@@ -15,7 +16,8 @@ import java.io.InputStreamReader
  * aren't in the picker, can't be typed as `:name:`, and show as the phone's own font (or a box) in messages.
  *
  * Emoji 13.1 to 17.0 (Fixes' `res/raw/new_emojis.json`, made from Unicode's emoji-test.txt with their snake_case
- * names, as Discord names them) are added to Discord's list at the end of their categories, with skin tones; the
+ * names, as Discord names them) are added to Discord's list with skin tones, each next to its relatives
+ * (`new_emoji_places.json`: after its neighbor in Unicode's order, in that emoji's category); the
  * skin tones added later to older emojis (`new_emoji_tones.json`, like 🤝's) are attached to Discord's own entries.
  * Emojis without an image of their own load Twemoji's (Discord's emoji art) from jsDelivr.
  */
@@ -106,13 +108,14 @@ internal class NewEmojisFix :
         val known = HashMap<String, ModelEmojiUnicode>()
         for (list in lists.values) for (emoji in list) known[emoji.surrogates] = emoji
 
-        var added = 0
+        val places = ownPlaces()
+        val added = HashSet<String>()
         for ((category, extras) in ownBundle("new_emojis").emojis) {
             val list = ArrayList(lists[category] ?: emptyList())
             for (emoji in extras) {
                 if (known.containsKey(emoji.surrogates)) continue
-                list.add(emoji)
-                added++
+                list.add(placeOf(list, places[emoji.surrogates], added), emoji)
+                added.add(emoji.surrogates)
             }
             lists[category] = list
         }
@@ -132,17 +135,44 @@ internal class NewEmojisFix :
                 toned++
             }
         }
-        logger.info("Added $added newer emojis and skin tones to $toned emojis")
+        logger.info("Added ${added.size} newer emojis and skin tones to $toned emojis")
+    }
+
+    /**
+     * Where a new emoji goes in its category's [list]: right after the emoji [after] it (its neighbor in Unicode's
+     * order), past the new ones already put there ([added]), so those keep Unicode's order. At the end without one.
+     */
+    private fun placeOf(list: List<ModelEmojiUnicode>, after: String?, added: Set<String>): Int {
+        if (after == null) return list.size
+        var at = 0
+        while (at < list.size && list[at].surrogates != after) at++
+        if (at == list.size) return at
+        at++
+        while (at < list.size && added.contains(list[at].surrogates)) at++
+        return at
+    }
+
+    /** `new_emoji_places.json`: each new emoji's surrogates -> those of the emoji it goes after. */
+    private fun ownPlaces(): Map<String, String> {
+        val json = JSONObject(readRaw("new_emoji_places") { it.readText() })
+        val places = HashMap<String, String>()
+        val keys = json.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            places[key] = json.getString(key)
+        }
+        return places
     }
 
     /** One of Fixes' raw JSON files, read by Discord's own emoji list reader. */
-    private fun ownBundle(name: String): ModelEmojiUnicode.Bundle {
+    private fun ownBundle(name: String): ModelEmojiUnicode.Bundle =
+        readRaw(name) { Model.JsonReader(it).parse(ModelEmojiUnicode.Bundle()) }
+
+    private inline fun <T> readRaw(name: String, read: (InputStreamReader) -> T): T {
         val res = resources ?: throw IllegalStateException("Fixes' resources aren't loaded")
         val id = res.getIdentifier(name, "raw", "com.github.yutaplug.fixes")
         if (id == 0) throw IllegalStateException("$name is missing")
-        return InputStreamReader(res.openRawResource(id), Charsets.UTF_8).use { reader ->
-            Model.JsonReader(reader).parse(ModelEmojiUnicode.Bundle())
-        }
+        return InputStreamReader(res.openRawResource(id), Charsets.UTF_8).use(read)
     }
 
     private fun set(emoji: ModelEmojiUnicode, field: String, value: Any) {

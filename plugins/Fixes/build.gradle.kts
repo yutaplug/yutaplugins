@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.12"
+version = "1.2.13"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,29 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.13
+        * Spaced channel names: new Layout fix (off) that shows server channel names with spaces instead of hyphens in the channel list and the chat's header, so plugin-support reads as plugin support. Only the look changes: mentions, links and channel settings keep the real name. It replaces the CleanChannels plugin
+        * Forum search and filters: new backport (off) that adds a bar above a forum's posts, like newer Discord: a search box that finds posts by title, archived ones included, a Sort button (Recent Activity or Creation Time) and a Tags button that shows only posts with any or all of the tags you pick
+        * Friends search and tabs: new backport (off) that pins a search box and Online, All and Pending tabs under the Friends screen's title. The search looks through friend nicknames, display names and usernames, and the Pending tab shows how many requests are waiting
+        * Collapsible emoji sections: new backport (off). Tap a server's name in the emoji picker, or a category's like Favorites, to collapse its emojis behind an arrow, and tap again to open them. Collapsed sections stay collapsed after a restart, and searching still finds their emojis
+        * Synced favorites and recents: new "Don't add used emojis to Frequently Used" option (off), so emojis you use aren't counted and Frequently Used stays as it is
+        * Synced favorites and recents: a GIF in an embed is no longer shown as a favorite when it isn't one, and starring it adds it instead of removing another favorite GIF it was mistaken for. Favorite GIFs that were hidden as repeats of another show again
+        * Friend nicknames: they now always show in the DM list and a DM's title bar, instead of only after some restarts
+        * Silent typing: new "Hide the button while typing" option (off), so the keyboard button goes away once the chat box has text in it and comes back when it's empty
+        * Silent typing: the keyboard button is always before the emoji button now, and the "Button before the emoji button" option is gone
+        * Activities: an open activity no longer reaches behind the status and navigation bars (or a notch), so its Minimize and Leave buttons at the top can be tapped again, and the minimized window stays clear of the navigation bar
+        * Newer emojis: the new emojis now sit next to their relatives in the emoji picker instead of piling up at the end of each category: new faces with the faces, hands with the hands, hearts with the hearts in Symbols, instruments with the instruments in Activities, and so on
+        * Favorite channels: new "Close button on categories" option (on). Turn it off to remove the X from the Favorites and Pinned categories at the top of a server; Show Favorites in the server's sheet still hides and shows them
+        * Synced favorites and recents: Frequently Used emojis and recent stickers no longer move while the picker is open before your account's lists have loaded (or when they're empty), and a picker opened later starts from the current order
+        * Fixes' settings: picking a tab while searching keeps your search and scrolls the results to that tab's options, and the search is still there when you come back from an option's page
+        * Browse Plugins: the filters (Show, Developer, Sort by, Hide plugins Fixes replaces) moved to a sheet opened from the new filter button at the top right, which shows a red dot while filters hide plugins. The plugin count is in the header, and the search box stays at the top while you scroll
+        * Fixes' settings: when you have a plugin Fixes replaces but the option replacing it is off (so nothing takes over, and a plugin merged into Fixes no longer gets updates), a card at the top offers to turn that option on. It disables or uninstalls the plugin, and Don't ask again hides it for those plugins
+        * Soundboard: the call screen no longer lays its controls out again each time someone starts or stops talking, which could scroll the call back to the top while you scrolled through its members
+        * View profile pictures: tapping a profile picture with an avatar decoration opens it too, and tapping a server's icon or banner in its profile (tap the server's name) opens it in full screen
+        * Paste stickers works with the FakeStickers plugin: a sticker it would post as a link waits in the chat box too, and the link goes with your next message
+        * Emoji skin tones: the GIF and sticker search bars in the chat box's picker no longer stretch to the edge of the screen
+        * View raw messages: new Copy Raw row in the message menu, which copies the message's text as it was typed, with its markdown. View Raw and Copy Raw can each be hidden in the fix's options
+
         # 1.2.12
         * The backports question at startup has a Don't ask again button, like the one about replaced plugins: it closes without changing anything and isn't shown again, not even when an update adds backports. You can still turn backports on and off in Fixes' settings, under Backports
         * Don't ask again in the question about replaced plugins now really means never: it no longer comes back when an update makes a fix you have on replace another of your plugins. A fix whose plugin is still enabled stays off, and its switch in the settings says so

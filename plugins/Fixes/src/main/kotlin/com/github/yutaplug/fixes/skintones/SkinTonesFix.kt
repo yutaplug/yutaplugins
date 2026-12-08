@@ -101,8 +101,8 @@ internal class SkinTonesFix :
             WidgetExpressionTray::class.java.declaredMethods.first { it.name == "handleViewState" },
             Hook { call ->
                 val state = call.args[0] as ExpressionTrayViewModel.ViewState
-                trayButtons[call.thisObject as WidgetExpressionTray]?.get()?.visibility =
-                    if (state.selectedExpressionTab == ExpressionTrayTab.EMOJI) View.VISIBLE else View.GONE
+                val button = trayButtons[call.thisObject as WidgetExpressionTray]?.get() ?: return@Hook
+                setButtonShown(button, state.selectedExpressionTab == ExpressionTrayTab.EMOJI)
             },
         )
     }
@@ -263,6 +263,22 @@ internal class SkinTonesFix :
         }
         parent.addView(row, index, rowParams)
         return button
+    }
+
+    /**
+     * Shows or hides the tray's hand (GIFs and stickers share the search bar, without it). The hand's margins stand in
+     * for the search bar's right margin, so a hidden hand gives it back; without that, the GIF and sticker search
+     * bars ran to the screen's edge.
+     */
+    private fun setButtonShown(button: View, shown: Boolean) {
+        val visibility = if (shown) View.VISIBLE else View.GONE
+        if (button.visibility == visibility) return
+        button.visibility = visibility
+        val search = (button.parent as? ViewGroup)?.getChildAt(0) ?: return
+        val searchParams = search.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val own = button.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        searchParams.rightMargin = if (shown) 0 else own.marginStart + own.marginEnd
+        search.layoutParams = searchParams
     }
 
     private fun hand(): ModelEmojiUnicode? {

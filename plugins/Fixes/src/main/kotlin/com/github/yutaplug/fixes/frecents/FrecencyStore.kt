@@ -270,11 +270,12 @@ internal object FrecencyStore {
         val iterator = gifs.iterator()
         while (iterator.hasNext()) {
             val gif = iterator.next()
-            val byPage = GifMedia.identity(gif.url)
-            val byFile = GifMedia.identity(gif.src)
-            val repeated = seen.contains(byPage) || seen.contains(byFile)
-            seen.add(byPage)
-            seen.add(byFile)
+            // A missing link names nothing (as "" it made every GIF without one a repeat of the first).
+            val byPage = if (gif.url.isEmpty()) null else GifMedia.identity(gif.url)
+            val byFile = if (gif.src.isEmpty()) null else GifMedia.identity(gif.src)
+            val repeated = (byPage != null && seen.contains(byPage)) || (byFile != null && seen.contains(byFile))
+            byPage?.let { seen.add(it) }
+            byFile?.let { seen.add(it) }
             if (repeated) iterator.remove()
         }
         return FrecencyView(

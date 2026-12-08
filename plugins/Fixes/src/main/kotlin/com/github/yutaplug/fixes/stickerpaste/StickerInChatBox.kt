@@ -41,15 +41,21 @@ internal class StickerInChatBox :
         "Paste stickers",
         "Picking a sticker puts it in the chat box instead of sending it right away, so you can add a message.",
     ) {
+    /**
+     * A sticker waiting in a chat box: sent as itself, or as [link] when the FakeStickers plugin sends it (a sticker
+     * you can't use, posted as its image's link).
+     */
+    private class Pending(val sticker: Sticker, val link: String?)
+
     /** The sticker waiting in each channel's chat box. */
-    private val waiting = HashMap<Long, Sticker>()
+    private val waiting = HashMap<Long, Pending>()
 
     /** Which of Discord's two sends is running now (main thread only). */
     private var fromPicker = false
     private var fromChatBox = false
 
     /** The sticker the message being sent took along, to put back if the message is refused. */
-    private var sentWith: Pair<Long, Sticker>? = null
+    private var sentWith: Pair<Long, Pending>? = null
 
     private var chatBox: WeakReference<WidgetChatInput>? = null
     private var editingMessage = false
@@ -122,16 +128,29 @@ internal class StickerInChatBox :
             // The picker sends its one sticker and nothing else.
             val sticker = stickers.singleOrNull() as? Sticker ?: return
             fromPicker = false
-            put(StoreStream.getChannelsSelected().id, sticker)
+            put(StoreStream.getChannelsSelected().id, Pending(sticker, null))
             call.result = true
             return
         }
-        if (!fromChatBox || stickers.isNotEmpty()) return
+        if (!fromChatBox) {
+            fakeSticker(call, stickers)?.let { pending ->
+                put(StoreStream.getChannelsSelected().id, pending)
+                call.result = true
+            }
+            return
+        }
+        if (stickers.isNotEmpty()) return
         val channel = call.args[3] as Long? ?: StoreStream.getChannelsSelected().id
-        val sticker = waiting.remove(channel)
-        if (sticker != null) {
-            call.args[4] = listOf(sticker)
-            sentWith = channel to sticker
+        val pending = waiting.remove(channel)
+        if (pending != null) {
+            val link = pending.link
+            if (link == null) {
+                call.args[4] = listOf(pending.sticker)
+            } else {
+                val text = (call.args[0] as String?)?.trim() ?: ""
+                call.args[0] = if (text.isEmpty()) link else text + "\n" + link
+            }
+            sentWith = channel to pending
             later()
             return
         }
@@ -141,8 +160,33 @@ internal class StickerInChatBox :
         if ((text == null || text.trim().isEmpty()) && files.isNullOrEmpty()) call.result = false
     }
 
-    private fun put(channel: Long, sticker: Sticker) {
-        waiting[channel] = sticker
+    /**
+     * The FakeStickers plugin's send, as a sticker to keep: for a sticker you can't use, it skips Discord's sticker
+     * send and sends a message that's only the sticker's image link, straight from the picker (not the chat box).
+     * Null for anything else, or when the sticker isn't known, so the message goes as it would have.
+     */
+    private fun fakeSticker(call: XC_MethodHook.MethodHookParam, stickers: List<*>): Pending? {
+        if (stickers.isNotEmpty() || call.args[2] != null) return null
+        val text = call.args[0] as String? ?: return null
+        val match = FAKE_LINK.matcher(text)
+        if (!match.matches()) return null
+        val id = match.group(1)?.toLongOrNull() ?: return null
+        val sticker = knownSticker(id) ?: return null
+        return Pending(sticker, text)
+    }
+
+    /** A server's sticker or a Nitro pack's, by id. */
+    private fun knownSticker(id: Long): Sticker? = try {
+        val stores = StoreStream::class.java.getDeclaredField("Companion").get(null)!!
+        val guild = stores.javaClass.getMethod("getGuildStickers").invoke(stores) as com.discord.stores.StoreGuildStickers
+        guild.getGuildSticker(id) ?: (stores.javaClass.getMethod("getStickers").invoke(stores) as com.discord.stores.StoreStickers).stickers[id]
+    } catch (e: Throwable) {
+        logger.warn("Couldn't look up a sticker: $e")
+        null
+    }
+
+    private fun put(channel: Long, pending: Pending) {
+        waiting[channel] = pending
         later()
     }
 
@@ -156,7 +200,7 @@ internal class StickerInChatBox :
         }
     }
 
-    private fun current(): Sticker? = if (editingMessage) null else waiting[StoreStream.getChannelsSelected().id]
+    private fun current(): Sticker? = if (editingMessage) null else waiting[StoreStream.getChannelsSelected().id]?.sticker
 
     private fun activity(): Activity? = chatBox?.get()?.activity ?: Utils.appActivity
 
@@ -252,5 +296,11 @@ internal class StickerInChatBox :
         fun detach() {
             (cardView.parent as? ViewGroup)?.removeView(cardView)
         }
+    }
+
+    private companion object {
+        /** FakeStickers' message: a sticker image link and nothing else ("https://media.discordapp.net/stickers/<id>.<ext>?size=160"). */
+        val FAKE_LINK: java.util.regex.Pattern =
+            java.util.regex.Pattern.compile("https://media\\.discordapp\\.net/stickers/(\\d+)\\.[a-z]+(\\?size=\\d+)?")
     }
 }
