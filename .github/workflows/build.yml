@@ -3,9 +3,13 @@ name: "Build"
 on:
   workflow_dispatch:
   pull_request:
+    paths-ignore:
+      - CLAUDE.md
   push:
     branches-ignore:
       - main
+    paths-ignore:
+      - CLAUDE.md
 
 jobs:
   build:
