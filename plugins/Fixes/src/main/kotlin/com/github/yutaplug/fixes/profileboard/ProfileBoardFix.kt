@@ -29,6 +29,7 @@ import com.facebook.drawee.generic.GenericDraweeHierarchy
 import com.facebook.drawee.view.SimpleDraweeView
 import com.google.android.flexbox.FlexboxLayout
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ProfileResponses
 import com.github.yutaplug.fixes.SegmentedTabs
 import com.github.yutaplug.fixes.ThemeUi
@@ -46,31 +47,53 @@ import java.util.regex.Pattern
  * and tags for the favorite game and games in rotation, and one card with a row of games for the two lists. The cards
  * take the sheet's own card color (About Me's), so they match the profile colors Profile effects paints.
  *
- * The tabs (Discord's segmented control, see [SegmentedTabs]) sit under the profile's buttons when there's a board.
- * The Board tab hides the sheet's other sections after the tabs and shows the board; going back to Profile shows
- * them again and has Discord configure the sheet once more, so every section is as Discord wants it.
+ * With the "Wish lists" option, a Wish List tab shows the Shop items the person wishes for ([Wishlists]): their
+ * pictures and names in a grid on the same kind of card.
+ *
+ * The tabs (Discord's segmented control, see [SegmentedTabs]) sit under the profile's buttons when there's a board or
+ * a wish list, each tab only when the person has it. Board and Wish List hide the sheet's other sections after the
+ * tabs and show their own; going back to Profile shows them again and has Discord configure the sheet once more, so
+ * every section is as Discord wants it.
  */
 internal class ProfileBoardFix :
     Fix(
         "ProfileBoard",
-        "Profile board",
-        "Adds a Board tab to profiles with the games people put there: their favorite game, games in rotation, " +
-            "games they like and games they want to play.",
+        "Profile board and wish list",
+        "Adds Board and Wish List tabs to profiles: the games people put there (their favorite game, games in " +
+            "rotation, games they like and games they want to play) and the Shop items they wish for.",
     ) {
-    private val onProfile = ProfileResponses.Listener { _, text -> Boards.take(text) }
+    private val wishOption = FixOption(
+        "profileBoardWishlist",
+        "Wish lists",
+        "A Wish List tab with the Shop items people wish for, when they have any.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(wishOption)
+
+    private var wishes = false
+
+    private val onProfile = ProfileResponses.Listener { _, text ->
+        Boards.take(text)
+        if (wishes) Wishlists.take(text)
+    }
 
     /** The sheets with a board part, to redraw them when a board or game arrives and to undo them on stop. */
     private val made = ArrayList<WeakReference<SheetBoard>>()
 
     /**
-     * One sheet's tabs and board, kept as the tabs row's tag. Holds views of its own sheet only; the fragment and its
-     * last state (to configure the sheet again) weakly and by value.
+     * One sheet's tabs, board and wish list, kept as the tabs row's tag. Holds views of its own sheet only; the
+     * fragment and its last state (to configure the sheet again) weakly and by value.
      */
-    private class SheetBoard(val tabsRow: View, val tabs: SegmentedControlContainer, val box: LinearLayout) {
+    private class SheetBoard(val tabsRow: View, val tabs: SegmentedControlContainer, val box: LinearLayout, val wishBox: LinearLayout) {
         var userId = 0L
         var drawn: Any? = null
         var gamesKnown = -1
-        var boardOpen = false
+        var wishDrawn: Any? = null
+
+        /** The open tab: [PROFILE_TAB], [BOARD_TAB] or [WISH_TAB]. */
+        var open = PROFILE_TAB
+        val boardOpen get() = open != PROFILE_TAB
 
         /** The profile card color the tabs are drawn in (see [paintTabs]); null until known. */
         var tabColor: Int? = null
@@ -88,7 +111,9 @@ internal class ProfileBoardFix :
     }
 
     override fun start(context: Context) {
+        wishes = isOptionOn(wishOption)
         Boards.onBoard = { userId -> redraw { it == userId } }
+        Wishlists.onLoaded = { userId -> redraw { it == userId } }
         GameCatalog.onFound = { redraw { true } }
         AppWidgets.onLoaded = { redraw { true } }
         ProfileResponses.listen(patcher.api, onProfile)
@@ -106,6 +131,7 @@ internal class ProfileBoardFix :
                         if (part.boardOpen) closeBoard(part, reconfigure = false)
                         part.userId = state.user.id
                         part.drawn = null
+                        part.wishDrawn = null
                     }
                     draw(part)
                     // Discord just showed its sections again; the Board tab keeps them hidden.
@@ -125,9 +151,11 @@ internal class ProfileBoardFix :
             if (part.boardOpen) closeBoard(part, reconfigure = false)
             (part.tabsRow.parent as? ViewGroup)?.removeView(part.tabsRow)
             (part.box.parent as? ViewGroup)?.removeView(part.box)
+            (part.wishBox.parent as? ViewGroup)?.removeView(part.wishBox)
         }
         made.clear()
         Boards.clear()
+        Wishlists.clear()
         GameCatalog.clear()
         AppWidgets.clear()
     }
@@ -154,7 +182,7 @@ internal class ProfileBoardFix :
             (content.getChildAt(i++).tag as? SheetBoard)?.let { return it }
         }
         val ctx = content.context
-        val tabs = SegmentedTabs.make(ctx, listOf("Profile", "Board")) ?: return null
+        val tabs = SegmentedTabs.make(ctx, if (wishes) listOf("Profile", "Board", "Wish List") else listOf("Profile", "Board")) ?: return null
         val side = ThemeUi.dp(ctx, 16)
         val tabsRow = FrameLayout(ctx).apply {
             setPadding(side, ThemeUi.dp(ctx, 12), side, ThemeUi.dp(ctx, 4))
@@ -165,13 +193,17 @@ internal class ProfileBoardFix :
             orientation = LinearLayout.VERTICAL
             visibility = View.GONE
         }
-        val part = SheetBoard(tabsRow, tabs, box)
+        val wishBox = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            visibility = View.GONE
+        }
+        val part = SheetBoard(tabsRow, tabs, box, wishBox)
         tabsRow.tag = part
         tabs.a(0)
         tabs.setOnSegmentSelectedChangeListener { index ->
             tabs.setSelectedIndex(index)
-            if (index == 1) openBoard(part) else closeBoard(part, reconfigure = true)
-            // After the switch: the highlight follows boardOpen.
+            if (index == PROFILE_TAB) closeBoard(part, reconfigure = true) else openTab(part, index)
+            // After the switch: the highlight follows the open tab.
             paintTabs(part)
         }
 
@@ -181,22 +213,27 @@ internal class ProfileBoardFix :
         val tall = ViewGroup.LayoutParams.WRAP_CONTENT
         content.addView(tabsRow, at, LinearLayout.LayoutParams(wide, tall))
         content.addView(box, at + 1, LinearLayout.LayoutParams(wide, tall))
+        content.addView(wishBox, at + 2, LinearLayout.LayoutParams(wide, tall))
         made.removeAll { it.get() == null }
         made.add(WeakReference(part))
         return part
     }
 
-    private fun openBoard(part: SheetBoard) {
-        if (part.boardOpen) return
-        part.boardOpen = true
-        hideSections(part)
-        part.box.visibility = View.VISIBLE
+    /** Shows the Board or Wish List tab in place of the profile's sections. */
+    private fun openTab(part: SheetBoard, tab: Int) {
+        if (part.open == tab) return
+        val fromProfile = part.open == PROFILE_TAB
+        part.open = tab
+        if (fromProfile) hideSections(part)
+        part.box.visibility = if (tab == BOARD_TAB) View.VISIBLE else View.GONE
+        part.wishBox.visibility = if (tab == WISH_TAB) View.VISIBLE else View.GONE
     }
 
     /** Back to the profile: its sections as they were, then configured again by Discord when [reconfigure]. */
     private fun closeBoard(part: SheetBoard, reconfigure: Boolean) {
-        part.boardOpen = false
+        part.open = PROFILE_TAB
         part.box.visibility = View.GONE
+        part.wishBox.visibility = View.GONE
         for ((view, visibility) in part.hidden) view.visibility = visibility
         part.hidden.clear()
         if (part.tabs.childCount > 0) part.tabs.setSelectedIndex(0)
@@ -217,7 +254,7 @@ internal class ProfileBoardFix :
         var i = content.indexOfChild(part.tabsRow) + 1
         while (i < content.childCount) {
             val child = content.getChildAt(i++)
-            if (child === part.box || child.visibility == View.GONE) continue
+            if (child === part.box || child === part.wishBox || child.visibility == View.GONE) continue
             part.hidden[child] = child.visibility
             child.visibility = View.GONE
         }
@@ -225,15 +262,25 @@ internal class ProfileBoardFix :
 
     private fun draw(part: SheetBoard) {
         val widgets = Boards.of(part.userId)
+        val hasBoard = widgets != null && widgets.isNotEmpty()
+        if (wishes) Wishlists.want(part.userId)
+        val wishItems = if (wishes) Wishlists.of(part.userId) else null
+        val hasWishes = wishItems != null && wishItems.isNotEmpty()
+        // A tab whose content went away; not configured again here: this can run inside Discord's own configureUI.
+        if (part.open == BOARD_TAB && !hasBoard || part.open == WISH_TAB && !hasWishes) closeBoard(part, reconfigure = false)
+        showSegment(part, BOARD_TAB, hasBoard)
+        showSegment(part, WISH_TAB, hasWishes)
+        part.tabsRow.visibility = if (hasBoard || hasWishes) View.VISIBLE else View.GONE
+        if (part.wishDrawn !== wishItems) {
+            part.wishDrawn = wishItems
+            part.wishBox.removeAllViews()
+            if (wishItems != null && wishItems.isNotEmpty()) addWishlist(part.wishBox, wishItems)
+        }
         if (widgets == null || widgets.isEmpty()) {
-            // Not configured again here: this can run inside Discord's own configureUI.
-            if (part.boardOpen) closeBoard(part, reconfigure = false)
             part.box.removeAllViews()
             part.drawn = widgets
-            part.tabsRow.visibility = View.GONE
             return
         }
-        part.tabsRow.visibility = View.VISIBLE
         val ids = widgets.flatMap { widget -> widget.games.map { it.id } }
         val apps = widgets.filter { it.type == BoardKinds.APPLICATION }.map { it.appId }
         // App widgets' headers show the app's name and icon, from the same lookup as games.
@@ -274,7 +321,7 @@ internal class ProfileBoardFix :
         val selected = androidx.core.graphics.ColorUtils.compositeColors(if (light) 0x26000000 else 0x33FFFFFF, color)
         val textOn = if (light) 0xFF060607.toInt() else -0x1
         val textOff = if (light) 0x99060607.toInt() else 0x99FFFFFF.toInt()
-        val chosen = if (part.boardOpen) 1 else 0
+        val chosen = part.open
         var i = 0
         while (i < part.tabs.childCount) {
             val segment = part.tabs.getChildAt(i) as? CardSegment
@@ -296,16 +343,108 @@ internal class ProfileBoardFix :
             paintTabs(part)
         }
         val elevation = model.cardElevation
-        var i = 0
-        while (i < part.box.childCount) {
-            val section = part.box.getChildAt(i++) as? ViewGroup ?: continue
-            var j = 0
-            while (j < section.childCount) {
-                val card = section.getChildAt(j++) as? CardView ?: continue
-                if (card.cardBackgroundColor.defaultColor != color.defaultColor) card.setCardBackgroundColor(color)
-                card.cardElevation = elevation
+        for (box in arrayOf(part.box, part.wishBox)) {
+            var i = 0
+            while (i < box.childCount) {
+                val section = box.getChildAt(i++) as? ViewGroup ?: continue
+                var j = 0
+                while (j < section.childCount) {
+                    val card = section.getChildAt(j++) as? CardView ?: continue
+                    if (card.cardBackgroundColor.defaultColor != color.defaultColor) card.setCardBackgroundColor(color)
+                    card.cardElevation = elevation
+                }
             }
         }
+    }
+
+    /** Shows or hides one of the tabs; the others keep their places, so a tab's index stays its own. */
+    private fun showSegment(part: SheetBoard, tab: Int, shown: Boolean) {
+        if (tab >= part.tabs.childCount) return
+        val segment = part.tabs.getChildAt(tab)
+        val visibility = if (shown) View.VISIBLE else View.GONE
+        if (segment.visibility != visibility) segment.visibility = visibility
+    }
+
+    /**
+     * The wish list: one card titled Wish List with the items in a grid, two to a row, each its picture (a bundle's in
+     * two layers, Nitro with Discord's own Nitro art) over its name and what kind of item it is.
+     */
+    private fun addWishlist(box: LinearLayout, items: List<WishItem>) {
+        val card = ActivityCard.inflate(box)
+        card.header.text = "Wish List"
+        val ctx = box.context
+        val body = card.image.parent as ViewGroup
+        val cardView = body.parent as ViewGroup
+        cardView.removeView(body)
+        val grid = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, body.paddingBottom)
+        }
+        val gap = ThemeUi.dp(ctx, 12)
+        var row: LinearLayout? = null
+        for ((index, item) in items.withIndex()) {
+            if (index % WISH_COLUMNS == 0) {
+                row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+                grid.addView(
+                    row,
+                    LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                        if (index > 0) topMargin = gap
+                    },
+                )
+            }
+            row!!.addView(
+                wishTile(card, item),
+                LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    if (index % WISH_COLUMNS > 0) marginStart = gap
+                },
+            )
+        }
+        val last = row
+        while (last != null && last.childCount < WISH_COLUMNS) {
+            last.addView(View(ctx), LinearLayout.LayoutParams(0, 0, 1f).apply { marginStart = gap })
+        }
+        cardView.addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        box.addView(card.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    private fun wishTile(card: ActivityCard, item: WishItem): View {
+        val ctx = card.root.context
+        val tile = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        val imageLayout = Utils.getResId("view_image", "layout")
+        val picture = FrameLayout(ctx)
+        // The first layer sets the square's size; the rest are drawn over it.
+        val base = LayoutInflater.from(ctx).inflate(imageLayout, picture, false) as SimpleDraweeView
+        base.aspectRatio = 1f
+        base.contentDescription = item.name
+        picture.addView(base, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (item.nitro) {
+            Utils.getResId("drawable_bg_nitro_gradient", "drawable").takeIf { it != 0 }?.let { base.setBackgroundResource(it) }
+            val logo = android.widget.ImageView(ctx)
+            Utils.getResId("drawable_ic_nitro", "drawable").takeIf { it != 0 }?.let { logo.setImageResource(it) }
+            val pad = ThemeUi.dp(ctx, 20)
+            logo.setPadding(pad, pad, pad, pad)
+            logo.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            picture.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else if (item.background != null) {
+            showArt(base, item.background)
+            val front = LayoutInflater.from(ctx).inflate(imageLayout, picture, false) as SimpleDraweeView
+            (front.hierarchy as? GenericDraweeHierarchy)?.n(com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e)
+            front.setImageURI(item.image)
+            picture.addView(front, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        } else {
+            // Decorations and nameplates are see-through or wide: shown whole on the plain tile.
+            (base.hierarchy as? GenericDraweeHierarchy)?.n(com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e)
+            showArt(base, item.image)
+        }
+        tile.addView(picture, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val gap = ThemeUi.dp(ctx, 6)
+        tile.addView(
+            copyText(card.title, item.name, 2),
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap },
+        )
+        val kind = listOfNotNull(item.kind, if (item.owned) "Owned" else null).joinToString(" · ")
+        if (kind.isNotEmpty()) tile.addView(copyText(card.details, kind, 1))
+        return tile
     }
 
     /** The profile's activity card layout, inflated for one widget section. */
@@ -565,6 +704,11 @@ internal class ProfileBoardFix :
     private companion object {
         /** `[text](https://link)`: the text, then the link. */
         val MASKED_LINK: Pattern = Pattern.compile("\\[([^\\]\\n]+)\\]\\((https?://[^)\\s]+)\\)")
+
+        const val PROFILE_TAB = 0
+        const val BOARD_TAB = 1
+        const val WISH_TAB = 2
+        const val WISH_COLUMNS = 2
 
         const val MAX_TAGS = 3
         const val COVER_WIDE = 64

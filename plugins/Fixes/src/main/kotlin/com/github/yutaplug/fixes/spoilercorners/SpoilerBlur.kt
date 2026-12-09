@@ -14,7 +14,8 @@ import com.facebook.imagepipeline.bitmaps.PlatformBitmapFactory
  * thousands of pixels.
  */
 internal class SpoilerBlur : b.f.j.q.a() {
-    override fun getName(): String = "FixesSpoilerBlur"
+    // Named per blur strength: Fresco caches the result under this name.
+    override fun getName(): String = "FixesSpoilerBlur2"
 
     override fun process(source: Bitmap, factory: PlatformBitmapFactory): CloseableReference<Bitmap> {
         val small = source.copy(Bitmap.Config.ARGB_8888, true)
@@ -88,10 +89,10 @@ internal class SpoilerBlur : b.f.j.q.a() {
     private fun clamp(at: Int, length: Int): Int = if (at < 0) 0 else if (at >= length) length - 1 else at
 
     private companion object {
-        const val SMALL_RADIUS = 1
+        const val SMALL_RADIUS = 2
         const val SCALE = 4
-        /** About one small pixel at the bigger size, which hides the blocks. */
-        const val BIG_RADIUS = 3
+        /** About two small pixels at the bigger size: blurry enough that only colors and shapes show, like desktop. */
+        const val BIG_RADIUS = 8
         const val PASSES = 3
     }
 }

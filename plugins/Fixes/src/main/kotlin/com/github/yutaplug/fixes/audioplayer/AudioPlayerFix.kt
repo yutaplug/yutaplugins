@@ -1,9 +1,15 @@
 package com.github.yutaplug.fixes.audioplayer
 
+import android.app.Activity
+import android.app.Application
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Rect
 import android.net.Uri
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -16,39 +22,78 @@ import android.widget.RelativeLayout
 import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
-import com.discord.api.message.attachment.MessageAttachment
+import com.aliucord.wrappers.ChannelWrapper
+import com.discord.api.channel.ChannelUtils
 import com.discord.player.AppMediaPlayer
 import com.discord.player.MediaSource
 import com.discord.player.MediaType
+import com.discord.stores.StoreStream
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemAttachment
 import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.AttachmentCardSlots
 import com.github.yutaplug.fixes.Fix
-import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.google.android.exoplayer2.ui.DefaultTimeBar
 import com.google.android.exoplayer2.ui.PlayerControlView
 import com.google.android.exoplayer2.ui.PlayerView
+import com.google.android.material.card.MaterialCardView
 import java.lang.ref.WeakReference
+import java.util.WeakHashMap
 
 /**
  * Audio files sent in chat (and voice messages, which are .ogg files) show only as a file card in Discord 126.21;
  * newer Discord plays them in the chat.
  *
- * Under an audio file's card goes a player bar: Discord's own media controls (`exo_player_control_view`, the bar of
- * its video player: play/pause, position, seek bar, length), recolored for the card. Playback goes through Discord's
- * own ExoPlayer setup (`AppMediaPlayer`), which plays Ogg Opus voice messages on every Android version, unlike
- * Android's MediaPlayer. One file plays at a time; it keeps playing while its row is scrolled away, and its bar picks
- * it up again when it comes back.
+ * The card becomes newer Discord's player ([CompactPlayer]): a round play button, the name and size over a thin
+ * progress bar, or a voice message's waveform (read by [VoiceDetails]), and the time left. With the Layout tab's "Old
+ * audio player layout", the card stays and Discord's own media controls go under it instead.
+ *
+ * Playback goes through Discord's own ExoPlayer setup (`AppMediaPlayer`), which plays Ogg Opus voice messages on every
+ * Android version, unlike Android's MediaPlayer. One file plays at a time; it keeps playing while its row is scrolled
+ * away. Where each file was left is remembered until the app restarts, so playing another one doesn't lose it, and
+ * playback pauses when the app goes to the background unless "Keep playing in the background" is on.
  */
 internal class AudioPlayerFix :
     Fix(
         "AudioPlayer",
         "Audio player",
-        "Play audio files and voice messages sent in chat right in the chat, with a seek bar, like newer Discord.",
+        "Play audio files and voice messages sent in chat right in the chat, like newer Discord: a round play button, " +
+            "the time left, and a voice message's waveform. Each file continues where you left it.",
     ) {
+    private val showBoth = FixOption(
+        "audioPlayerShowPosition",
+        "Show position and length",
+        "Shows how far along a file is and its length (0:12 / 1:40) instead of only the time left.",
+        false,
+    )
+
+    private val keepPlaying = FixOption(
+        "audioPlayerBackground",
+        "Keep playing in the background",
+        "Audio goes on when you leave the app. Off, it pauses, like newer Discord.",
+        false,
+    )
+
+    private val floatingOption = FixOption(
+        "audioPlayerFloating",
+        "Floating player",
+        "While audio plays and its message isn't on screen, a small player floats over the app, like newer Discord. "+
+            "Tap it to go to the message, drag it to move it, or drag it off the side to close it.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(showBoth, keepPlaying, floatingOption)
+
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
+    private val nameId by lazy { Utils.getResId("chat_list_item_attachment_name", "id") }
+    private val sizeId by lazy { Utils.getResId("chat_list_item_attachment_description", "id") }
+    private val downloadId by lazy { Utils.getResId("chat_list_item_attachment_download", "id") }
+
+    private val voice by lazy { VoiceDetails(logger) }
 
     @Volatile private var running = false
 
@@ -57,21 +102,112 @@ internal class AudioPlayerFix :
     /** AppMediaPlayer needs a video view to prepare; audio has nothing to show, so it's one that's never attached. */
     private var silentView: PlayerView? = null
 
-    /** The file being played (or paused), and the bar showing it, if one's on screen. */
+    /** The file being played (or paused), by its [keyOf]. */
     private var current: String? = null
+
+    /** The old layout's bar showing [current], if one is on screen (Discord's controls can follow only one player). */
     private var shownIn: WeakReference<PlayerBar>? = null
 
-    /** Lengths seen while playing, as the controls wrote them, so a bar shows its file's length before it's played. */
-    private val lengths = HashMap<String, CharSequence>()
+    /**
+     * Every newer-layout player in the chat's rows. All of those showing [current] are kept up to date: while Discord
+     * redraws a row, the list can hold two views of the same message, and a view left behind froze with a stale
+     * position and a play button, so the file seemed to jump back and forth while it played.
+     */
+    private val compactViews = WeakHashMap<CompactPlayer, Boolean>()
+
+    /** Where each file was left, and each file's length, in ms, for this run of the app, by [keyOf]. */
+    private val positions = lru<Long>(200)
+    private val lengths = lru<Long>(200)
+
+    /** Voice message lengths from the API, by [keyOf], for files not played yet. */
+    private val voiceLengths = lru<Long>(200)
+
+    /** Where [current] was played from, for the floating player. */
+    private var playing: PlayedFrom? = null
+
+    /** The floating player was dragged away for [current]: it stays closed until something is played again. */
+    private var floatingClosed = false
+
+    private val floating: FloatingPlayer = FloatingPlayer(object : FloatingPlayer.Actions {
+        override fun toggle() {
+            val exo = player?.f ?: return
+            when (exo.y()) {
+                STATE_ENDED -> {
+                    exo.h(exo.C(), 0L)
+                    exo.u(true)
+                }
+                else -> {
+                    exo.u(!exo.j())
+                    if (!exo.j()) rememberCurrent()
+                }
+            }
+            startTicking()
+        }
+
+        override fun open() {
+            val from = playing ?: return
+            try {
+                StoreStream.getMessagesLoader().jumpToMessage(from.channelId, from.messageId)
+            } catch (e: Throwable) {
+                logger.error("Couldn't open the playing file's message", e)
+            }
+        }
+
+        override fun close() {
+            floatingClosed = true
+            floating.hide()
+            pause()
+        }
+    })
+
+    /** Discord's corner radius for file cards, kept to give back to a reused row that isn't audio anymore. */
+    private var cardRadius = -1f
+
+    private val ticker = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            refreshPlaying()
+            updateFloating()
+            if (isPlaying()) ticker.postDelayed(this, TICK_MS)
+        }
+    }
+
+    /** Activities that are started (on screen); when the last one stops, the app went to the background. */
+    private val onScreen = WeakHashMap<Activity, Boolean>()
+    private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityStarted(activity: Activity) {
+            onScreen[activity] = true
+        }
+
+        override fun onActivityStopped(activity: Activity) {
+            onScreen.remove(activity)
+            if (onScreen.isEmpty() && !activity.isChangingConfigurations && !isOptionOn(keepPlaying)) pause()
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+
+        override fun onActivityResumed(activity: Activity) {
+            if (current != null) ticker.post { updateFloating() }
+        }
+
+        override fun onActivityPaused(activity: Activity) {}
+
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+
+        override fun onActivityDestroyed(activity: Activity) {}
+    }
 
     override fun start(context: Context) {
         running = true
+        voice.start(patcher)
+        Utils.appActivity?.takeIf { !it.isFinishing }?.let { onScreen[it] = true }
+        (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
         patcher.patch(
             WidgetChatListAdapterItemAttachment::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
                 try {
                     val item = call.thisObject as WidgetChatListAdapterItemAttachment
-                    bind(item.itemView, (call.args[1] as AttachmentEntry).attachment)
+                    bind(item.itemView, call.args[1] as AttachmentEntry)
                 } catch (e: Throwable) {
                     logger.error("Could not show an audio player", e)
                 }
@@ -81,8 +217,13 @@ internal class AudioPlayerFix :
 
     override fun stop(context: Context) {
         running = false
+        ticker.removeCallbacks(tick)
+        (context.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
+        onScreen.clear()
         shownIn?.get()?.let { showIdle(it) }
         shownIn = null
+        for (view in ArrayList(compactViews.keys)) view.show(false, 0f, "")
+        compactViews.clear()
         current = null
         player?.let {
             try {
@@ -92,64 +233,155 @@ internal class AudioPlayerFix :
         }
         player = null
         silentView = null
+        positions.clear()
         lengths.clear()
+        voiceLengths.clear()
+        voice.stop()
+        floating.remove()
+        playing = null
     }
 
-    private fun bind(row: View, file: MessageAttachment) {
+    /** Both options apply as they are: nothing playing is stopped for them. */
+    override fun onOptionChanged(option: FixOption) {
+        for (view in ArrayList(compactViews.keys)) refresh(view)
+        updateFloating()
+    }
+
+    // region binding rows
+
+    private fun bind(row: View, entry: AttachmentEntry) {
+        val file = entry.attachment
         val card = row.findViewById<ViewGroup>(cardId) ?: return
-        // Newer Discord's look (a round play button, seek bar and time, the name under it) unless the Layout tab's
-        // "Old audio player layout" is on.
         val newer = !OldAudioLayoutFix.active
-        // The other layout's bar, from before the option changed (rows are reused), goes away.
-        (card.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG) as? PlayerBar)?.let { hide(it) }
-        val bar = AttachmentCardSlots.slot(card, if (newer) NEWER_SLOT_TAG else SLOT_TAG) { PlayerBar(card.context, newer) } ?: return
+        // The other layout's view, from before the option changed (rows are reused), goes away.
+        AttachmentCardSlots.column(card)?.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG)?.let { hide(it) }
         // Discord's own card contents (icon, name, size, download), which the newer layout shows its own way.
         val details = (card.getChildAt(0) as? ViewGroup)?.getChildAt(0)
         val url = file.f()
-        if (card.visibility != View.VISIBLE || url == null || !isAudioName(file.a() ?: "")) {
-            hide(bar)
+        val audio = card.visibility == View.VISIBLE && url != null && isAudioName(file.a() ?: "")
+        if (!audio) {
+            AttachmentCardSlots.column(card)?.findViewWithTag<View>(if (newer) NEWER_SLOT_TAG else SLOT_TAG)?.let { hide(it) }
             details?.visibility = View.VISIBLE
+            roundCard(card, false)
             return
         }
         details?.visibility = if (newer) View.GONE else View.VISIBLE
+        roundCard(card, newer)
         if (newer) {
-            val name = card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_name", "id"))?.text
-            val size = card.findViewById<TextView>(Utils.getResId("chat_list_item_attachment_description", "id"))?.text
-            bar.showDetails(listOfNotNull(name, size).filter { it.isNotEmpty() }.joinToString(" • "), card.findViewById(Utils.getResId("chat_list_item_attachment_download", "id")))
+            val view = AttachmentCardSlots.slot(card, NEWER_SLOT_TAG) { CompactPlayer(card.context, compactActions) } ?: return
+            val key = keyOf(url!!)
+            val shape = voice.of(file)
+            if (shape != null && shape.seconds > 0) voiceLengths[key] = (shape.seconds * 1000).toLong()
+            view.url = url
+            view.key = key
+            view.from = playedFrom(entry, if (shape?.levels != null) "Voice message" else file.a())
+            view.visibility = View.VISIBLE
+            compactViews[view] = true
+            view.showFile(
+                card.findViewById<TextView>(nameId)?.text,
+                card.findViewById<TextView>(sizeId)?.text,
+                shape?.levels,
+            )
+            refresh(view)
+            if (key == current && player != null) startTicking()
+            if (key == current) updateFloating()
+        } else {
+            val bar = AttachmentCardSlots.slot(card, SLOT_TAG) { PlayerBar(card.context) } ?: return
+            bar.url = url
+            bar.from = playedFrom(entry, file.a())
+            bar.visibility = View.VISIBLE
+            if (keyOf(url!!) == current && player != null) showPlaying(bar) else showIdle(bar)
         }
-        bar.url = url
-        bar.visibility = View.VISIBLE
-        if (url == current && player != null) showPlaying(bar) else showIdle(bar)
     }
 
-    private fun hide(bar: PlayerBar) {
-        if (shownIn?.get() === bar) showIdle(bar)
-        bar.url = null
-        bar.visibility = View.GONE
+    private fun hide(view: View) {
+        when (view) {
+            is CompactPlayer -> {
+                compactViews.remove(view)
+                view.url = null
+                view.key = null
+            }
+            is PlayerBar -> {
+                if (shownIn?.get() === view) {
+                    showIdle(view)
+                    shownIn = null
+                }
+                view.url = null
+            }
+        }
+        view.visibility = View.GONE
     }
 
-    /** Plays [bar]'s file from the start, in place of whatever was playing. */
-    private fun play(bar: PlayerBar) {
-        if (!running) return
-        val url = bar.url ?: return
-        val context = bar.context
+    /** The newer layout's card is rounder, like newer Discord's; other cards keep Discord's corners. */
+    private fun roundCard(card: ViewGroup, round: Boolean) {
+        val material = card as? MaterialCardView ?: return
+        val rounder = ThemeUi.dp(card.context, ROUND_DP).toFloat()
+        if (cardRadius < 0f && material.radius != rounder) cardRadius = material.radius
+        val wanted = if (round) rounder else cardRadius
+        if (wanted >= 0f && material.radius != wanted) material.radius = wanted
+    }
+
+    // endregion
+
+    // region playback
+
+    /** Starts [url] where it was left (or from the start), in place of whatever was playing. */
+    private fun play(url: String, context: Context, from: PlayedFrom?): Boolean {
+        if (!running) return false
         val appPlayer = player ?: createPlayer(context) ?: run {
             Utils.showToast("Couldn't start the audio player")
-            return
+            return false
         }
         player = appPlayer
+        rememberCurrent()
         val view = silentView ?: PlayerView(context, null).also { silentView = it }
-        current = url
+        val key = keyOf(url)
+        current = key
+        playing = from
+        floatingClosed = false
         try {
-            appPlayer.a(MediaSource(Uri.parse(url), FEATURE_TAG, MediaType.VIDEO), true, false, 0L, view, null)
+            appPlayer.a(MediaSource(Uri.parse(url), FEATURE_TAG, MediaType.VIDEO), true, false, positions[key] ?: 0L, view, null)
             appPlayer.d(1f)
         } catch (e: Throwable) {
             logger.error("Couldn't play $url", e)
             current = null
             Utils.showToast("Couldn't play this file")
-            return
+            return false
         }
-        showPlaying(bar)
+        return true
+    }
+
+    /** Keeps where [current] is (or forgets it, if it played to the end) before another file takes the player. */
+    private fun rememberCurrent() {
+        val url = current ?: return
+        val exo = player?.f ?: return
+        try {
+            val length = exo.J()
+            if (length > 0) lengths[url] = length
+            if (exo.y() == STATE_ENDED) positions.remove(url) else exo.w().takeIf { it > 0 }?.let { positions[url] = it }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun isPlaying(): Boolean {
+        val exo = player?.f ?: return false
+        return try {
+            val state = exo.y()
+            exo.j() && state != STATE_IDLE && state != STATE_ENDED
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun pause() {
+        val exo = player?.f ?: return
+        try {
+            if (exo.j()) exo.u(false)
+        } catch (_: Throwable) {
+        }
+        rememberCurrent()
+        refreshPlaying()
+        updateFloating()
     }
 
     /** `AppMediaPlayerFactory.create(Context)`, obfuscated as `b.a.p.i.a`. */
@@ -160,10 +392,220 @@ internal class AudioPlayerFix :
         null
     }
 
-    /** [bar] takes over the controls of what's playing (from the bar that had them, which goes idle). */
+    private fun lengthOf(key: String): Long = lengths[key] ?: voiceLengths[key] ?: 0L
+
+    /**
+     * A file's link without its query: Discord signs attachment links (`?ex=...&is=...&hm=...`) and signs them again
+     * when a message is loaded again, so the same file can be drawn with another link while it plays.
+     */
+    private fun keyOf(url: String): String {
+        val query = url.indexOf('?')
+        return if (query < 0) url else url.substring(0, query)
+    }
+
+    // endregion
+
+    // region newer layout
+
+    private val compactActions = object : CompactPlayer.Actions {
+        override fun toggle(player: CompactPlayer) {
+            val url = player.url ?: return
+            val exo = this@AudioPlayerFix.player?.f
+            if (player.key != current || exo == null || exo.y() == STATE_IDLE) {
+                val before = current
+                if (!play(url, player.context, player.from)) return
+                // The old layout's bar that had the controls lets go of them.
+                shownIn?.get()?.let { showIdle(it) }
+                // The file that was playing before shows where it was left.
+                if (before != null && before != current) refreshAll()
+            } else if (exo.y() == STATE_ENDED) {
+                exo.h(exo.C(), 0L)
+                exo.u(true)
+            } else {
+                exo.u(!exo.j())
+                if (!exo.j()) rememberCurrent()
+            }
+            startTicking()
+        }
+
+        override fun seek(player: CompactPlayer, fraction: Float) {
+            val key = player.key ?: return
+            val exo = this@AudioPlayerFix.player?.f
+            if (key == current && exo != null) {
+                val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
+                if (length <= 0) return
+                exo.h(exo.C(), (length * fraction).toLong())
+                startTicking()
+            } else {
+                // Not playing: it starts from there when played.
+                val length = lengthOf(key)
+                if (length <= 0) return
+                positions[key] = (length * fraction).toLong()
+                refreshAll()
+            }
+        }
+
+        override fun download(player: CompactPlayer) {
+            ((player.parent as? ViewGroup)?.parent as? View)?.findViewById<View>(downloadId)?.performClick()
+        }
+    }
+
+    private fun startTicking() {
+        ticker.removeCallbacks(tick)
+        ticker.post(tick)
+    }
+
+    /**
+     * Redraws every player on screen showing [current]. False when no row holds one anymore (the chat was left), so
+     * the ticking can stop; a row scrolled just out of view can come back without being bound again, so it counts.
+     */
+    private fun refreshPlaying(): Boolean {
+        val key = current ?: return false
+        var any = false
+        for (view in ArrayList(compactViews.keys)) {
+            if (view.key != key) continue
+            any = true
+            if (view.isAttachedToWindow) refresh(view)
+        }
+        return any
+    }
+
+    // region floating player
+
+    /** Where a row's file was sent, with the title the floating player shows for it. */
+    private fun playedFrom(entry: AttachmentEntry, title: String?): PlayedFrom? = try {
+        val message = entry.message
+        PlayedFrom(message.channelId, message.id, title ?: "")
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** "#channel" for a server channel, the name for a DM or group. Looked up once per file played. */
+    private fun placeOf(from: PlayedFrom): String {
+        from.place?.let { return it }
+        val place = try {
+            val channel = StoreStream.getChannels().getChannel(from.channelId)
+            if (channel == null) {
+                ""
+            } else {
+                val name = ChannelUtils.c(channel) ?: ""
+                if (ChannelWrapper(channel).guildId != 0L && name.isNotEmpty()) "#$name" else name
+            }
+        } catch (_: Throwable) {
+            ""
+        }
+        from.place = place
+        return place
+    }
+
+    /**
+     * Shows the floating player over the screen in front while a file is playing (or paused) and none of its views is
+     * on screen; hides it otherwise. Runs with each tick while playing, and when anything about that changes.
+     */
+    private fun updateFloating() {
+        val key = current
+        val exo = player?.f
+        val from = playing
+        if (!running || key == null || exo == null || from == null || floatingClosed || !isOptionOn(floatingOption) || onScreen.isEmpty()) {
+            floating.hide()
+            return
+        }
+        val state = try {
+            exo.y()
+        } catch (_: Throwable) {
+            STATE_IDLE
+        }
+        val screen = OpenActivities.front()
+        if (state == STATE_IDLE || state == STATE_ENDED || screen == null || fileOnScreen(key, screen)) {
+            floating.hide()
+            return
+        }
+        val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
+        val fraction = if (length > 0) Math.max(0f, Math.min(1f, exo.w().toFloat() / length)) else 0f
+        floating.show(screen, from.title, placeOf(from), exo.j(), fraction)
+    }
+
+    /** Whether a view of the playing file is on [screen], visible: then the floating player isn't needed. */
+    private fun fileOnScreen(key: String, screen: Activity): Boolean {
+        val decor = screen.window?.decorView ?: return false
+        for (view in compactViews.keys) {
+            if (view.key == key && visibleOn(view, decor)) return true
+        }
+        val bar = shownIn?.get()
+        return bar != null && visibleOn(bar, decor)
+    }
+
+    private fun visibleOn(view: View, decor: View): Boolean =
+        view.isAttachedToWindow && view.isShown && view.rootView === decor && view.getGlobalVisibleRect(visibleArea)
+
+    private val visibleArea = Rect()
+
+    // endregion
+
+    private fun refreshAll() {
+        for (view in ArrayList(compactViews.keys)) refresh(view)
+    }
+
+    /** Draws [view]'s file as it is now: playing or not, how far along, and the time. */
+    private fun refresh(view: CompactPlayer) {
+        val url = view.key ?: return
+        val exo = player?.f
+        var playing = false
+        var position: Long
+        var length = lengthOf(url)
+        if (url == current && exo != null) {
+            val state = try {
+                exo.y()
+            } catch (_: Throwable) {
+                STATE_IDLE
+            }
+            exo.J().takeIf { it > 0 }?.let {
+                length = it
+                lengths[url] = it
+            }
+            if (state == STATE_ENDED) {
+                // Played to the end: back to the start, like newer Discord.
+                positions.remove(url)
+                position = 0L
+            } else {
+                position = exo.w()
+                playing = exo.j() && state != STATE_IDLE
+            }
+        } else {
+            position = positions[url] ?: 0L
+        }
+        val fraction = if (length > 0) Math.max(0f, Math.min(1f, position.toFloat() / length)) else 0f
+        view.show(playing, fraction, timeText(position, length))
+    }
+
+    /** Newer Discord's countdown (the time left), or "position / length" with the option on. */
+    private fun timeText(position: Long, length: Long): String {
+        if (isOptionOn(showBoth)) return if (length > 0) "${clock(position)} / ${clock(length)}" else clock(position)
+        if (length <= 0) return if (position > 0) clock(position) else "-:--"
+        return clock(if (position > 0) Math.max(0L, length - position) else length)
+    }
+
+    private fun clock(ms: Long): String {
+        val seconds = (ms + 500) / 1000
+        val minutes = seconds / 60
+        val rest = seconds % 60
+        return if (minutes >= 60) {
+            "${minutes / 60}:${pad(minutes % 60)}:${pad(rest)}"
+        } else {
+            "$minutes:${pad(rest)}"
+        }
+    }
+
+    private fun pad(value: Long) = if (value < 10) "0$value" else value.toString()
+
+    // endregion
+
+    // region old layout
+
+    /** [bar] takes over the controls of what's playing (from the view that had them, which goes idle). */
     private fun showPlaying(bar: PlayerBar) {
         val previous = shownIn?.get()
-        if (previous != null && previous !== bar) showIdle(previous)
+        if (previous is PlayerBar && previous !== bar) showIdle(previous)
         // Shown before it gets the player: the controls only pick play or pause (and update the rest) while they're
         // visible and attached, so given the player while hidden, both icons showed on top of each other until the
         // audio started playing.
@@ -179,32 +621,28 @@ internal class AudioPlayerFix :
     /** [bar] stops showing playback (which goes on) and shows a play button and its file's length, if known. */
     private fun showIdle(bar: PlayerBar) {
         if (shownIn?.get() === bar) {
-            val playedUrl = current
-            val length = bar.controls.findViewById<TextView>(Utils.getResId("exo_duration", "id"))?.text
-            if (playedUrl != null && length != null && length.isNotEmpty() && length.toString() != "00:00") {
-                lengths[playedUrl] = length
-            }
+            rememberCurrent()
             shownIn = null
         }
         bar.controls.setPlayer(null)
         bar.controls.visibility = View.GONE
         bar.idle.visibility = View.VISIBLE
-        bar.idle.findViewById<TextView>(Utils.getResId("exo_duration", "id"))?.text =
-            bar.url?.let { lengths[it] } ?: "--:--"
+        val key = bar.url?.let { keyOf(it) }
+        val length = key?.let { lengthOf(it) } ?: 0L
+        bar.idle.findViewById<TextView>(Utils.getResId("exo_duration", "id"))?.text = if (length > 0) clock(length) else "--:--"
+        bar.idle.findViewById<TextView>(Utils.getResId("exo_position", "id"))?.text = clock(key?.let { positions[it] } ?: 0L)
     }
 
     /**
-     * The bar under an audio file's card: an idle copy of Discord's control layout (tap to play), and the live
-     * controls, one of them shown. While a drag starts on the seek bar, the chat's panels and list don't take it.
+     * The bar under an audio file's card in the old layout: an idle copy of Discord's control layout (tap to play),
+     * and the live controls, one of them shown. While a drag starts on the seek bar, the chat's panels and list don't
+     * take it.
      */
-    private inner class PlayerBar(context: Context, private val newer: Boolean) : LinearLayout(context) {
+    private inner class PlayerBar(context: Context) : LinearLayout(context) {
         var url: String? = null
+        var from: PlayedFrom? = null
         val controls = PlayerControlView(context, null)
         val idle: View
-
-        /** The newer layout's line under the player: name • size, and a download button. */
-        private var details: TextView? = null
-        private var download: View? = null
 
         private var seeking = false
 
@@ -216,112 +654,25 @@ internal class AudioPlayerFix :
 
             controls.setShowTimeoutMs(0)
             restyle(controls.getChildAt(0))
-            if (newer) {
-                // The controls keep updating their own views wherever they are, so they're moved into the newer row.
-                val layout = controls.getChildAt(0)
-                controls.addView(newerRow(layout), FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-                layout.visibility = View.GONE
-            }
             stack.addView(controls, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
             controls.visibility = View.GONE
 
-            val inflated = LayoutInflater.from(context).inflate(Utils.getResId("exo_player_control_view", "layout"), stack, false)
-            restyle(inflated)
-            idle = if (newer) newerRow(inflated) else inflated
+            idle = LayoutInflater.from(context).inflate(Utils.getResId("exo_player_control_view", "layout"), stack, false)
+            restyle(idle)
             idle.findViewById<View>(Utils.getResId("exo_pause", "id"))?.visibility = View.GONE
-            idle.findViewById<TextView>(Utils.getResId("exo_position", "id"))?.text = "0:00"
             idle.findViewById<DefaultTimeBar>(Utils.getResId("exo_progress", "id"))?.isEnabled = false
-            val start = View.OnClickListener { play(this) }
-            idle.findViewById<View>(Utils.getResId("exo_play", "id"))?.setOnClickListener(start)
-            if (newer) idle.findViewWithTag<View>(BUTTON_TAG)?.setOnClickListener(start) else (idle as? ViewGroup)?.getChildAt(0)?.setOnClickListener(start)
-            stack.addView(idle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
-
-            if (newer) addDetails(context)
-        }
-
-        /**
-         * The newer layout's row, from Discord's control layout's own views (play, pause, position, seek bar,
-         * length): a round brand-colored button with play/pause, the seek bar, then "position / length".
-         */
-        private fun newerRow(layout: View): View {
-            fun take(name: String): View? = layout.findViewById<View>(Utils.getResId(name, "id"))?.also { (it.parent as? ViewGroup)?.removeView(it) }
-            val play = take("exo_play")
-            val pause = take("exo_pause")
-            val position = take("exo_position")
-            val progress = take("exo_progress")
-            val length = take("exo_duration")
-            val context = layout.context
-            val brand = ThemeUi.color(context, "color_brand", Color.rgb(88, 101, 242))
-
-            val row = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                val pad = ThemeUi.dp(context, 12)
-                setPadding(pad, pad, pad, ThemeUi.dp(context, 4))
-            }
-            val size = ThemeUi.dp(context, 40)
-            val button = FrameLayout(context).apply {
-                tag = BUTTON_TAG
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                    setColor(brand)
+            val start = View.OnClickListener {
+                val file = url ?: return@OnClickListener
+                if (play(file, context, from)) {
+                    showPlaying(this)
+                    startTicking()
+                    // A newer-layout player of the file that was playing shows where it was left.
+                    refreshAll()
                 }
             }
-            for (icon in listOfNotNull(play, pause)) {
-                (icon as? ImageView)?.imageTintList = ColorStateList.valueOf(Color.WHITE)
-                icon.background = null
-                button.addView(icon, FrameLayout.LayoutParams(size, size, android.view.Gravity.CENTER))
-            }
-            row.addView(button, LayoutParams(size, size))
-            if (progress != null) {
-                row.addView(progress, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ThemeUi.dp(context, 8) })
-            }
-            val time = LinearLayout(context).apply { orientation = HORIZONTAL }
-            if (position != null) time.addView(position)
-            time.addView(
-                TextView(context).apply {
-                    text = " / "
-                    setTextColor(ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY))
-                    textSize = (position as? TextView)?.textSize?.let { it / resources.displayMetrics.scaledDensity } ?: 14f
-                },
-            )
-            if (length != null) time.addView(length)
-            row.addView(time, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ThemeUi.dp(context, 8) })
-            return row
-        }
-
-        private fun addDetails(context: Context) {
-            val line = LinearLayout(context).apply {
-                orientation = HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                val pad = ThemeUi.dp(context, 12)
-                setPadding(pad, 0, pad, ThemeUi.dp(context, 10))
-            }
-            val muted = ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY)
-            val text = TextView(context, null, 0, com.lytefast.flexinput.R.i.UiKit_TextView_Subtext).apply {
-                setTextColor(muted)
-                maxLines = 1
-                ellipsize = android.text.TextUtils.TruncateAt.MIDDLE
-            }
-            line.addView(text, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { weight = 0f; width = ViewGroup.LayoutParams.WRAP_CONTENT })
-            val icon = ImageView(context).apply {
-                Utils.getResId("ic_file_download_white_24dp", "drawable").takeIf { it != 0 }?.let { setImageResource(it) }
-                imageTintList = ColorStateList.valueOf(muted)
-                contentDescription = "Download"
-                val pad = ThemeUi.dp(context, 2)
-                setPadding(pad, pad, pad, pad)
-                setOnClickListener { download?.performClick() }
-            }
-            val iconSize = ThemeUi.dp(context, 20)
-            line.addView(icon, LayoutParams(iconSize, iconSize).apply { marginStart = ThemeUi.dp(context, 6) })
-            addView(line, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-            details = text
-        }
-
-        /** The file's "name • size" and Discord's (hidden) download button, whose download this line's button starts. */
-        fun showDetails(text: String, downloadButton: View?) {
-            details?.text = if (text.isEmpty()) "" else "$text •"
-            download = downloadButton
+            idle.findViewById<View>(Utils.getResId("exo_play", "id"))?.setOnClickListener(start)
+            (idle as? ViewGroup)?.getChildAt(0)?.setOnClickListener(start)
+            stack.addView(idle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
@@ -389,6 +740,8 @@ internal class AudioPlayerFix :
         }
     }
 
+    // endregion
+
     private fun isAudioName(name: String): Boolean {
         val dot = name.lastIndexOf('.')
         return dot >= 0 && AUDIO_EXTENSIONS.contains(name.substring(dot + 1).lowercase())
@@ -397,9 +750,24 @@ internal class AudioPlayerFix :
     private companion object {
         const val SLOT_TAG = "fixes.audioPlayer"
         const val NEWER_SLOT_TAG = "fixes.audioPlayerNewer"
-        const val BUTTON_TAG = "fixes.audioPlayerButton"
         const val FEATURE_TAG = "FixesAudioPlayer"
+        const val TICK_MS = 250L
+        const val ROUND_DP = 24
+
+        /** ExoPlayer's playback states (`Player.STATE_IDLE`, `STATE_ENDED`). */
+        const val STATE_IDLE = 1
+        const val STATE_ENDED = 4
 
         val AUDIO_EXTENSIONS = hashSetOf("mp3", "ogg", "oga", "opus", "wav", "m4a", "m4b", "aac", "flac", "mka", "weba", "amr")
+
+        fun <V> lru(limit: Int): MutableMap<String, V> = object : LinkedHashMap<String, V>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?) = size > limit
+        }
     }
+}
+
+/** The message a file was played from, and the title the floating player shows for it. */
+internal class PlayedFrom(val channelId: Long, val messageId: Long, val title: String) {
+    /** "#channel" or the DM's name, once looked up. */
+    var place: String? = null
 }

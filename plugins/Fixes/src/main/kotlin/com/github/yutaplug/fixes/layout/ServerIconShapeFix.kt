@@ -231,10 +231,20 @@ internal class ServerIconShapeFix :
     private fun square(background: GradientDrawable, radius: Float) {
         val shape = background.mutate() as GradientDrawable
         if (!backgrounds.containsKey(shape) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            backgrounds[shape] = Reshaped(shape.shape, shape.cornerRadius, shape.cornerRadii)
+            backgrounds[shape] = Reshaped(shape.shape, shape.cornerRadius, cornersOf(shape))
         }
         shape.shape = GradientDrawable.RECTANGLE
         shape.cornerRadius = radius
+    }
+
+    /**
+     * [shape]'s own corner radii, or null when it has one radius for all corners. Before Android 12 the getter
+     * clones the array without checking it, so it throws a NullPointerException instead of returning null.
+     */
+    private fun cornersOf(shape: GradientDrawable): FloatArray? = try {
+        shape.cornerRadii
+    } catch (e: NullPointerException) {
+        null
     }
 
     /** Gives back Discord's rounding and backgrounds to [view] and everything in it. */
