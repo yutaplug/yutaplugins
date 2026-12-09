@@ -3,25 +3,19 @@ package com.github.yutaplug.fixes.frecents
 import com.aliucord.api.SettingsAPI
 import com.discord.stores.StoreStream
 import org.json.JSONArray
-import org.json.JSONObject
 
 /**
- * Favorite pictures and videos ("Favorite any media"), shown in the picker's Media tab. Discord has nothing like it,
- * so they're kept on this phone only, per account, newest first, in Fixes' settings (`favoriteMedia_<user id>`): a
- * JSON list of links, files and sizes. At most [LIMIT]; the oldest go first.
+ * Moves the pictures and videos that 1.2.9 to 1.2.14 kept on this phone ("Favorite any media", `favoriteMedia_<user
+ * id>` in Fixes' settings) into your account's favorite GIFs, where Discord keeps them: its favorite GIFs list holds
+ * pictures and videos too (format IMAGE or VIDEO), and newer clients show them under the GIF picker's Favorites.
+ *
+ * Runs once per account, after its favorites have loaded, then deletes the phone's copy.
  */
 internal object MediaFavorites {
-    private const val LIMIT = 500
-
     @Volatile private var settings: SettingsAPI? = null
 
-    /** The list read for [loadedFor], so it's parsed once per account, not on every draw. */
-    private var loaded: ArrayList<FavoriteGif>? = null
-    private var loadedFor = ""
-
-    /** Bumped on each change, so an open Media tab knows to redraw. */
-    @Volatile var version = 0L
-        private set
+    /** Accounts already checked since the fix started, so a change to the favorites doesn't read the settings again. */
+    private val checked = HashSet<Long>()
 
     fun start(settings: SettingsAPI) {
         this.settings = settings
@@ -30,52 +24,18 @@ internal object MediaFavorites {
     fun stop() {
         synchronized(this) {
             settings = null
-            loaded = null
-            loadedFor = ""
+            checked.clear()
         }
     }
 
-    /** The favorites, newest first (a copy). */
-    fun list(): List<FavoriteGif> = synchronized(this) { ArrayList(current() ?: return emptyList()) }
-
-    fun contains(media: FavoriteGif): Boolean = synchronized(this) { find(current() ?: return false, media) >= 0 }
-
-    /** Adds [media] at the top, or removes it. False when there's no account or settings to save to. */
-    fun set(media: FavoriteGif, favorite: Boolean): Boolean {
-        synchronized(this) {
-            val list = current() ?: return false
-            val at = find(list, media)
-            if (at >= 0) list.removeAt(at)
-            if (favorite) {
-                list.add(0, FavoriteGif(media.url, media.src, media.video, media.width, media.height, System.currentTimeMillis()))
-                while (list.size > LIMIT) list.removeAt(list.size - 1)
-            }
-            save(list)
-            version++
-        }
-        return true
-    }
-
-    private fun find(list: List<FavoriteGif>, media: FavoriteGif): Int {
-        var i = 0
-        while (i < list.size) {
-            if (GifMedia.sameGif(list[i].url, list[i].src, media)) return i
-            i++
-        }
-        return -1
-    }
-
-    private fun key(): String? {
-        val id = StoreStream.getUsers().me?.id ?: return null
-        return "favoriteMedia_$id"
-    }
-
-    /** The open account's list, read the first time it's asked for. Null without an account or settings. */
-    private fun current(): ArrayList<FavoriteGif>? {
-        val store = settings ?: return null
-        val key = key() ?: return null
-        loaded?.let { if (loadedFor == key) return it }
-        val list = ArrayList<FavoriteGif>()
+    /** Moves this account's favorites from the phone, if it has any left. Call once the account's favorites are loaded. */
+    fun moveToAccount() {
+        val store = settings ?: return
+        val id = StoreStream.getUsers().me?.id ?: return
+        synchronized(this) { if (!checked.add(id)) return }
+        val key = "favoriteMedia_$id"
+        if (!store.exists(key)) return
+        val moved = ArrayList<FavoriteGif>()
         try {
             val array = JSONArray(store.getString(key, "[]"))
             var i = 0
@@ -83,39 +43,25 @@ internal object MediaFavorites {
                 val each = array.optJSONObject(i++) ?: continue
                 val url = each.optString("url")
                 if (url.isEmpty()) continue
-                list.add(
-                    FavoriteGif(
-                        url,
-                        each.optString("src", url),
-                        each.optBoolean("video"),
-                        each.optInt("width"),
-                        each.optInt("height"),
-                        each.optLong("added"),
-                    ),
+                val media = FavoriteGif(
+                    url,
+                    each.optString("src", url),
+                    each.optBoolean("video"),
+                    each.optInt("width"),
+                    each.optInt("height"),
+                    0,
                 )
+                if (!FrecencyStore.isFavoriteGif(media)) moved.add(media)
             }
         } catch (_: Exception) {
-            // A list that can't be read starts over rather than breaking the tab.
+            // A list that can't be read has nothing to move.
         }
-        loaded = list
-        loadedFor = key
-        return list
-    }
-
-    private fun save(list: List<FavoriteGif>) {
-        val store = settings ?: return
-        val array = JSONArray()
-        for (media in list) {
-            array.put(
-                JSONObject()
-                    .put("url", media.url)
-                    .put("src", media.src)
-                    .put("video", media.video)
-                    .put("width", media.width)
-                    .put("height", media.height)
-                    .put("added", media.order),
-            )
+        // The phone's list is newest first, and each one added becomes the newest favorite: oldest go first.
+        var i = moved.size - 1
+        while (i >= 0) FrecencyStore.setFavoriteGif(moved[i--], true)
+        store.remove(key)
+        if (moved.isNotEmpty()) {
+            com.aliucord.Logger("Fixes/Frecents").info("Moved ${moved.size} favorite pictures and videos to your account")
         }
-        store.setString(loadedFor, array.toString())
     }
 }

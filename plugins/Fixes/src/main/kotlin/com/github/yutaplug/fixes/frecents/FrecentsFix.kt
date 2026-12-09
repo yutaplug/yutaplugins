@@ -59,8 +59,8 @@ internal class FrecentsFix :
     private val anyMediaOption = FixOption(
         "frecentsAnyMedia",
         "Favorite any media",
-        "The star in the media viewer's top bar shows on every picture and video, not only GIFs, and a Media tab " +
-            "after Stickers lists them. They're kept on this phone only (Discord has nothing to sync them with).",
+        "The star in the media viewer's top bar shows on every picture and video too, not only GIFs. Like newer " +
+            "Discord, they're saved to your account with your favorite GIFs and show in the GIF picker's Favorites.",
         false,
     )
 
@@ -73,10 +73,8 @@ internal class FrecentsFix :
 
     override val fixOptions get() = listOf(anyMediaOption, keepUsedOption)
 
-    /** The star is added each time the viewer opens, and the tab is added to (or taken from) open pickers right away. */
-    override fun onOptionChanged(option: FixOption) {
-        if (option == anyMediaOption) MediaTab.refresh(isOptionOn(anyMediaOption))
-    }
+    /** Both options are read where they're used (the star is added each time the viewer opens), so no restart. */
+    override fun onOptionChanged(option: FixOption) {}
 
     /** Open GIF pickers and the categories they were last given, to redraw them when favorites change. */
     private val gifPickers = WeakHashMap<GifPickerViewModel, GifPickerViewModel.StoreState>()
@@ -147,8 +145,7 @@ internal class FrecentsFix :
         }
         patchGifPicker()
         MediaFavorites.start(settings)
-        MediaTab.patch(patcher) { isOptionOn(anyMediaOption) }
-        MediaTab.refresh(isOptionOn(anyMediaOption))
+
         patcher.patch(
             WidgetMedia::class.java.getDeclaredMethod("onViewBoundOrOnResume"),
             Hook { call ->
@@ -169,7 +166,7 @@ internal class FrecentsFix :
         FrecencyStore.stop()
         VideoStills.stop()
         AttachmentLinks.stop()
-        MediaTab.refresh(false)
+
         MediaFavorites.stop()
         mirrored = null
         trayOpen = false
@@ -294,6 +291,11 @@ internal class FrecentsFix :
                 syncFavoriteEmojis(view.favoriteEmojis)
             } catch (e: Throwable) {
                 logger.error("Couldn't sync favorite emojis", e)
+            }
+            try {
+                MediaFavorites.moveToAccount()
+            } catch (e: Throwable) {
+                logger.error("Couldn't move favorite pictures and videos to your account", e)
             }
         }
         for ((picker, state) in openGifPickers()) redraw(picker, state)
