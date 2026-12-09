@@ -1,7 +1,15 @@
 package com.github.yutaplug.fixes.emojisections
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.drawable.Drawable
+import android.os.Build
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ReplacementSpan
 import android.view.MotionEvent
+import android.view.View
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.aliucord.Utils
@@ -13,6 +21,7 @@ import com.discord.utilities.views.StickyHeaderItemDecoration
 import com.discord.widgets.chat.input.emoji.EmojiCategoryItem
 import com.discord.widgets.chat.input.emoji.EmojiPickerViewModel
 import com.discord.widgets.chat.input.emoji.WidgetEmojiAdapter
+import com.discord.widgets.chat.input.expression.WidgetExpressionPickerAdapter
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.WeakHashMap
@@ -38,9 +47,6 @@ internal class EmojiSectionsFix :
 
     /** Each open picker's last store state, to build its list again when a section is toggled. */
     private val lastStates = WeakHashMap<EmojiPickerViewModel, Any>()
-
-    /** Headers this gave an arrow, and whether it showed collapsed, so a rebind changes nothing when nothing did. */
-    private val arrows = WeakHashMap<TextView, Boolean>()
 
     override fun start(context: Context) {
         collapsed.clear()
@@ -74,6 +80,20 @@ internal class EmojiSectionsFix :
                 showArrow(header, sectionKey(call.args[1] as MGRecyclerDataPayload))
             },
         )
+        // The header pinned at the top is a separate view, bound through `bind`, whose call to the final class's
+        // `onConfigure` ART may inline past the hook above: it's given its arrow here, where the picker asks for it.
+        patcher.patch(
+            WidgetExpressionPickerAdapter::class.java.getDeclaredMethod("getAndBindHeaderView", Int::class.javaPrimitiveType),
+            Hook { call ->
+                val adapter = call.thisObject as? WidgetEmojiAdapter ?: return@Hook
+                val header = call.result as? TextView ?: return@Hook
+                try {
+                    showArrow(header, sectionKey(adapter.getItem(call.args[0] as Int)))
+                } catch (e: Throwable) {
+                    logger.error("Couldn't give the pinned emoji header its arrow", e)
+                }
+            },
+        )
         // Discord draws the top section's header over the list and swallows taps on it (`blockClicks`), so the header
         // pinned at the top, always Frequently Used when the picker opens, never got the tap. A tap there toggles the
         // section whose header is pinned.
@@ -97,12 +117,9 @@ internal class EmojiSectionsFix :
     }
 
     override fun stop(context: Context) {
-        for (header in ArrayList(arrows.keys)) {
-            header.setCompoundDrawablesRelative(null, null, null, null)
-            header.setOnClickListener(null)
-            header.isClickable = false
-        }
-        arrows.clear()
+        for (header in ArrayList(headerKeys.keys)) plain(header)
+        headerKeys.clear()
+        labels.clear()
         // The lists come back whole: the collapsing hook is gone by the time these run.
         rebuildPickers()
         lastStates.clear()
@@ -193,56 +210,110 @@ internal class EmojiSectionsFix :
         return Pair(kept, ranges)
     }
 
-    /** A chevron before the header's name (down when open, right when collapsed) that toggles it, or none. */
+    /** Headers this gave an arrow, and the section each shows. The values are only strings. */
+    private val headerKeys = WeakHashMap<TextView, String>()
+
+    /** Labels with their arrow, by state, color and name, so a header bound again reuses its text. */
+    private val labels = object : LinkedHashMap<String, CharSequence>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CharSequence>?) = size > 64
+    }
+
+    /** One listener for every header: it toggles the section the header shows now. */
+    private val onHeaderClick = View.OnClickListener { view -> headerKeys[view as? TextView]?.let { toggle(it) } }
+
+    /**
+     * A chevron right after the header's name, like desktop (down when open, right when collapsed), and the header
+     * toggles the section; none for a header that can't collapse.
+     *
+     * The chevron is part of the text ([Chevron]), not a compound drawable: an icon beside the text moves it, and the
+     * header pinned at the top, which Discord lays out only now and then, drew its name where it was before the icon
+     * came, over the real header's (two "Favorites"), with the icon cut off.
+     */
     private fun showArrow(header: TextView, key: String?) {
         if (key == null) {
-            if (arrows.remove(header) != null) {
-                header.setCompoundDrawablesRelative(null, null, null, null)
-                header.setOnClickListener(null)
-                header.isClickable = false
+            if (headerKeys.containsKey(header)) {
+                plain(header)
+                headerKeys.remove(header)
             }
             return
         }
-        val isCollapsed = collapsed.contains(key)
-        header.setOnClickListener { toggle(key) }
-        if (arrows[header] == isCollapsed) return
-        arrows[header] = isCollapsed
-        val name = if (isCollapsed) "ic_chevron_right_grey_12dp" else "ic_chevron_down_grey_12dp"
-        val id = Utils.getResId(name, "drawable")
-        val arrow = if (id == 0) null else ContextCompat.getDrawable(header.context, id)?.mutate()
-        // The header's own text color, like channel categories tint their arrow.
-        arrow?.setTint(header.currentTextColor)
-        header.compoundDrawablePadding = ThemeUi.dp(header.context, 4)
-        if (arrow != null) {
-            // The icon is 24dp, taller than the 12sp line: at that size it made the header taller, and with the text
-            // at the top of the taller row the arrow sat low. Sized to the line instead, so the header keeps Discord's
-            // height, then moved from the line's middle (descender space included) to the capitals' middle.
-            val metrics = header.paint.fontMetrics
-            val top = if (header.includeFontPadding) metrics.top else metrics.ascent
-            val bottom = if (header.includeFontPadding) metrics.bottom else metrics.descent
-            val size = Math.round(bottom - top)
-            val shift = Math.round(-capHeight(header) / 2f - (top + bottom) / 2f)
-            arrow.setBounds(0, shift, size, size + shift)
+        if (headerKeys.put(header, key) == null) {
+            header.setOnClickListener(onHeaderClick)
+            // Discord capitalizes the header with textAllCaps, which drops the chevron's span on older Android: the
+            // name is capitalized here instead.
+            header.isAllCaps = false
         }
-        header.setCompoundDrawablesRelative(arrow, null, null, null)
+        val isCollapsed = collapsed.contains(key)
+        val text = header.text ?: return
+        val shown = chevronOf(text)
+        if (shown != null && shown.collapsed == isCollapsed) return
+        val name = shown?.name ?: text.toString()
+        val color = header.currentTextColor
+        val label = labels.getOrPut("$isCollapsed|$color|$name") { label(header, name, isCollapsed, color) }
+        header.text = label
     }
 
-    /** How tall the header font's capital letters are, measured once (every header uses the same font). */
-    private var capHeightCache = 0f
+    private fun chevronOf(text: CharSequence): Chevron? {
+        if (text !is Spanned) return null
+        val spans = text.getSpans(0, text.length, Chevron::class.java)
+        return if (spans.isEmpty()) null else spans[0]
+    }
 
-    private fun capHeight(header: TextView): Float {
-        if (capHeightCache == 0f) {
-            val bounds = android.graphics.Rect()
-            header.paint.getTextBounds("H", 0, 1, bounds)
-            capHeightCache = bounds.height().toFloat()
-        }
-        return capHeightCache
+    /** "NAME" and the chevron after it. */
+    private fun label(header: TextView, name: String, isCollapsed: Boolean, color: Int): CharSequence {
+        val icon = Utils.getResId(if (isCollapsed) "ic_chevron_right_grey_12dp" else "ic_chevron_down_grey_12dp", "drawable")
+            .takeIf { it != 0 }
+            ?.let { ContextCompat.getDrawable(header.context, it)?.mutate() }
+        val locale = if (Build.VERSION.SDK_INT >= 24) header.textLocale else java.util.Locale.getDefault()
+        val upper = name.uppercase(locale)
+        if (icon == null) return upper
+        // The header's own text color, like channel categories tint their arrow.
+        icon.setTint(color)
+        val built = SpannableString("$upper ")
+        built.setSpan(Chevron(name, isCollapsed, icon, ThemeUi.dp(header.context, 4)), upper.length, upper.length + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        return built
+    }
+
+    /** Gives a header back as Discord draws it: its name without the chevron, capitalized by Discord. */
+    private fun plain(header: TextView) {
+        chevronOf(header.text ?: "")?.let { header.text = it.name }
+        header.isAllCaps = true
+        header.setOnClickListener(null)
+        header.isClickable = false
     }
 
     private fun toggle(key: String) {
         if (!collapsed.remove(key)) collapsed.add(key)
         settings.setString(COLLAPSED_KEY, collapsed.joinToString(SEPARATOR))
+        // Headers whose row doesn't change aren't bound again when the list is rebuilt, so their arrow turned only
+        // once they were scrolled away: they're redrawn here.
+        for ((header, shows) in ArrayList(headerKeys.entries)) if (shows == key) showArrow(header, key)
         rebuildPickers()
+    }
+
+    /**
+     * The chevron after a header's name, drawn over one space: as tall as the line (the icon is 24dp, more than the
+     * 12sp line) and centered on the capitals. Keeps the name it was added to, to give it back.
+     */
+    private class Chevron(val name: String, val collapsed: Boolean, private val icon: Drawable, private val gap: Int) : ReplacementSpan() {
+        private val bounds = android.graphics.Rect()
+
+        private fun size(paint: Paint) = Math.round(paint.descent() - paint.ascent())
+
+        override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?): Int {
+            if (fm != null) paint.getFontMetricsInt(fm)
+            return gap + size(paint)
+        }
+
+        override fun draw(canvas: Canvas, text: CharSequence?, start: Int, end: Int, x: Float, top: Int, y: Int, bottom: Int, paint: Paint) {
+            val size = size(paint)
+            paint.getTextBounds("H", 0, 1, bounds)
+            val middle = y - bounds.height() / 2f
+            val left = Math.round(x) + gap
+            val iconTop = Math.round(middle - size / 2f)
+            icon.setBounds(left, iconTop, left + size, iconTop + size)
+            icon.draw(canvas)
+        }
     }
 
     /**

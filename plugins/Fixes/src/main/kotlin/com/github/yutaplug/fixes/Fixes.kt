@@ -60,6 +60,8 @@ import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
+import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
+import com.github.yutaplug.fixes.securityalerts.SecurityAlertsFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
@@ -168,6 +170,8 @@ class Fixes : Plugin() {
         ViewRawFix(),
         LinkParenthesesFix(),
         SpoilerCornersFix(),
+        SecurityAlertsFix(),
+        EmptyTextGapFix(),
         TextSizeFromAppearance(),
         FriendRequestsFix(),
         SavedSettings(),

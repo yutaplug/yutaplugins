@@ -109,17 +109,25 @@ internal class StatusLineFix :
     }
 
     private fun icon(context: Context, activity: Activity): Drawable? {
-        val key = when (activity.p()) {
-            ActivityType.LISTENING -> "ic_activity_listening_24dp"
-            ActivityType.WATCHING, ActivityType.STREAMING -> "ic_videocam_white_24dp"
-            else -> "ic_controller_24dp"
+        // A Discord activity (an app played in a call or chat, like Wordle) has the EMBEDDED flag, and newer Discord
+        // gives it the Activities icon instead of the controller.
+        if (activity.p() == ActivityType.PLAYING && ((activity.g() ?: 0) and EMBEDDED) != 0) {
+            drawable(context, "ic_activities_24dp", own = true)?.let { return it }
         }
-        return icons.getOrPut(key) {
-            val own = key == "ic_activity_listening_24dp"
-            val resources = if (own) this.resources else context.resources
-            val id = if (own) resources?.getIdentifier(key, "drawable", "com.github.yutaplug.fixes") ?: 0 else Utils.getResId(key, "drawable")
-            if (id == 0 || resources == null) null else ResourcesCompat.getDrawable(resources, id, null)?.mutate()
+        return when (activity.p()) {
+            ActivityType.LISTENING -> drawable(context, "ic_activity_listening_24dp", own = true)
+            ActivityType.WATCHING, ActivityType.STREAMING ->
+                drawable(context, "ic_activity_watching_24dp", own = true) ?: drawable(context, "ic_videocam_white_24dp", own = false)
+            // Newer Discord's controller, or 126.21's if it can't be loaded.
+            else -> drawable(context, "ic_game_24dp", own = true) ?: drawable(context, "ic_controller_24dp", own = false)
         }
+    }
+
+    /** One of Fixes' own drawables ([own]) or Discord's, loaded once. */
+    private fun drawable(context: Context, key: String, own: Boolean): Drawable? = icons.getOrPut(key) {
+        val resources = if (own) this.resources else context.resources
+        val id = if (own) resources?.getIdentifier(key, "drawable", "com.github.yutaplug.fixes") ?: 0 else Utils.getResId(key, "drawable")
+        if (id == 0 || resources == null) null else ResourcesCompat.getDrawable(resources, id, null)?.mutate()
     }
 
     override fun stop(context: Context) {
@@ -147,5 +155,8 @@ internal class StatusLineFix :
     private companion object {
         /** Every activity icon's green (music, games, video), for every app (Spotify's green, from 126.21's colors). */
         const val ACTIVITY_GREEN = 0xFF1DB954.toInt()
+
+        /** `ActivityFlags.EMBEDDED`: the activity is an app running inside Discord (docs.discord.food). */
+        const val EMBEDDED = 1 shl 8
     }
 }

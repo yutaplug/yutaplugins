@@ -6,6 +6,7 @@ import android.widget.FrameLayout
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
 import com.facebook.imagepipeline.request.ImageRequestBuilder
+import b.f.g.e.s as CenterCrop
 
 /**
  * The blurred picture under a hidden spoiler's label, like desktop: a copy of the image about [WIDTH] pixels wide
@@ -28,6 +29,8 @@ internal object SpoilerPreview {
         val drawee = view ?: SimpleDraweeView(cover.context).also {
             it.tag = TAG_PREFIX
             MGImages.setRoundingParams(it, corner, false, null, null, null)
+            // Cropped, never stretched, where a cover isn't the image's shape (an embed's covers the whole embed).
+            MGImages.setScaleType(it, CenterCrop.l)
             cover.addView(it, 0, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         }
         drawee.visibility = View.VISIBLE

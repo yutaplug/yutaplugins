@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.15"
+version = "1.2.16"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,19 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.16
+        * Profile board and wish list: a Wish List tab on profiles, next to Board, with the Shop items people wish for (shown only when they have some; "Wish lists" option, on)
+        * New fix, No gap above attachments: a message with only attachments, embeds or stickers no longer leaves an empty gap under the author's name
+        * New fix, Server security alerts: AutoMod's raid alerts, when many people join or mention at once, now say what was detected and list its details instead of showing a blocked message with "null", and the security actions messages (turned on or off, raid or false alarm reported) show instead of "Message could not be loaded."
+        * Square server icons: now works on Android 11 and older, where some icons stayed circles
+        * Spoiler images: the cover is now exactly as big as the image it hides, so small images are no longer shown stretched while hidden, and the blurred preview is blurrier, like desktop
+        * Activity in status lines: music, videos and games show newer Discord's own icons, and someone playing a Discord activity, like Wordle, gets newer Discord's Activities icon instead of a controller
+        * Collapsible emoji sections: the arrow is now after the section's name, like desktop, and turns as soon as you tap the header instead of only after scrolling it away. The header pinned at the top has its arrow too, so it no longer shows two overlapping names with a cut-off arrow, and the name doesn't jump when you scroll into a section
+        * Audio player: now looks like newer Discord's. It's one compact line with a round play button, the file's name and size over a thin progress bar, the time left counting down as it plays, and the download button, on a rounder card. Voice messages show their waveform instead of "voice-message.ogg", and you can tap or drag along it to seek
+        * Audio player: each file continues where you left it, even after playing another one or changing channels, until the app restarts
+        * Audio player: new floating player, like newer Discord. While audio plays and its message isn't on screen, a small card over the app shows the file's title, where it was sent and a play/pause button with a progress ring. Tap it to go to the message, drag it to move it, or drag it off the side to close it. Its "Floating player" option (on) turns it off
+        * Audio player: playback pauses when you leave the app, like newer Discord. Turn on "Keep playing in the background" to keep listening. "Show position and length" shows 0:12 / 1:40 instead of only the time left, and the Layout tab's "Old audio player layout" still has the bigger player
+
         # 1.2.15
         * Synced favorites and recents: pictures and videos starred with "Favorite any media" are saved to your account with your favorite GIFs, like newer Discord, so they show in the GIF picker's Favorites here and on your other devices. The ones kept on this phone move there by themselves, and the Media tab is gone
 

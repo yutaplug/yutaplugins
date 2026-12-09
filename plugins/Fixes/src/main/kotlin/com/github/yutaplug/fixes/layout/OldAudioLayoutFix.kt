@@ -12,8 +12,8 @@ internal class OldAudioLayoutFix :
     Fix(
         "AudioPlayerOldLayout",
         "Old audio player layout",
-        "Shows audio files as their file card with a player bar under it, instead of newer Discord's round play " +
-            "button with the file's name under it. Needs the Audio player option on.",
+        "Shows audio files as their file card with a bigger player bar under it (play button, position, seek bar and " +
+            "length), instead of newer Discord's compact player. Needs the Audio player option on.",
     ) {
     override fun start(context: Context) {
         active = true
