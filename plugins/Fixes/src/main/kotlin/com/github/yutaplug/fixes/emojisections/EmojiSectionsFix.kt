@@ -1,12 +1,15 @@
 package com.github.yutaplug.fixes.emojisections
 
 import android.content.Context
+import android.view.MotionEvent
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import androidx.recyclerview.widget.RecyclerView
 import com.discord.utilities.mg_recycler.MGRecyclerDataPayload
+import com.discord.utilities.views.StickyHeaderItemDecoration
 import com.discord.widgets.chat.input.emoji.EmojiCategoryItem
 import com.discord.widgets.chat.input.emoji.EmojiPickerViewModel
 import com.discord.widgets.chat.input.emoji.WidgetEmojiAdapter
@@ -71,6 +74,26 @@ internal class EmojiSectionsFix :
                 showArrow(header, sectionKey(call.args[1] as MGRecyclerDataPayload))
             },
         )
+        // Discord draws the top section's header over the list and swallows taps on it (`blockClicks`), so the header
+        // pinned at the top, always Frequently Used when the picker opens, never got the tap. A tap there toggles the
+        // section whose header is pinned.
+        val blocker = Class.forName("com.discord.utilities.views.StickyHeaderItemDecoration\$blockClicks\$1")
+        patcher.patch(
+            blocker.getDeclaredMethod("onInterceptTouchEvent", RecyclerView::class.java, MotionEvent::class.java),
+            PreHook { call ->
+                val event = call.args[1] as MotionEvent
+                if (event.actionMasked != MotionEvent.ACTION_UP) return@PreHook
+                val recycler = call.args[0] as RecyclerView
+                val adapter = recycler.adapter as? WidgetEmojiAdapter ?: return@PreHook
+                try {
+                    val key = pinnedTap(call.thisObject, recycler, adapter, event) ?: return@PreHook
+                    toggle(key)
+                    call.result = true
+                } catch (e: Throwable) {
+                    logger.error("Couldn't toggle the pinned emoji section", e)
+                }
+            },
+        )
     }
 
     override fun stop(context: Context) {
@@ -84,6 +107,35 @@ internal class EmojiSectionsFix :
         rebuildPickers()
         lastStates.clear()
     }
+
+    /**
+     * The section whose pinned header [event] (a finger lifting) tapped, or null when it was a scroll or below the
+     * pinned header. [blocker] is Discord's touch listener; its decoration keeps where the finger went down.
+     */
+    private fun pinnedTap(blocker: Any, recycler: RecyclerView, adapter: WidgetEmojiAdapter, event: MotionEvent): String? {
+        val decoration = blocker.javaClass.getField("this\$0").get(blocker) as StickyHeaderItemDecoration
+        if (event.y > pinnedBottom.getFloat(decoration)) return null
+        val downX = downXField.get(decoration) as Float? ?: return null
+        val downY = downYField.get(decoration) as Float? ?: return null
+        val slop = ThemeUi.dp(recycler.context, 8)
+        if (Math.abs(event.rawX - downX) >= slop || Math.abs(event.rawY - downY) >= slop) return null
+        val first = recycler.getChildAt(0) ?: return null
+        val position = recycler.getChildAdapterPosition(first)
+        if (position == RecyclerView.NO_POSITION) return null
+        val headerAt = adapter.getHeaderPositionForItem(position) ?: return null
+        val key = sectionKey(adapter.getItem(headerAt)) ?: return null
+        // Discord's listener would have forgotten the press here too.
+        downXField.set(decoration, null)
+        downYField.set(decoration, null)
+        return key
+    }
+
+    private val pinnedBottom by lazy { decorationField("stickyHeaderBottom") }
+    private val downXField by lazy { decorationField("actionDownRawX") }
+    private val downYField by lazy { decorationField("actionDownRawY") }
+
+    private fun decorationField(name: String) =
+        StickyHeaderItemDecoration::class.java.getDeclaredField(name).apply { isAccessible = true }
 
     /** The section a header starts, or null for one that can't collapse (Discord's "available with Nitro"). */
     private fun sectionKey(item: MGRecyclerDataPayload): String? = when (item) {
@@ -161,7 +213,30 @@ internal class EmojiSectionsFix :
         // The header's own text color, like channel categories tint their arrow.
         arrow?.setTint(header.currentTextColor)
         header.compoundDrawablePadding = ThemeUi.dp(header.context, 4)
-        header.setCompoundDrawablesRelativeWithIntrinsicBounds(arrow, null, null, null)
+        if (arrow != null) {
+            // The icon is 24dp, taller than the 12sp line: at that size it made the header taller, and with the text
+            // at the top of the taller row the arrow sat low. Sized to the line instead, so the header keeps Discord's
+            // height, then moved from the line's middle (descender space included) to the capitals' middle.
+            val metrics = header.paint.fontMetrics
+            val top = if (header.includeFontPadding) metrics.top else metrics.ascent
+            val bottom = if (header.includeFontPadding) metrics.bottom else metrics.descent
+            val size = Math.round(bottom - top)
+            val shift = Math.round(-capHeight(header) / 2f - (top + bottom) / 2f)
+            arrow.setBounds(0, shift, size, size + shift)
+        }
+        header.setCompoundDrawablesRelative(arrow, null, null, null)
+    }
+
+    /** How tall the header font's capital letters are, measured once (every header uses the same font). */
+    private var capHeightCache = 0f
+
+    private fun capHeight(header: TextView): Float {
+        if (capHeightCache == 0f) {
+            val bounds = android.graphics.Rect()
+            header.paint.getTextBounds("H", 0, 1, bounds)
+            capHeightCache = bounds.height().toFloat()
+        }
+        return capHeightCache
     }
 
     private fun toggle(key: String) {

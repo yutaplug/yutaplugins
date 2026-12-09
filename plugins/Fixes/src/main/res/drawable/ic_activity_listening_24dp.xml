@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Listening: two beamed notes, for the short status line. Each shape is its own path: in one path, the note heads
+     (drawn counterclockwise) cancelled out the stems they overlap (clockwise), leaving see-through holes. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Beam -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.5,5.2 L20.5,2.2 L20.5,5 L8.5,8 Z" />
+    <!-- Stems -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M8.5,5.2 L10.3,5.2 L10.3,17 L8.5,17 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18.7,2.6 L20.5,2.6 L20.5,15 L18.7,15 Z" />
+    <!-- Note heads -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M4.1,17 a3.1,2.4 0 1,0 6.2,0 a3.1,2.4 0 1,0 -6.2,0 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M14.3,15 a3.1,2.4 0 1,0 6.2,0 a3.1,2.4 0 1,0 -6.2,0 Z" />
+</vector>

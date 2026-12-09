@@ -46,7 +46,9 @@ internal object ProfileLooks {
     fun take(text: String) {
         val userId = try {
             val json = JSONObject(text)
-            val userId = json.optJSONObject("user")?.optString("id")?.toLongOrNull() ?: return
+            val user = json.optJSONObject("user") ?: return
+            val userId = user.optString("id").toLongOrNull() ?: return
+            val styled = NameLooks.takeProfile(userId, user)
             val own = read(json.optJSONObject("user_profile"))
             looks["$userId:0"] = own
             var server: ProfileLook? = null
@@ -58,7 +60,7 @@ internal object ProfileLooks {
                 }
             }
             // One line per opened profile, so a log shows whether looks arrived when someone reports them missing.
-            logger.verbose("Profile looks: account ${describe(own)}, server ${server?.let { describe(it) } ?: "none"}")
+            logger.verbose("Profile looks: account ${describe(own)}, server ${server?.let { describe(it) } ?: "none"}, name style $styled")
             userId
         } catch (e: Exception) {
             logger.error("Couldn't read a profile's looks", e)

@@ -54,9 +54,9 @@ internal class ProfileStylesFix :
     val nameStyles = FixOption(
         "profileNameStyles",
         "Display name styles",
-        "Names in the font, colors and effect each person picked (gradient, neon, toon, pop), in chat, DMs, the " +
-            "friends list and profiles. In servers, only the font, in the role's color. Fonts download the first " +
-            "time they're needed.",
+        "Names in the font, colors and effect each person picked (gradient, neon, toon, pop) on profiles, the open " +
+            "DM's name and group member lists. In servers, only the font, in the role's color; in DM messages, the " +
+            "DM list and the friends list, only the font. Fonts download the first time they're needed.",
         true,
     )
     val roleGradients = FixOption(
@@ -78,9 +78,8 @@ internal class ProfileStylesFix :
     val fullNames = FixOption(
         "profileFullNames",
         "Full names in chat",
-        "A name above a message that's too long for its line gets the whole line (two at most), with its tags and " +
-            "time on the line under it, instead of being cut off with \"...\". Styled fonts are often wider, so they " +
-            "get cut off sooner.",
+        "A name above a message that's too long for its line is drawn a little smaller so it fits, next to its tags " +
+            "and time, instead of being cut off with \"...\". Styled fonts are often wider, so they get cut off sooner.",
         false,
     )
 
@@ -112,7 +111,10 @@ internal class ProfileStylesFix :
             running = this
         }
         patchFullNames(isOptionOn(fullNames))
-        if (isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)) patchProfiles()
+        val looks = isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)
+        // Profiles carry their person's name style too ([NameLooks.takeProfile]), for when Discord's users don't.
+        if (names || looks) ProfileResponses.listen(patcher.api, onProfile)
+        if (looks) patchProfiles()
     }
 
     override fun stop(context: Context) {
@@ -158,7 +160,10 @@ internal class ProfileStylesFix :
                 val name = row.findViewById<TextView>(chatNameId) ?: return@Hook
                 val author = entry.message.author
                 val member = entry.author
-                NamePainter.paint(name, lookOf(author, author?.id ?: 0L, member?.guildId ?: 0L) { member?.roles })
+                val guildId = member?.guildId ?: 0L
+                val look = lookOf(author, author?.id ?: 0L, guildId) { member?.roles }
+                // In DMs and groups, only the style's font: its colors and effect would stand out on every message.
+                NamePainter.paint(name, if (guildId == 0L) look?.fontOnly() else look)
             },
         )
 
@@ -214,7 +219,7 @@ internal class ProfileStylesFix :
             },
         )
 
-        // The friends list, and pending friend requests.
+        // The friends list, and pending friend requests: only the style's font, like the DM list's unopened DMs.
         patcher.patch(
             WidgetFriendsListAdapter.ItemUser::class.java.getDeclaredMethod(
                 "onConfigure",
@@ -225,7 +230,7 @@ internal class ProfileStylesFix :
                 val item = call.args[1] as? FriendsListViewModel.Item.Friend ?: return@Hook
                 val row = (call.thisObject as WidgetFriendsListAdapter.ItemUser).itemView
                 val name = row.findViewById<TextView>(friendNameId) ?: return@Hook
-                NamePainter.paint(name, styleOf(item.user, item.user.id))
+                NamePainter.paint(name, styleOf(item.user, item.user.id)?.fontOnly())
             },
         )
         patcher.patch(
@@ -238,7 +243,7 @@ internal class ProfileStylesFix :
                 val item = call.args[1] as? FriendsListViewModel.Item.PendingFriendRequest ?: return@Hook
                 val row = (call.thisObject as WidgetFriendsListAdapter.ItemPendingUser).itemView
                 val name = row.findViewById<TextView>(friendNameId) ?: return@Hook
-                NamePainter.paint(name, styleOf(item.user, item.user.id))
+                NamePainter.paint(name, styleOf(item.user, item.user.id)?.fontOnly())
             },
         )
 
@@ -315,7 +320,6 @@ internal class ProfileStylesFix :
     }
 
     private fun patchProfiles() {
-        ProfileResponses.listen(patcher.api, onProfile)
         sheets.start()
         patcher.patch(
             WidgetUserSheet::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),

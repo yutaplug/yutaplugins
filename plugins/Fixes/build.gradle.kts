@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.13"
+version = "1.2.14"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,35 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.14
+        * Voice messages: new "Hold to record" option (off) that works like Discord's newer apps. Hold the microphone button to record, let go to send, or slide left to cancel. A tap still opens the voice message sheet
+        * Hide Create Group DM: new Layout fix (off) that hides the Create Group DM button at the top of a DM's member list. Its "Also in group DMs" option hides the Add Friends to DM button in group DMs too
+        * Leave groups silently: new backport (off) that adds "Leave without notifying other members" to the Leave Group dialog, like newer Discord, so the group gets no message that you left. Its "Checked by default" option starts the checkbox checked
+        * All activities on profiles: new backport (off) that shows every activity someone has on their profile (games, Spotify, ...) with 126.21's own activity cards, instead of only the first one. Its "Show all activities" option (on) can keep the others behind a "Show more" row
+        * Activity in status lines: new backport (off) that makes the line under names in the member list, DMs and friends show a green icon with the song or game and then the custom status (♫ Song • status), like newer Discord, instead of only one of them
+        * Close DMs: Leave Group now asks with Discord's own leave dialog
+        * Collapsible emoji sections: the section header pinned at the top of the picker, like Frequently Used when it opens, now collapses when tapped too, and the arrow lines up with the name
+        * Links with parentheses: new fix (on) for links that end in a parenthesis, like Wikipedia's. They no longer lose their last ")" and open a page that doesn't exist, and in <> (no embed) they show as links instead of text with brackets
+        * Spoiler images: new fix (on) that gives hidden spoiler images rounded corners like other images, instead of square ones, and shows a smooth blurred preview of the image under the SPOILER label like desktop (its "Blur spoiler images" option). The preview is a tiny copy of the image, a few kilobytes
+        * Markdown while typing: the chat box highlights links the same way, so a link ending in a parenthesis is highlighted to its end, and a ")" around a link is left out
+        * Profile effects: names in the Modern, Monkey Bars and Mainframe styles are drawn at the size Discord draws them instead of bigger, and a styled name's line is no taller than a plain one's
+        * Profile effects: with "Full names in chat" on, a name too long for its line is now drawn a little smaller (down to 80%) so it fits next to its tags and time, instead of moving them to a second line. Names longer than that still end in "..."
+        * Profile effects: in DM and group messages and the friends list, display name styles show only their font, without their colors and effect
+        * Profile effects: display name styles now show on profiles even with Aliucord's Decorations plugin turned off, and after you open someone's profile, their style also shows in the member list and DMs
+        * Enable or disable all plugins: new fix (on) that adds Enable all plugins and Disable all plugins to the ⋮ menu of Aliucord's Plugins page, each after a confirmation listing the plugins it changes. Fixes and Aliucord's built-in plugins are left as they are, and plugins that Fixes replaces stay off
+        * Fixes' settings have a changelog button next to the filter button, which shows what's new in each version
+        * Friend nicknames: they keep showing after a restart in a DM's title bar, the chat box's "Message @..." and the names on messages, instead of only after clearing the app's cache
+        * Copy media: the Copy button in the media viewer is now solid white like the download button next to it, instead of grey
+        * Silent typing: the keyboard button keeps its "Button opacity" after "Hide the button while typing" shows it again, instead of coming back fully opaque
+        * Bot message layouts: shared Checkpoint cards (Discord's yearly recap) show in chat instead of an empty message, as a card with the voice time, messages, top server and days active in it, emojis used, top emoji and games
+        * Bot message layouts: a reply to a message that's only a layout, a Checkpoint card or buttons now says "Tap to see attachment" instead of showing no text or another message's text
+        * Square server icons: icons that were drawn without any rounding, for example by another plugin, now get square corners too instead of staying as they were
+        * Super reactions: the Super Reaction button in the emoji picker now has Discord's own Super Reaction icon, grey like the picker's other icons with no circle behind it, and white in a blue circle while it's on
+        * Call time: the time is shown like newer Discord, in green at the right of the voice channel's row
+        * Yourself in voice channels: you're greyed out when you're in the channel on another device, and you're also listed (greyed out) in its voice sheet
+        * Forum tags, Forum search and filters: the tag pickers look like newer Discord's, with the tags as chips that wrap onto more lines (a picked one is blue), and their title is no longer stuck to the left edge of the screen. When creating a post, the picker is titled Select Tags and says tags are shown in the order you pick them
+        * Forum tags: a new forum post's screen is titled New Post instead of Create Thread, its name field asks for a Title, and its tags row is now a blue Add Tag link with the picked tags shown above it
+
         # 1.2.13
         * Spaced channel names: new Layout fix (off) that shows server channel names with spaces instead of hyphens in the channel list and the chat's header, so plugin-support reads as plugin support. Only the look changes: mentions, links and channel settings keep the real name. It replaces the CleanChannels plugin
         * Forum search and filters: new backport (off) that adds a bar above a forum's posts, like newer Discord: a search box that finds posts by title, archived ones included, a Sort button (Recent Activity or Creation Time) and a Tags button that shows only posts with any or all of the tags you pick

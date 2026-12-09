@@ -67,7 +67,16 @@ internal object StyleFonts {
 
     fun has(fontId: Int) = sources.containsKey(fontId)
 
+    /**
+     * How big each font's letters are next to the file this downloads. Discord's own copies of three fonts have
+     * more units per em than the public releases (MuseoModerno 1086, Playpen Sans 1100, Orbitron 1220, against 1000)
+     * with the same outlines, so the same text size draws their letters that much smaller.
+     */
+    private val sizes = mapOf(6 to 1000f / 1086f, 13 to 1000f / 1100f, 14 to 1000f / 1220f)
+
     fun letterSpacing(fontId: Int) = spacing[fontId] ?: 0f
+
+    fun sizeScale(fontId: Int) = sizes[fontId] ?: 1f
 
     /** The font, or null while it downloads ([view] is redrawn then). Main thread only. */
     fun get(fontId: Int, view: TextView): Typeface? {

@@ -68,6 +68,7 @@ internal class V2Views(
             SEPARATOR -> separator(json)
             CONTAINER -> container(json)
             BUTTON -> button(json)
+            CHECKPOINT_CARD -> checkpointCard(json)
             else -> null // the newer selects: not drawn yet
         }
         view?.tag = view?.tag ?: OURS
@@ -243,6 +244,16 @@ internal class V2Views(
         card.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             val end = Utils.getResId("chat_cell_horizontal_spacing_padding", "dimen")
             marginEnd = if (end != 0) context.resources.getDimensionPixelSize(end) else dp(16)
+        }
+        return card
+    }
+
+    /** A shared Checkpoint (yearly recap), as an embed card ([CheckpointCard]), off the screen's edge like embeds. */
+    private fun checkpointCard(json: JSONObject): View? {
+        val card = CheckpointCard(context).build(json) ?: return null
+        (card.layoutParams as? LinearLayout.LayoutParams)?.let { params ->
+            val end = Utils.getResId("chat_cell_horizontal_spacing_padding", "dimen")
+            params.marginEnd = if (end != 0) context.resources.getDimensionPixelSize(end) else dp(16)
         }
         return card
     }
@@ -499,6 +510,7 @@ internal class V2Views(
         const val FILE = 13
         const val SEPARATOR = 14
         const val CONTAINER = 17
+        const val CHECKPOINT_CARD = 20
 
         private val experimentsCompanion by lazy {
             BotComponentExperiments::class.java.getField("Companion").get(null) as BotComponentExperiments.Companion

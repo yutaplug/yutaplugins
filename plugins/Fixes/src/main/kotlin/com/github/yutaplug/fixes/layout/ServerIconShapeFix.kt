@@ -25,8 +25,9 @@ import b.f.g.f.c as Rounding
  * the Direct Messages button, folders and the small icons in them, and the Favorites star, square corners of a chosen
  * roundness (newer Discord's by default), whether selected or not.
  *
- * Every row the server list binds is gone over afterwards: images rounded by Fresco get new corners (keeping the
- * overlay color they're rounded with, so animated icons still look right), and circle or rounded-square backgrounds
+ * Every row the server list binds is gone over afterwards: images get new corners (keeping the overlay color Fresco
+ * rounds them with, so animated icons still look right; an image found unrounded is clipped instead), and circle or
+ * rounded-square backgrounds
  * (Discord's shape drawables) become rectangles with the same corners. Smaller icons get proportionally smaller corners.
  */
 internal class ServerIconShapeFix :
@@ -77,6 +78,7 @@ internal class ServerIconShapeFix :
 
     override fun start(context: Context) {
         iconSize = context.resources.getDimensionPixelSize(Utils.getResId("avatar_size_large", "dimen"))
+        loggedUnrounded = false
         patcher.patch(
             WidgetGuildListAdapter::class.java.getDeclaredMethod("onBindViewHolder", GuildListViewHolder::class.java, Int::class.javaPrimitiveType),
             // Highest priority: its after-part runs last, after other fixes drew their own rows (and even if one of
@@ -184,28 +186,43 @@ internal class ServerIconShapeFix :
     }
 
     /**
-     * New corners for an image Fresco rounds; images it doesn't round are left alone. Rows are reused for other
-     * servers, and Discord sets an icon's rounding again on each bind (in a folder it's another color), so what's
-     * kept to give back is always Discord's latest, never one from the server shown in the row before.
+     * New corners for an icon. Rows are reused for other servers, and Discord sets an icon's rounding again on each
+     * bind (in a folder it's another color), so what's kept to give back is always Discord's latest, never one from
+     * the server shown in the row before.
+     *
+     * Discord rounds every icon in these rows, but an icon found with no rounding at all (another plugin may draw it
+     * differently) still gets corners, clipped from the image itself, and is given back unrounded.
      */
     private fun reround(image: SimpleDraweeView, radius: Float) {
         val hierarchy = image.hierarchy ?: return
-        val current = hierarchy.c ?: return
+        val current: Rounding? = hierarchy.c
         val known = images[image]
-        val discords = if (known != null && current === known.ours) known.discords else current
-        val corners = current.c
-        if (current === known?.ours && corners != null && corners.isNotEmpty() && corners[0] == radius) return
+        val stillOurs = known != null && current != null && current === known.ours
+        if (stillOurs) {
+            val corners = current.c
+            if (corners != null && corners.isNotEmpty() && corners[0] == radius) return
+        }
+        val discords = if (stillOurs) known.discords else current
+        // Fresco's default method: corners clipped from the image, for an icon Discord didn't round.
         val rounding = Rounding.a(radius)
-        // Same method, overlay color and border as Discord's.
-        rounding.a = discords.a
-        rounding.d = discords.d
-        rounding.e = discords.e
-        rounding.f = discords.f
-        rounding.g = discords.g
-        rounding.h = discords.h
+        if (discords != null) {
+            // Same method, overlay color and border as Discord's.
+            rounding.a = discords.a
+            rounding.d = discords.d
+            rounding.e = discords.e
+            rounding.f = discords.f
+            rounding.g = discords.g
+            rounding.h = discords.h
+        } else if (!loggedUnrounded) {
+            loggedUnrounded = true
+            logger.info("A server icon had no rounding; giving it corners anyway")
+        }
         hierarchy.s(rounding)
         images[image] = Rerounded(discords, rounding)
     }
+
+    /** Whether [reround] has logged finding an icon with no rounding, once per start, for reports. */
+    private var loggedUnrounded = false
 
     /**
      * A circle or rounded-square background made a rectangle with [radius] corners. What it was is kept to give it
@@ -244,7 +261,8 @@ internal class ServerIconShapeFix :
         if (radii != null) background.cornerRadii = radii else background.cornerRadius = before.radius
     }
 
-    private class Rerounded(val discords: Rounding, val ours: Rounding)
+    /** [discords] is null for an icon Discord drew unrounded. */
+    private class Rerounded(val discords: Rounding?, val ours: Rounding)
 
     private class Reshaped(val shape: Int, val radius: Float, val radii: FloatArray?)
 }

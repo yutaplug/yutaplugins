@@ -3,7 +3,6 @@ package com.github.yutaplug.fixes.superreactions
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
-import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.util.TypedValue
 import android.view.View
@@ -377,7 +376,7 @@ internal class SuperReactionsFix :
             val id = own.getIdentifier("ic_super_reaction_24dp", "drawable", "com.github.yutaplug.fixes")
             if (id == 0) null else ResourcesCompat.getDrawable(own, id, null)?.mutate()
         } ?: return
-        // Like newer Discord's: a round button the search bar's color, with the face; Nitro's gradient when on.
+        // Like newer Discord's: the bare icon, grey like the picker's other icons; when on, white in a blue circle.
         val button = ImageView(context).apply {
             setImageDrawable(icon)
             scaleType = ImageView.ScaleType.CENTER_INSIDE
@@ -385,18 +384,19 @@ internal class SuperReactionsFix :
             setPadding(inset, inset, inset, inset)
             tag = TOGGLE_TAG
         }
-        val offFill = ThemeUi.color(context, "colorBackgroundTertiary", Color.DKGRAY)
-        val offIcon = ThemeUi.color(context, "colorHeaderPrimary", Color.WHITE)
+        // The grey of the picker's own icons.
+        val offIcon = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+        val brand = Utils.getResId("brand_new", "color")
+        val blue = if (brand != 0) context.getColor(brand) else Color.rgb(0x58, 0x65, 0xF2)
         val ripple = ThemeUi.color(context, "colorBackgroundModifierActive", Color.argb(0x40, 0x80, 0x80, 0x80))
 
         fun draw() {
             val on = superSheets[sheet] == true
-            val circle = if (on) {
-                GradientDrawable(GradientDrawable.Orientation.TL_BR, NITRO_GRADIENT)
-            } else {
-                GradientDrawable().apply { setColor(offFill) }
-            }
-            circle.shape = GradientDrawable.OVAL
+            // Off, borderless, so only a tap shows a circle.
+            val circle = if (on) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL
+                setColor(blue)
+            } else null
             button.background = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(ripple), circle, null)
             button.imageTintList = ColorStateList.valueOf(if (on) Color.WHITE else offIcon)
             button.contentDescription = if (on) "Super Reaction: on" else "Super Reaction: off"
@@ -499,9 +499,6 @@ internal class SuperReactionsFix :
     private companion object {
         /** Discord's Nitro pink, for super reactions without a vivid color. */
         val DEFAULT_COLOR = BurstLook.NITRO_PINK
-
-        /** Nitro's purple-to-pink gradient, for the picker's button when on. */
-        val NITRO_GRADIENT = intArrayOf(Color.rgb(0x8F, 0x47, 0xD0), Color.rgb(0xD1, 0x48, 0xB4))
 
         const val TOGGLE_TAG = "FixesSuperReactionButton"
 

@@ -90,11 +90,16 @@ internal class SilentTypingFix :
     }
 
     override fun onChoiceChanged(choice: FixChoice) {
-        val alpha = buttonAlpha()
-        for (ref in buttons) ref.get()?.alpha = alpha
+        val alpha = iconAlpha()
+        for (ref in buttons) ref.get()?.imageAlpha = alpha
     }
 
-    private fun buttonAlpha(): Float = (choiceOf(opacityChoice).toIntOrNull() ?: 100) / 100f
+    /**
+     * The opacity, for the button's icon (0-255). It's the icon's and not the view's: the chat box animates its
+     * buttons in and out (`animateLayoutChanges`), and fading the button back in when "Hide the button while
+     * typing" showed it again set the view's alpha to 1, so it came back fully opaque.
+     */
+    private fun iconAlpha(): Int = Math.round((choiceOf(opacityChoice).toIntOrNull() ?: 100) * 255 / 100f)
 
     /** Whether typing is hidden right now. Only the button turns it off; without it, it's always on. */
     private val silent get() = !isOptionOn(buttonOption) || settings.getBool(SILENT_KEY, true)
@@ -198,7 +203,7 @@ internal class SilentTypingFix :
         button.minimumHeight = 0
         // Before the emoji button. Its own padding is the gap between them; a little on the outer side.
         button.setPaddingRelative(ThemeUi.dp(context, 4), ThemeUi.dp(context, 8), 0, ThemeUi.dp(context, 8))
-        button.alpha = buttonAlpha()
+        button.imageAlpha = iconAlpha()
         button.setOnClickListener { view ->
             val now = !silent
             settings.setBool(SILENT_KEY, now)
@@ -229,7 +234,8 @@ internal class SilentTypingFix :
     }
 
     private fun showState(button: ImageView) {
-        val icon = ContextCompat.getDrawable(button.context, Utils.getResId("ic_keyboard_24dp", "drawable")) ?: return
+        // Its own copy: the button sets its opacity on the icon, which would otherwise reach every keyboard icon.
+        val icon = ContextCompat.getDrawable(button.context, Utils.getResId("ic_keyboard_24dp", "drawable"))?.mutate() ?: return
         val on = silent
         val color = ThemeUi.color(button.context, "flexInputIconColor", 0xFFB9BBBE.toInt())
         button.setImageDrawable(if (on) Slashed(icon, ThemeUi.dp(button.context, 2).toFloat(), color) else icon)

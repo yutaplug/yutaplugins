@@ -57,6 +57,12 @@ import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
 import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
+import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
+import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
+import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
+import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
+import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
+import com.github.yutaplug.fixes.statusline.StatusLineFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
@@ -143,6 +149,7 @@ import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
+import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
@@ -159,6 +166,8 @@ class Fixes : Plugin() {
         VoiceFix(),
         NewBadgesFix(),
         ViewRawFix(),
+        LinkParenthesesFix(),
+        SpoilerCornersFix(),
         TextSizeFromAppearance(),
         FriendRequestsFix(),
         SavedSettings(),
@@ -200,6 +209,7 @@ class Fixes : Plugin() {
         ForumPostSwipe(),
         InAppPopupsFix(),
         PluginsFilterFix(),
+        AllPluginsToggleFix(),
         TapTargetsFix(),
         DebugPageSwapFix(),
         RoleHeaderNames(),
@@ -216,6 +226,9 @@ class Fixes : Plugin() {
         ComponentsV2Fix(),
         FormsFix(),
         GameMentionsFix(),
+        SilentLeaveFix(),
+        ProfileActivitiesFix(),
+        StatusLineFix(),
         TimeMention(),
         AltText(),
         ForumTagsFix(),
@@ -296,6 +309,7 @@ class Fixes : Plugin() {
         HideGiftButtonFix(),
         HideInviteButtonFix(),
         HideMemberListInviteFix(),
+        HideCreateGroupDmFix(),
         ReactionsSheetFix(),
         HideFindFriendsFix(),
         OldAudioLayoutFix(),

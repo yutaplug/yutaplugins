@@ -69,11 +69,14 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
         }
         addView(View(context, null, 0, R.i.UiKit_Settings_Divider).apply { layoutParams = LinearLayout.LayoutParams(-1, 1) })
         // The button's options, also on the fix's options page. With the button hidden, /voice opens this sheet.
+        val hold = toggle(context, fix.holdOption)
         val inside = toggle(context, fix.insideOption)
         val hidden = toggle(context, fix.hiddenOption)
+        hold.isEnabled = !hidden.isChecked
         inside.isEnabled = !hidden.isChecked
         hidden.setOnCheckedListener { on ->
             fix.setOption(fix.hiddenOption, on)
+            hold.isEnabled = !on
             inside.isEnabled = !on
         }
     }
@@ -95,7 +98,7 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
                 Utils.showToast("Discord needs the microphone permission to record")
                 return@withMicrophone
             }
-            val active = VoiceRecorder(tempFile())
+            val active = VoiceRecorder(newRecordingFile())
             try {
                 active.start()
             } catch (e: Throwable) {
@@ -160,7 +163,7 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
 
     private fun convert(uri: Uri) {
         showWorking("Converting…")
-        val file = tempFile()
+        val file = newRecordingFile()
         Utils.threadPool.execute {
             val result = runCatching { AudioFileConverter.convert(Utils.appContext, uri, file) }
             main.post {
@@ -233,16 +236,6 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
     // endregion
 
     // region views
-
-    /**
-     * Where a recording is written until it's sent. Not in the cache folder: Android deletes cache files by itself
-     * when it wants space, sometimes while one was being recorded, and the upload then found no file.
-     */
-    private fun tempFile(): File {
-        val dir = File(Utils.appContext.filesDir, "fixes-voice").apply { mkdirs() }
-        dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 60 * 60_000L) it.delete() }
-        return File(dir, "voice-${System.currentTimeMillis()}")
-    }
 
     private fun header(context: Context, text: String) {
         addView(
@@ -343,6 +336,16 @@ internal class VoiceSheet(private val fix: VoiceMessagesFix, private val channel
 
     companion object {
         private const val TAG = "FixesVoiceMessage"
+
+        /**
+         * Where a recording is written until it's sent. Not in the cache folder: Android deletes cache files by itself
+         * when it wants space, sometimes while one was being recorded, and the upload then found no file.
+         */
+        fun newRecordingFile(): File {
+            val dir = File(Utils.appContext.filesDir, "fixes-voice").apply { mkdirs() }
+            dir.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 60 * 60_000L) it.delete() }
+            return File(dir, "voice-${System.currentTimeMillis()}")
+        }
 
         fun clock(seconds: Double): String {
             val whole = seconds.toInt()
