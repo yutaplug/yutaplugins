@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.profilestyles
 
 import com.discord.stores.StoreStream
 import com.discord.utilities.guilds.RoleUtils
+import org.json.JSONObject
 import java.lang.reflect.Field
 import java.lang.reflect.Method
 import java.util.Collections
@@ -12,6 +13,10 @@ import java.util.Collections
  * Display name styles come from Aliucord, which adds `displayNameStyles` to Discord's user classes (a getter on the
  * models, a field on the API user) and has Gson read `display_name_styles` into it. They're read by reflection: the
  * compile-time Discord jar doesn't have them, and an old Aliucord on the phone may not either.
+ *
+ * Only API users get the field from Gson. Aliucord's Decorations core plugin copies it into the users Discord keeps
+ * (the user store, a profile's user), so with Decorations turned off they never have one. Styles are therefore also
+ * taken from each opened profile's response ([takeProfile]) and used for that person when Discord's users have none.
  */
 internal object NameLooks {
     /** How to read the style from each user class: a getter or a field, or nothing (null). */
@@ -38,8 +43,45 @@ internal object NameLooks {
         return look
     }
 
-    /** The look of a user by id, from Discord's user store. */
-    fun ofUserId(userId: Long): NameLook? = ofUser(StoreStream.getUsers().users[userId])
+    /** Styles read from opened profiles, by user id, the most recently opened kept. */
+    private val fromProfiles: MutableMap<Long, NameLook> = Collections.synchronizedMap(
+        object : LinkedHashMap<Long, NameLook>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, NameLook>?) = size > 300
+        },
+    )
+
+    /** The look of a user by id, from Discord's user store, or else from their profile if it was opened. */
+    fun ofUserId(userId: Long): NameLook? = ofUser(StoreStream.getUsers().users[userId]) ?: fromProfiles[userId]
+
+    /**
+     * Keeps the style of a profile response's `user` ([user], with its id). Runs on the response's thread, before
+     * Discord reads the profile, so the header already finds it when it shows the loaded profile.
+     *
+     * Returns a few words for the profile's log line: whether it has a style, and whether Discord's own user has it
+     * too (without it, Aliucord's Decorations plugin is likely off, and only this copy shows the style).
+     */
+    fun takeProfile(userId: Long, user: JSONObject): String {
+        val style = user.optJSONObject("display_name_styles")
+        val look = style?.let { json ->
+            val list = json.optJSONArray("colors")
+            val colors = IntArray(list?.length() ?: 0)
+            var index = 0
+            while (index < colors.size) {
+                colors[index] = list!!.optInt(index) or OPAQUE
+                index++
+            }
+            build(json.optInt("font_id"), json.optInt("effect_id"), colors)
+        }
+        // A profile without a style replaces one kept from before: they may have removed it.
+        if (look != null) fromProfiles[userId] = look else fromProfiles.remove(userId)
+        if (look == null) return if (style == null) "none" else "unreadable"
+        val inDiscord = try {
+            ofUser(StoreStream.getUsers().users[userId]) != null
+        } catch (_: Throwable) {
+            false
+        }
+        return if (inDiscord) "yes" else "yes (only in the profile)"
+    }
 
     private fun styleOf(user: Any): Any? {
         val type = user.javaClass
@@ -90,14 +132,16 @@ internal object NameLooks {
             val effect = (effectOf!!.invoke(style) as? Number)?.toInt() ?: 0
             val list = colorsOf!!.invoke(style) as? List<*>
             val colors = list?.mapNotNull { (it as? Number)?.toInt()?.or(OPAQUE) }?.toIntArray()
-            // No colors: only a font.
-            if (colors == null || colors.isEmpty()) {
-                return if (StyleFonts.has(font)) NameLook(font, 0, intArrayOf()) else null
-            }
-            return NameLook(font, effect, colors)
+            return build(font, effect, colors ?: IntArray(0))
         } catch (_: Throwable) {
             return null
         }
+    }
+
+    /** A style's look; with no colors, only its font (null when that isn't a known one either). */
+    private fun build(font: Int, effect: Int, colors: IntArray): NameLook? {
+        if (colors.isEmpty()) return if (StyleFonts.has(font)) NameLook(font, 0, IntArray(0)) else null
+        return NameLook(font, effect, colors)
     }
 
     /** The gradient of the role that colors a member's name: their highest role that has a color. */
@@ -118,6 +162,7 @@ internal object NameLooks {
 
     fun clear() {
         made.clear()
+        fromProfiles.clear()
         synchronized(readers) { readers.clear() }
     }
 

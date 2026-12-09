@@ -1,10 +1,7 @@
 package com.github.yutaplug.fixes.forumtag
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
 import androidx.fragment.app.FragmentManager
 import com.aliucord.Http
 import com.aliucord.Utils
@@ -13,7 +10,6 @@ import com.aliucord.views.Button
 import com.aliucord.widgets.BottomSheet
 import com.aliucord.wrappers.ChannelWrapper
 import com.discord.stores.StoreStream
-import com.discord.views.CheckedSetting
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -44,31 +40,21 @@ class ForumTagSheet : BottomSheet() {
             drafts[forumId]?.let { picked.addAll(it) }
         }
 
-        // The title of Discord's channel and thread sheets.
-        val header = LayoutInflater.from(context)
-            .inflate(Utils.getResId("widget_channels_list_item_thread_actions", "layout"), linearLayout, false)
-            .findViewById<TextView>(Utils.getResId("channels_list_item_thread_actions_title", "id"))
-        (header.parent as? ViewGroup)?.removeView(header)
-        header.text = if (threadId != 0L) "Change Tags" else "Tags"
-        addView(header)
-
-        for (tag in tags) {
-            val id = tag.c()
-            val label = listOfNotNull(tag.b(), tag.d()).joinToString(" ")
-            val box = Utils.createCheckedSetting(context, CheckedSetting.ViewType.CHECK, label, null)
-            box.isChecked = id in picked
-            box.setOnCheckedListener { checked ->
-                if (!checked) {
-                    picked.remove(id)
-                } else if (picked.size >= MAX_TAGS) {
-                    box.isChecked = false
-                    Utils.showToast("A post can have up to $MAX_TAGS tags")
-                } else {
-                    picked.add(id)
+        val select = Utils.getResId(if (threadId != 0L) "forum_tag_post_edit" else "forum_tag_post_select", "string")
+        addView(TagChips.title(context, linearLayout, if (select != 0) context.getString(select) else "Select Tags"))
+        addView(TagChips.subtitle(context, "Tags will be displayed in the order you select them"))
+        addView(
+            TagChips.group(context, tags, picked) { id, on ->
+                when {
+                    !on -> picked.remove(id).let { true }
+                    picked.size >= MAX_TAGS -> {
+                        Utils.showToast("A post can have up to $MAX_TAGS tags")
+                        false
+                    }
+                    else -> picked.add(id).let { true }
                 }
-            }
-            addView(box)
-        }
+            },
+        )
 
         addView(
             Button(context).apply {

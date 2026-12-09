@@ -1,69 +1,36 @@
 package com.github.yutaplug.fixes.profilestyles
 
 import android.text.Layout
-import android.text.TextUtils
+import android.text.TextPaint
+import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
-import com.github.yutaplug.fixes.ThemeUi
 
 /**
  * "Full names in chat": a name above a message that doesn't fit next to what follows it (Aliucord's server tag, the
- * role icon, the bot tag, the time) gets the whole line, wrapping onto a second one if it needs to, and what
- * followed it moves to the line under it. Names that fit are left as Discord lays them out.
+ * role icon, the bot tag, the time) is drawn a little smaller, down to [MIN_SCALE] of its size, so it fits on its
+ * line instead of ending in "...". Everything stays on one line; a name too long even at the smallest size still
+ * ends in "...". Names that fit keep Discord's size.
  *
- * The header is one horizontal chain, so the name only ever had the space left of the others: wrapping in place
- * broke it into short lines, and shrinking it still cut long names off. Here the chain is split after the name by
- * changing the views' own constraints (never with a `ConstraintSet`, which throws on views without an id), found by
- * following the chain from the name, so views other plugins put into it (like Aliucord's server tag) move too.
- * Every changed value is saved first and put back when the row shows a name that fits.
+ * The header is one horizontal chain, so the name has the space its line leaves after the views around it (found
+ * by following the chain from the name, so views other plugins put into it, like Aliucord's server tag, count too).
+ * The size is worked out from the name's width at its normal size, so resizing it never changes the answer and a row
+ * doesn't flip back and forth.
  *
- * One per header, kept as the name's tag and listening to the header's layout (the views hold it, never the other way
- * round). Whether a name fits is worked out from the widths of its text and of the views in its line, the same in
- * both layouts, so a row never flips back and forth.
+ * One per name, kept as the name's tag and listening to the header's layout (the views hold it, never the other way
+ * round).
  */
 internal class NameFit private constructor(private val name: TextView) : View.OnLayoutChangeListener {
-    /** One view's constraints as they were before the split, to put back. */
-    private class Saved(val view: View, params: ConstraintLayout.LayoutParams) {
-        val startToEnd = params.startToEnd
-        val startToStart = params.startToStart
-        val endToStart = params.endToStart
-        val endToEnd = params.endToEnd
-        val topToTop = params.topToTop
-        val topToBottom = params.topToBottom
-        val bottomToBottom = params.bottomToBottom
-        val baselineToBaseline = params.baselineToBaseline
-        val marginStart = params.marginStart
-        val topMargin = params.topMargin
-        val height = params.height
-        val chainStyle = params.horizontalChainStyle
-        val bias = params.horizontalBias
-
-        fun restore() {
-            val params = view.layoutParams as? ConstraintLayout.LayoutParams ?: return
-            params.startToEnd = startToEnd
-            params.startToStart = startToStart
-            params.endToStart = endToStart
-            params.endToEnd = endToEnd
-            params.topToTop = topToTop
-            params.topToBottom = topToBottom
-            params.bottomToBottom = bottomToBottom
-            params.baselineToBaseline = baselineToBaseline
-            params.marginStart = marginStart
-            params.topMargin = topMargin
-            params.height = height
-            params.horizontalChainStyle = chainStyle
-            params.horizontalBias = bias
-            view.layoutParams = params
-        }
-    }
+    /** Discord's size for the name, in pixels; what it's shrunk from and given back. */
+    private val normalSize = name.textSize
 
     private var enabled = false
 
-    /** While split: every changed view's constraints from before, the name's first. Empty when not split. */
-    private val saved = ArrayList<Saved>()
+    /** Measures the name at its normal size; main thread only. */
+    private val measure = TextPaint()
 
     override fun onLayoutChange(
         v: View,
@@ -77,9 +44,8 @@ internal class NameFit private constructor(private val name: TextView) : View.On
         oldBottom: Int,
     ) {
         if (!enabled || checkPosted) return
-        if (wantedChange() == null) return
-        // Not from inside the layout pass: a layout asked for while the list lays out its rows is dropped, which
-        // left the name wrapped in its old one-line space with the tags not moved.
+        if (wantedSize() == name.textSize) return
+        // Not from inside the layout pass: a layout asked for while the list lays out its rows can be dropped.
         checkPosted = true
         name.post(check)
     }
@@ -89,40 +55,35 @@ internal class NameFit private constructor(private val name: TextView) : View.On
     private val check = Runnable {
         checkPosted = false
         if (!enabled) return@Runnable
-        val header = name.parent as? ConstraintLayout ?: return@Runnable
-        when (wantedChange()) {
-            true -> split(header)
-            false -> join()
-            null -> {}
-        }
+        val size = wantedSize()
+        if (size != name.textSize) name.setTextSize(TypedValue.COMPLEX_UNIT_PX, size)
     }
 
-    /** True to split the line, false to put it back together, null to leave it. */
-    private fun wantedChange(): Boolean? {
-        val header = name.parent as? ConstraintLayout ?: return null
-        val room = header.width - header.paddingLeft - header.paddingRight
-        if (room <= 0) return null
-        val split = saved.isNotEmpty()
-        val fits = neededWidth(header) <= room
-        return if (fits && split) false else if (!fits && !split) true else null
-    }
-
-    /** The views after the name in its line, following the chain; while split, the ones moved to the second line. */
-    private fun following(header: ConstraintLayout): List<View> {
-        if (saved.isNotEmpty()) {
-            val moved = ArrayList<View>(saved.size)
-            var i = 1
-            while (i < saved.size) moved.add(saved[i++].view)
-            return moved
-        }
-        val found = ArrayList<View>()
+    /** The name's size for its line: normal when it fits, else as small as it needs, but no smaller than the minimum. */
+    private fun wantedSize(): Float {
+        val header = name.parent as? ConstraintLayout ?: return normalSize
+        val line = header.width - header.paddingLeft - header.paddingRight
+        if (line <= 0) return name.textSize
+        var others = 0
+        header.findViewById<View>(mutedId)?.let { others += widthWithMargins(it) }
         var current: View = name
-        while (found.size < MAX_CHAIN) {
+        var steps = 0
+        while (steps++ < MAX_CHAIN) {
             val next = nextInChain(header, current) ?: break
-            found.add(next)
+            others += widthWithMargins(next)
             current = next
         }
-        return found
+        val params = name.layoutParams as? ViewGroup.MarginLayoutParams
+        val room = line - others - name.totalPaddingLeft - name.totalPaddingRight -
+            (params?.marginStart ?: 0) - (params?.marginEnd ?: 0)
+        if (room <= 0) return normalSize
+        measure.set(name.paint)
+        measure.textSize = normalSize
+        val needed = Layout.getDesiredWidth(name.text, measure)
+        if (needed <= room) return normalSize
+        // A hair under the exact fit: widths don't scale exactly with the size (hinting, rounding).
+        val scale = Math.max(MIN_SCALE, room / needed * 0.98f)
+        return normalSize * scale
     }
 
     private fun nextInChain(header: ConstraintLayout, view: View): View? {
@@ -137,93 +98,26 @@ internal class NameFit private constructor(private val name: TextView) : View.On
         return null
     }
 
-    /** The width the name's line needs in Discord's own layout: the views before the name, the name, and after it. */
-    private fun neededWidth(header: ConstraintLayout): Float {
-        var total = Layout.getDesiredWidth(name.text, name.paint) + name.totalPaddingLeft + name.totalPaddingRight
-        val nameParams = name.layoutParams as? ViewGroup.MarginLayoutParams
-        if (nameParams != null) total += nameParams.marginStart + nameParams.marginEnd
-        // The timeout icon before the name.
-        header.findViewById<View>(mutedId)?.let { total += widthWithMargins(it, null) }
-        val moved = saved.isNotEmpty()
-        for (view in following(header)) {
-            val savedStart = if (moved) saved.firstOrNull { it.view === view }?.marginStart else null
-            total += widthWithMargins(view, savedStart)
-        }
-        return total
-    }
-
-    private fun widthWithMargins(view: View, startMargin: Int?): Int {
+    private fun widthWithMargins(view: View): Int {
         if (view.visibility == View.GONE) return 0
         val params = view.layoutParams as? ViewGroup.MarginLayoutParams
-        return view.width + (startMargin ?: params?.marginStart ?: 0) + (params?.marginEnd ?: 0)
+        return view.width + (params?.marginStart ?: 0) + (params?.marginEnd ?: 0)
     }
 
-    private fun split(header: ConstraintLayout) {
-        val after = following(header)
-        if (after.isEmpty()) return
-        val nameParams = name.layoutParams as? ConstraintLayout.LayoutParams ?: return
-        val unset = ConstraintLayout.LayoutParams.UNSET
-        val parent = ConstraintLayout.LayoutParams.PARENT_ID
-        val gap = ThemeUi.dp(name.context, 2)
-
-        saved.add(Saved(name, nameParams))
-        nameParams.endToStart = unset
-        nameParams.endToEnd = parent
-        name.layoutParams = nameParams
-        name.setSingleLine(false)
-        name.maxLines = 2
-        name.ellipsize = TextUtils.TruncateAt.END
-
-        for ((index, view) in after.withIndex()) {
-            val params = view.layoutParams as? ConstraintLayout.LayoutParams ?: continue
-            saved.add(Saved(view, params))
-            if (index == 0) {
-                // It starts the second line's chain now, packed to the start like the first line's.
-                params.startToEnd = unset
-                params.startToStart = parent
-                params.marginStart = 0
-                params.horizontalChainStyle = ConstraintLayout.LayoutParams.CHAIN_PACKED
-                params.horizontalBias = 0f
-            }
-            when {
-                // Lined up with the name's text (the time): now centered on the second line.
-                params.baselineToBaseline == name.id -> {
-                    params.baselineToBaseline = unset
-                    params.topToBottom = name.id
-                    params.bottomToBottom = parent
-                    params.topMargin = gap
-                }
-                // Centered on the line (Aliucord's server tag), or kept at its bottom (the role icon): now below
-                // the name. A view as tall as the header would cover both lines, so it takes the second one only.
-                params.topToTop == parent || (params.topToTop == unset && params.topToBottom == unset && params.bottomToBottom == parent) -> {
-                    params.topToTop = unset
-                    params.topToBottom = name.id
-                    params.bottomToBottom = parent
-                    params.topMargin = gap
-                    if (params.height == ViewGroup.LayoutParams.MATCH_PARENT) params.height = 0
-                }
-                // Lined up with another view in the line (the bot tag, with the role icon): follows it down.
-            }
-            view.layoutParams = params
-        }
-    }
-
-    private fun join() {
-        // In reverse, so the name (first) is the last one put back.
-        var i = saved.size - 1
-        while (i >= 0) saved[i--].restore()
-        saved.clear()
-        name.setSingleLine(true)
-        name.ellipsize = TextUtils.TruncateAt.END
+    private fun giveBack() {
+        if (name.textSize != normalSize) name.setTextSize(TypedValue.COMPLEX_UNIT_PX, normalSize)
     }
 
     companion object {
+        /** The smallest a name is drawn, next to its normal size. */
+        private const val MIN_SCALE = 0.8f
+
         /** A guard against a chain that loops back; the header has five views in its line. */
         private const val MAX_CHAIN = 10
 
         private val mutedId by lazy { Utils.getResId("chat_list_adapter_item_communication_disabled_icon", "id") }
 
-        /** After a name was set: lays it out to show in full when [fit], otherwise puts Discord's layout back. */
+        /** After a name was set: sizes it to fit its line when [fit], otherwise gives it Discord's size back. */
         fun apply(name: TextView, fit: Boolean) {
             val key = TagKeys.nameFit
             if (key == 0) return
@@ -233,13 +127,20 @@ internal class NameFit private constructor(private val name: TextView) : View.On
                 fitter = NameFit(name)
                 name.setTag(key, fitter)
                 // On the header, not the name: the header calls it once all its views are laid out, so the time and
-                // tags have their new widths. The name is laid out before them, and other plugins (Pronouns in
-                // chat, Timezones) make the time much longer, so deciding there used the old, shorter width.
+                // tags have their new widths (other plugins, like Pronouns in chat and Timezones, make the time much
+                // longer).
                 (name.parent as ViewGroup).addOnLayoutChangeListener(fitter)
             }
             fitter.enabled = fit
-            // Off: back to Discord's layout. On: checked again at the next layout, with this row's name.
-            if (!fit && fitter.saved.isNotEmpty()) fitter.join()
+            if (!fit) {
+                fitter.giveBack()
+                return
+            }
+            // This row's name, checked at the next layout; a reused row starts from the normal size.
+            if (!fitter.checkPosted) {
+                fitter.checkPosted = true
+                name.post(fitter.check)
+            }
         }
     }
 }

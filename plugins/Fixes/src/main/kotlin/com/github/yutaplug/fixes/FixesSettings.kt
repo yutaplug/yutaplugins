@@ -19,6 +19,7 @@ import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
+import com.aliucord.utils.ChangelogUtils
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.views.CheckedSetting
 import com.discord.views.SearchInputView
@@ -85,6 +86,42 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         SHOW_ON -> fix.disabledReason == null && plugin.isFixActive(fix)
         SHOW_OFF -> fix.disabledReason != null || !plugin.isFixActive(fix)
         else -> true
+    }
+
+    /**
+     * A changelog button in the header, left of the filter button: the history icon of Aliucord's plugin cards,
+     * opening the same changelog screen they do (Fixes' changelog, with a GitHub link at the bottom).
+     */
+    private fun addChangelogButton() {
+        val menu = headerBar.menu
+        menu.findItem(CHANGELOG_ITEM)?.let { menu.removeItem(CHANGELOG_ITEM) }
+        val manifest = plugin.manifest
+        val changelog = manifest.changelog ?: return
+        if (changelog.trim().isEmpty()) return
+        val item = menu.add(android.view.Menu.NONE, CHANGELOG_ITEM, android.view.Menu.NONE, "Changelog")
+        item.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        val context = linearLayout.context
+        val tint = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+        item.icon = DrawableCompat.getDrawable(context, com.lytefast.flexinput.R.e.ic_history_white_24dp, tint)
+        item.setOnMenuItemClickListener {
+            val activity = hostActivity() ?: return@setOnMenuItemClickListener true
+            val github = githubOf(manifest.updateUrl)
+            val footer = if (github != null) {
+                arrayOf(ChangelogUtils.FooterAction(com.lytefast.flexinput.R.e.ic_account_github_white_24dp, github))
+            } else {
+                emptyArray()
+            }
+            ChangelogUtils.show(activity, "Fixes v${manifest.version}", manifest.changelogMedia, changelog, *footer)
+            true
+        }
+    }
+
+    /** The GitHub repository a plugin's update link points into (raw.githubusercontent.com or jsDelivr). */
+    private fun githubOf(updateUrl: String?): String? {
+        val matcher = java.util.regex.Pattern
+            .compile("^https://(?:raw\\.githubusercontent\\.com|cdn\\.jsdelivr\\.net/gh)/([^/]+)/([^/@]+)")
+            .matcher(updateUrl ?: return null)
+        return if (matcher.find()) "https://github.com/${matcher.group(1)}/${matcher.group(2)}" else null
     }
 
     /**
@@ -180,6 +217,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         pinned = pinnedArea(background)
         val savedFilter = plugin.settings.getInt(FILTER, SHOW_ALL)
         shown = if (savedFilter >= 0 && savedFilter < FILTER_LABELS.size) savedFilter else SHOW_ALL
+        addChangelogButton()
         addFilterButton()
 
         val searchField = addSearchBox()
@@ -730,5 +768,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
         /** The filter button's menu id; the page's menu has no other items with ids. */
         const val FILTER_ITEM = 0x46495854
+        const val CHANGELOG_ITEM = 0x46495855
     }
 }

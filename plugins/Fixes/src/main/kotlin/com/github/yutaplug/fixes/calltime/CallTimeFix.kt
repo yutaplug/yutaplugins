@@ -1,9 +1,13 @@
 package com.github.yutaplug.fixes.calltime
 
 import android.content.Context
+import android.graphics.Color
+import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.constraintlayout.widget.ConstraintLayout
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.api.GatewayAPI
@@ -20,7 +24,8 @@ import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * How long a server voice channel's call has been going, under its name in the channel list, like newer Discord.
+ * How long a server voice channel's call has been going, in green at the right of its row in the channel list, like
+ * newer Discord.
  * The gateway gives the time a channel's voice session started when asked for its channels' info (opcode 43,
  * answered with CHANNEL_INFO; `status` is asked for too, so the voice fix's channel statuses stay right) and pushes
  * changes (VOICE_CHANNEL_START_TIME_UPDATE, null once everyone has left). The rows count up every second.
@@ -29,7 +34,7 @@ internal class CallTimeFix :
     Fix(
         "TotalCallTime",
         "Call time",
-        "Shows how long the call in a server voice channel has been going, under its name in the channel list.",
+        "Shows how long the call in a server voice channel has been going, next to it in the channel list.",
     ) {
     class StartTimeUpdate(
         @SerializedName("id") val id: Long = 0,
@@ -127,22 +132,38 @@ internal class CallTimeFix :
     }
 
     /**
-     * The row's timer: a line under the channel name (and its status or event), with the look of the row's own
-     * second line.
+     * The row's timer, like newer Discord's: green, at the right end of the row, before the user limit. It's put
+     * between the name's column and the views after it, so while it's hidden the row lays out as Discord made it.
      */
     private fun label(row: View): TextView? {
         row.findViewById<TextView>(timerId)?.let { return it }
+        val root = row as? ConstraintLayout ?: return null
         val wrapper = row.findViewById<LinearLayout>(Utils.getResId("channels_item_voice_channel_wrapper", "id")) ?: return null
         val model = row.findViewById<TextView>(Utils.getResId("channels_item_voice_channel_event_topic", "id")) ?: return null
-        val label = TextView(row.context).apply {
+        val wrapperParams = wrapper.layoutParams as? ConstraintLayout.LayoutParams ?: return null
+        val next = wrapperParams.endToStart
+        val context = row.context
+        val green = Utils.getResId("status_green_600", "color")
+        val label = TextView(context).apply {
             id = timerId
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, model.textSize)
-            setTextColor(model.textColors)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, model.textSize)
+            setTextColor(if (green != 0) ContextCompat.getColor(context, green) else Color.rgb(0x3B, 0xA5, 0x5C))
             typeface = model.typeface
+            // Digits of one width, so the text doesn't shift every second.
+            fontFeatureSettings = "tnum"
             maxLines = 1
             visibility = View.GONE
         }
-        wrapper.addView(label, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        val params = ConstraintLayout.LayoutParams(ConstraintLayout.LayoutParams.WRAP_CONTENT, ConstraintLayout.LayoutParams.WRAP_CONTENT).apply {
+            topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+            bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+            if (next != ConstraintLayout.LayoutParams.UNSET) endToStart = next else endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+            marginEnd = wrapperParams.marginEnd
+        }
+        root.addView(label, params)
+        wrapperParams.endToStart = timerId
+        wrapperParams.endToEnd = ConstraintLayout.LayoutParams.UNSET
+        wrapper.layoutParams = wrapperParams
         return label
     }
 

@@ -17,6 +17,8 @@ import com.aliucord.utils.SerializedName
 import com.discord.api.channel.Channel
 import com.discord.api.channel.ChannelUtils
 import com.discord.models.member.GuildMember
+import com.discord.models.message.Message
+import com.discord.utilities.message.MessageUtils
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
@@ -271,6 +273,38 @@ internal class FriendNicknamesFix :
         patcher.patch(
             ChannelUtils::class.java.getDeclaredMethod("c", Channel::class.java),
             Hook { call -> privateName(call.args[0] as Channel)?.let { call.result = it } },
+        )
+        // `c` is small too, and was compiled into its callers on some phones: nicknames then showed only right after
+        // clearing the app's cache (which drops the compiled code) and were gone again after a restart. So the
+        // names are also set in larger methods that can't be compiled into their callers. This one turns a channel
+        // into its title (the chat's title bar, "Message @..." in the chat box, notifications, ...).
+        patcher.patch(
+            ChannelUtils::class.java.getDeclaredMethod("d", Channel::class.java, Context::class.java, java.lang.Boolean.TYPE),
+            Hook { call ->
+                val channel = call.args[0] as Channel
+                val name = privateName(channel) ?: return@Hook
+                // With its prefix, a DM's title is "@name", as Discord writes it.
+                call.result = if (call.args[2] as Boolean && channel.D() == DM) "@$name" else name
+            },
+        )
+        // Messages' author and mention names, once per message as the chat list is built.
+        patcher.patch(
+            MessageUtils::class.java.getDeclaredMethod(
+                "getNickOrUsernames",
+                Message::class.java,
+                Channel::class.java,
+                Map::class.java,
+                List::class.java,
+            ),
+            Hook { call ->
+                if (!running || nicknames.isEmpty()) return@Hook
+                // Servers keep server nicknames and names.
+                val channel = call.args[1] as Channel?
+                if (channel != null && channel.i() != 0L) return@Hook
+                @Suppress("UNCHECKED_CAST")
+                val names = call.result as? MutableMap<Long, String> ?: return@Hook
+                for (id in names.keys.toList()) nicknames[id]?.let { names[id] = it }
+            },
         )
         // ...and set on the DM list's rows, in case that one's compiled into the row too.
         patcher.patch(

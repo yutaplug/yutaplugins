@@ -5,7 +5,17 @@ import android.content.ContextWrapper
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
+import android.graphics.Color
+import com.google.android.material.textfield.TextInputLayout
+import com.google.android.flexbox.FlexboxLayout
+import com.github.yutaplug.fixes.ThemeUi
+import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.home.WidgetHomeHeaderManager
+import com.discord.widgets.home.WidgetHomeModel
+import com.discord.databinding.WidgetHomeBinding
+import com.discord.stores.StoreChannelsSelected
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
@@ -50,11 +60,31 @@ internal class ForumTagsFix :
         "Forum tags",
         "Lets you pick tags when creating a forum post, and change a post's tags from its long-press menu.",
     ) {
-    private val tagRows = WeakHashMap<WidgetChatListAdapterItemThreadDraftForm, WeakReference<TextView>>()
+    private val tagRows = WeakHashMap<WidgetChatListAdapterItemThreadDraftForm, WeakReference<LinearLayout>>()
     private val changeRows = WeakHashMap<WidgetChannelsListItemThreadActions, WeakReference<TextView>>()
+
+    private val nameInputId by lazy { Utils.getResId("thread_name_input", "id") }
+    private val titleHintId by lazy { Utils.getResId("forum_post_title_placeholder_focused", "string") }
+    private val threadNameId by lazy { Utils.getResId("thread_name", "string") }
 
     override fun start(context: Context) {
         ForumTagSheet.onChanged = Runnable { refreshTagRows() }
+
+        // A new forum post's header says "New Post", like newer Discord, instead of "Create Thread".
+        patcher.patch(
+            WidgetHomeHeaderManager::class.java.getDeclaredMethod(
+                "configure",
+                WidgetHome::class.java,
+                WidgetHomeModel::class.java,
+                WidgetHomeBinding::class.java,
+            ),
+            Hook { call ->
+                val draft = (call.args[1] as WidgetHomeModel).selectedChannel as? StoreChannelsSelected.ResolvedSelectedChannel.ThreadDraft
+                    ?: return@Hook
+                if (draft.parentChannel.D() != FORUM) return@Hook
+                (call.args[0] as WidgetHome).actionBarTitleLayout?.title?.text = "New Post"
+            },
+        )
 
         patcher.patch(
             WidgetChatListAdapterItemThreadDraftForm::class.java,
@@ -126,43 +156,86 @@ internal class ForumTagsFix :
 
     // --- New post ---
 
+    /**
+     * A forum's new post form, like newer Discord's: the name field asks for a "Title", and under the form text
+     * are the picked tags with a blue "Add Tag" link that opens [ForumTagSheet] (in a thread's form, nothing changes).
+     */
     private fun bindTagRow(holder: WidgetChatListAdapterItemThreadDraftForm, forum: Channel?) {
+        val root = holder.itemView as? ViewGroup ?: return
+        val isForum = forum != null && forum.D() == FORUM
+        root.findViewById<TextInputLayout>(nameInputId)?.let { input ->
+            val hint = root.context.getString(if (isForum) titleHintId else threadNameId)
+            if (input.hint?.toString() != hint) input.hint = hint
+        }
         val existing = tagRows[holder]?.get()
         val tags = forum?.let { ChannelWrapper(it).availableTags }
         if (forum == null || tags.isNullOrEmpty()) {
             existing?.visibility = View.GONE
             return
         }
-        val root = holder.itemView as? ViewGroup ?: return
-        val row = existing ?: copyRow(root, "widget_channels_list_item_thread_actions", "channels_list_item_thread_actions_edit")?.also { row ->
+        val box = existing ?: tagBox(root)?.also { box ->
             // Above the divider at the end of the form.
             val divider = root.findViewById<View>(Utils.getResId("divider_stroke", "id"))
             val parent = divider?.parent as? ViewGroup ?: root
-            parent.addView(row, if (divider != null) parent.indexOfChild(divider) else parent.childCount)
-            tagRows[holder] = WeakReference(row)
+            parent.addView(box, if (divider != null) parent.indexOfChild(divider) else parent.childCount)
+            tagRows[holder] = WeakReference(box)
         } ?: return
-        row.visibility = View.VISIBLE
-        row.tag = forum.k()
-        row.text = tagRowText(forum, tags)
-        row.setOnClickListener { view -> activityOf(view.context)?.let { ForumTagSheet.open(it.supportFragmentManager, forum.k(), 0L) } }
+        box.visibility = View.VISIBLE
+        box.tag = forum.k()
+        fillTagBox(box, forum, tags)
     }
 
-    private fun tagRowText(forum: Channel, tags: List<ForumTag>): String {
-        val picked = ForumTagSheet.drafts[forum.k()].orEmpty()
-        val names = tags.filter { it.c() in picked }.map { it.d() }
+    /** The picked tags (a wrapping row of 126.21's own post tags) and the link under them. */
+    private fun tagBox(root: ViewGroup): LinearLayout? {
+        val context = root.context
+        val picked = FlexboxLayout(context, null).apply { flexWrap = 1 }
+        val link = TextView(context, null, 0, com.lytefast.flexinput.R.i.UiKit_TextView_Large).apply {
+            setTextColor(ThemeUi.color(context, "colorTextLink", Color.rgb(0x00, 0xA8, 0xFC)))
+            val pad = ThemeUi.dp(context, 12)
+            setPadding(0, pad, 0, pad)
+            setOnClickListener { view ->
+                val forumId = (parent as? View)?.tag as? Long ?: return@setOnClickListener
+                activityOf(view.context)?.let { ForumTagSheet.open(it.supportFragmentManager, forumId, 0L) }
+            }
+        }
+        return LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, ThemeUi.dp(context, 12), 0, 0)
+            addView(picked, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(link, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+    }
+
+    private fun fillTagBox(box: LinearLayout, forum: Channel, tags: List<ForumTag>) {
+        val chips = box.getChildAt(0) as? FlexboxLayout ?: return
+        val link = box.getChildAt(1) as? TextView ?: return
+        val context = box.context
+        chips.removeAllViews()
+        val gap = ThemeUi.dp(context, 4)
+        for (id in ForumTagSheet.drafts[forum.k()].orEmpty()) {
+            val tag = tags.firstOrNull { it.c() == id } ?: continue
+            val chip = TagChips.postTag(context, tag) ?: continue
+            chips.addView(
+                chip,
+                FlexboxLayout.LayoutParams(
+                    ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                ).apply { setMargins(0, gap, gap * 2, gap) },
+            )
+        }
+        chips.visibility = if (chips.childCount == 0) View.GONE else View.VISIBLE
         val required = (ChannelWrapper(forum).flags ?: 0L) and REQUIRE_TAG != 0L
-        return when {
-            names.isNotEmpty() -> "Tags: " + names.joinToString(", ")
-            required -> "Add tags (required)"
-            else -> "Add tags"
+        link.text = when {
+            chips.childCount > 0 -> context.getString(Utils.getResId("forum_tag_post_edit", "string"))
+            required -> "Add Tag (required)"
+            else -> "Add Tag"
         }
     }
 
     private fun refreshTagRows() {
         for (row in tagRows.values) {
-            val view = row.get() ?: continue
-            val forum = (view.tag as? Long)?.let { StoreStream.getChannels().getChannel(it) } ?: continue
-            view.text = tagRowText(forum, ChannelWrapper(forum).availableTags.orEmpty())
+            val box = row.get() ?: continue
+            val forum = (box.tag as? Long)?.let { StoreStream.getChannels().getChannel(it) } ?: continue
+            fillTagBox(box, forum, ChannelWrapper(forum).availableTags.orEmpty())
         }
     }
 
@@ -259,6 +332,9 @@ internal class ForumTagsFix :
     private companion object {
         /** Forum channel flag: a post needs at least one tag. */
         const val REQUIRE_TAG = 1L shl 4
+
+        /** A forum channel's type. */
+        const val FORUM = 15
 
         /** Slowmode: 126.21 handles it itself (it starts the cooldown). */
         const val SLOWMODE = 20016

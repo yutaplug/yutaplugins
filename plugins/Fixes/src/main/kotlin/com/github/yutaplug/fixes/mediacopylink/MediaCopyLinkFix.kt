@@ -88,7 +88,7 @@ internal class MediaCopyLinkFix :
             if (file != null && menu.findItem(FILE_ITEM_ID) == null) {
                 val item = menu.add(Menu.NONE, FILE_ITEM_ID, 1, "Copy")
                 item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
-                icon(ctx, "ic_content_copy_white_a60_24dp")?.let { item.icon = it }
+                icon(ctx, "ic_copy_24dp")?.let { item.icon = it }
                 item.setOnMenuItemClickListener {
                     MediaFileCopy.copy(ctx.applicationContext, file)
                     true
@@ -101,7 +101,7 @@ internal class MediaCopyLinkFix :
         share.title = "Copy"
         // A menu item can't be held, so it shows a button of the bar's own style that can.
         val button = AppCompatImageButton(ctx, null, Utils.getResId("actionButtonStyle", "attr"))
-        icon(ctx, "ic_content_copy_white_a60_24dp")?.let { button.setImageDrawable(it) }
+        icon(ctx, "ic_copy_24dp")?.let { button.setImageDrawable(it) }
         button.contentDescription = "Copy"
         button.setOnClickListener {
             if (link != null) copyLink(ctx, link) else MediaFileCopy.copy(ctx.applicationContext, file!!)

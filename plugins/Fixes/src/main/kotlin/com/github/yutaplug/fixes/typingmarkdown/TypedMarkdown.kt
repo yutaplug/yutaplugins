@@ -1,5 +1,7 @@
 package com.github.yutaplug.fixes.typingmarkdown
 
+import com.github.yutaplug.fixes.linkparens.LinkEnds
+
 /**
  * Finds the Markdown in text being typed, the way Discord will read it once sent: where each style applies, and which
  * characters are only syntax (shown faded). Plain Kotlin, so it can be tested without Android.
@@ -98,8 +100,8 @@ internal object TypedMarkdown {
     /** `<https://…>`: a link without an embed. */
     private val angleLink = java.util.regex.Pattern.compile("<(https?://[^\\s<>]+)>")
 
-    /** A bare link; punctuation at its end (a sentence's period, a closing bracket) isn't part of it. */
-    private val plainLink = java.util.regex.Pattern.compile("https?://[^\\s<]*[^\\s<.,:;\"')\\]!?]")
+    /** A bare link, up to the first space or "<"; [LinkEnds] trims what isn't part of it, the way sent messages do. */
+    private val plainLink = java.util.regex.Pattern.compile("https?://[^\\s<]+")
 
     /**
      * Links, in Discord's link color: bare and `<…>` links, and the label of masked links (`[label](address)`), whose
@@ -138,9 +140,13 @@ internal object TypedMarkdown {
         }
         val plain = plainLink.matcher(text)
         while (plain.find()) {
-            if (!free(plain.start(), plain.end())) continue
-            marks.add(Mark(plain.start(), plain.end(), Style.LINK))
-            protect(plain.start(), plain.end())
+            val start = plain.start()
+            val end = LinkEnds.end(text, start, plain.end())
+            // At least one character after "https://" (or "http://").
+            if (end <= start + (if (text[start + 4] == 's') 8 else 7)) continue
+            if (!free(start, end)) continue
+            marks.add(Mark(start, end, Style.LINK))
+            protect(start, end)
         }
     }
 

@@ -2,11 +2,13 @@ package com.github.yutaplug.fixes.profilestyles
 
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.widget.TextView
 
@@ -84,11 +86,15 @@ internal object NamePainter {
         val result = SpannableString(text)
         if (result.isEmpty()) return result
         val face = if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null
-        val spacing = if (face != null) StyleFonts.letterSpacing(look.fontId) else 0f
+        val font = if (face == null) {
+            null
+        } else {
+            FontFit(face, StyleFonts.letterSpacing(look.fontId), StyleFonts.sizeScale(look.fontId), view.paint.fontMetricsInt)
+        }
         val colors = look.colors
         if (colors.isEmpty()) {
             // Only a font: Discord's color stays.
-            if (face != null) result.setSpan(StyleSpan(face, spacing), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (font != null) result.setSpan(StyleSpan(font), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             return result
         }
         if (look.effect == NameLook.GUMMY && colors.size > 1) {
@@ -98,25 +104,24 @@ internal object NamePainter {
             while (index < result.length) {
                 val next = index + Character.charCount(Character.codePointAt(result, index))
                 val color = if (Character.isWhitespace(result[index])) colors[0] else colors[letter++ % colors.size]
-                result.setSpan(StyleSpan(face, spacing, color), index, next, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                result.setSpan(StyleSpan(font, color), index, next, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
                 index = next
             }
             return result
         }
-        result.setSpan(effectSpan(view, result, look, face, spacing), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        result.setSpan(effectSpan(view, result, look, font), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return result
     }
 
-    private fun effectSpan(view: TextView, text: CharSequence, look: NameLook, face: Typeface?, spacing: Float): StyleSpan {
+    private fun effectSpan(view: TextView, text: CharSequence, look: NameLook, font: FontFit?): StyleSpan {
         val colors = look.colors
         val size = view.textSize
         measure.set(view.paint)
-        if (face != null) measure.typeface = face
-        measure.letterSpacing = view.letterSpacing + spacing
+        font?.applyTo(measure)
         val width = Math.max(1f, measure.measureText(text, 0, text.length))
         val height = Math.max(1f, view.lineHeight.toFloat())
         val density = view.resources.displayMetrics.density
-        val span = StyleSpan(face, spacing, Color.WHITE)
+        val span = StyleSpan(font, Color.WHITE)
         when (look.effect) {
             NameLook.ROLE, NameLook.PRISM ->
                 if (colors.size > 1) span.shader = horizontal(width, colors) else span.color = look.main
@@ -155,19 +160,47 @@ internal object NamePainter {
     }
 
     /**
-     * A name's font, spacing and colors, drawn over the view's own paint for its text only. A null [face] keeps the
-     * view's font, and a null [color] its color.
+     * A style font as Discord draws it: its letter spacing, its size relative to the text ([scale]: some of Discord's
+     * copies are drawn smaller than the public files), and the line height of the view's own font ([line]). Discord
+     * gives every style font gg sans's ascent and descent, so a styled name takes no more height than a plain one;
+     * the public files keep their own, some much taller, which pushed what's under the name down.
      */
-    private class StyleSpan(private val face: Typeface?, private val spacing: Float, var color: Int? = null) :
-        MetricAffectingSpan() {
+    private class FontFit(
+        private val face: Typeface,
+        private val spacing: Float,
+        private val scale: Float,
+        val line: Paint.FontMetricsInt,
+    ) {
+        fun applyTo(paint: TextPaint) {
+            paint.typeface = face
+            if (spacing != 0f) paint.letterSpacing = paint.letterSpacing + spacing
+            if (scale != 1f) paint.textSize = paint.textSize * scale
+        }
+    }
+
+    /**
+     * A name's font, spacing and colors, drawn over the view's own paint for its text only. A null [font] keeps the
+     * view's font (and its line height), and a null [color] its color.
+     */
+    private class StyleSpan(private val font: FontFit?, var color: Int? = null) :
+        MetricAffectingSpan(),
+        LineHeightSpan {
         var shader: Shader? = null
         var shadowRadius = 0f
         var shadowY = 0f
         var shadowColor = 0
 
         override fun updateMeasureState(paint: TextPaint) {
-            if (face != null) paint.typeface = face
-            if (spacing != 0f) paint.letterSpacing = paint.letterSpacing + spacing
+            font?.applyTo(paint)
+        }
+
+        /** The line keeps the view's own font's height, however tall the style font's ascent and descent are. */
+        override fun chooseHeight(text: CharSequence, start: Int, end: Int, spanstartv: Int, lineHeight: Int, fm: Paint.FontMetricsInt) {
+            val line = font?.line ?: return
+            fm.ascent = Math.max(fm.ascent, line.ascent)
+            fm.top = Math.max(fm.top, line.top)
+            fm.descent = Math.min(fm.descent, line.descent)
+            fm.bottom = Math.min(fm.bottom, line.bottom)
         }
 
         override fun updateDrawState(paint: TextPaint) {

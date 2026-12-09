@@ -1,15 +1,13 @@
 package com.github.yutaplug.fixes.forumbrowse
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
-import android.widget.TextView
 import androidx.fragment.app.FragmentManager
 import com.aliucord.Utils
 import com.aliucord.views.Button
 import com.aliucord.widgets.BottomSheet
 import com.discord.views.CheckedSetting
+import com.github.yutaplug.fixes.forumtag.TagChips
 
 /**
  * Picks the tags a forum's posts are narrowed to, applied as they're ticked: posts with any of them, or with all
@@ -35,13 +33,7 @@ class ForumTagFilterSheet : BottomSheet() {
         for (tag in tags) known.add(tag.c())
         picked.retainAll(known)
 
-        // The title of Discord's channel and thread sheets.
-        val header = LayoutInflater.from(context)
-            .inflate(Utils.getResId("widget_channels_list_item_thread_actions", "layout"), linearLayout, false)
-            .findViewById<TextView>(Utils.getResId("channels_list_item_thread_actions_title", "id"))
-        (header.parent as? ViewGroup)?.removeView(header)
-        header.text = context.getString(Utils.getResId("forum_tags", "string"))
-        addView(header)
+        addView(TagChips.title(context, linearLayout, context.getString(Utils.getResId("forum_tags", "string"))))
 
         val all = Utils.createCheckedSetting(
             context,
@@ -56,25 +48,20 @@ class ForumTagFilterSheet : BottomSheet() {
         }
         addView(all)
 
-        for (tag in tags) {
-            val id = tag.c()
-            val label = listOfNotNull(tag.b(), tag.d()).joinToString(" ")
-            val box = Utils.createCheckedSetting(context, CheckedSetting.ViewType.CHECK, label, null)
-            box.isChecked = id in picked
-            box.setOnCheckedListener { checked ->
-                if (!checked) {
+        addView(
+            TagChips.group(context, tags, picked) { id, on ->
+                if (!on) {
                     picked.remove(id)
                 } else if (picked.size >= MAX_TAGS) {
-                    box.isChecked = false
                     Utils.showToast("You can pick up to $MAX_TAGS tags")
-                    return@setOnCheckedListener
+                    return@group false
                 } else {
                     picked.add(id)
                 }
                 host.setTags(forumId, picked, matchAll)
-            }
-            addView(box)
-        }
+                true
+            },
+        )
 
         addView(
             Button(context).apply {

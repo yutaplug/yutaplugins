@@ -48,6 +48,14 @@ internal class VoiceMessagesFix :
     private val outsideId = View.generateViewId()
     private val insideId = View.generateViewId()
 
+    val holdOption = FixOption(
+        "voiceHoldToRecord",
+        "Hold to record",
+        "Like Discord's newer apps: hold the microphone button to record and let go to send. Slide left to cancel. " +
+            "A tap still opens the voice message sheet.",
+        false,
+    )
+
     val insideOption = FixOption(
         "voiceButtonInside",
         "Button inside the chat box",
@@ -61,7 +69,7 @@ internal class VoiceMessagesFix :
         false,
     )
 
-    override val fixOptions get() = listOf(insideOption, hiddenOption)
+    override val fixOptions get() = listOf(holdOption, insideOption, hiddenOption)
 
     private val qualityChoice = FixChoice(
         "voiceMessageQuality",
@@ -96,6 +104,14 @@ internal class VoiceMessagesFix :
     )
 
     private val boxes = ArrayList<WeakReference<ChatBox>>()
+    private val hold = HoldToRecord(this)
+
+    /** A recording held on a button that leaves the screen (the chat closed or was rebuilt) is thrown away. */
+    private val detach = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(view: View) {}
+
+        override fun onViewDetachedFromWindow(view: View) = hold.abandon()
+    }
     private var commandOn = false
 
     override fun start(context: Context) {
@@ -125,6 +141,7 @@ internal class VoiceMessagesFix :
     private val subscriptions = ArrayList<Subscription>()
 
     override fun stop(context: Context) {
+        hold.abandon()
         subscriptions.forEach { it.unsubscribe() }
         subscriptions.clear()
         for (ref in boxes) {
@@ -180,6 +197,9 @@ internal class VoiceMessagesFix :
             button.contentDescription = "Voice Message"
             button.visibility = View.GONE
             button.setOnClickListener { view -> openSheet(view.context, null) }
+            // Does nothing until "Hold to record" is on, so the option applies at once.
+            button.setOnTouchListener(hold)
+            button.addOnAttachStateChangeListener(detach)
         }
         bar.addView(
             outside,

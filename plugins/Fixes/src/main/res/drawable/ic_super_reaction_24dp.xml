@@ -1,19 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Super Reaction: a smiling face with burst lines at its top-right and bottom-left, like newer Discord's button. -->
+<!-- Super Reaction: Discord's own icon, a face with its edge cut by two sparkles. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- The face, with its eyes and smile cut out. -->
     <path
         android:fillColor="#FFFFFFFF"
         android:fillType="evenOdd"
-        android:pathData="M5,12 a7,7 0 1,0 14,0 a7,7 0 1,0 -14,0 Z M8.6,10.4 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z M13.1,10.4 a1.15,1.15 0 1,0 2.3,0 a1.15,1.15 0 1,0 -2.3,0 Z M8.4,13.2 Q12,17.8 15.6,13.2 Q12,15.1 8.4,13.2 Z" />
-    <!-- Burst lines. -->
+        android:pathData="M14.61,2.26c0.25,-0.34 0.16,-0.92 -0.25,-1A11,11 0,0 0,1.4 14.98c0.1,0.33 0.52,0.45 0.83,0.3 1.4,-0.68 3.3,-0.15 3.93,1.57l0.14,0.38c0.08,0.2 0.24,0.37 0.45,0.45l0.38,0.14a2.85,2.85 0,0 1,1.58 3.93c-0.16,0.31 -0.05,0.73 0.3,0.83A11.01,11.01 0,0 0,22.74 9.64c-0.1,-0.41 -0.67,-0.5 -1,-0.25a2.93,2.93 0,0 1,-4.49 -1.35l-0.25,-0.61a0.82,0.82 0,0 0,-0.47 -0.47l-0.58,-0.22a2.93,2.93 0,0 1,-1.35 -4.48ZM6.5,11a1.5,1.5 0,1 0,0 -3,1.5 1.5,0 0,0 0,3Zm9,3a1.5,1.5 0,1 0,0 -3,1.5 1.5,0 0,0 0,3Zm-2.79,0.54c0.27,-0.43 0.02,-0.95 -0.43,-1.09l-4.06,-1.23c-0.45,-0.14 -0.94,0.15 -0.96,0.66a3.02,3.02 0,0 0,2.05 3.06c1.29,0.4 2.66,-0.21 3.4,-1.4Z" />
     <path
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="1.7"
-        android:strokeLineCap="round"
-        android:pathData="M18.2,4.2 L20.2,2.2 M19.8,5.8 L21.8,3.8 M5.8,19.8 L3.8,21.8 M4.2,18.2 L2.2,20.2" />
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M19.09,0.63a0.97,0.97 0,0 1,1.82 0l0.34,0.93a2,2 0,0 0,1.19 1.19l0.93,0.34a0.97,0.97 0,0 1,0 1.82l-0.93,0.34a2,2 0,0 0,-1.19 1.19l-0.34,0.93a0.97,0.97 0,0 1,-1.82 0l-0.34,-0.93a2,2 0,0 0,-1.19 -1.19l-0.93,-0.34a0.97,0.97 0,0 1,0 -1.82l0.93,-0.34a2,2 0,0 0,1.19 -1.19l0.34,-0.93ZM2.7,17.55a0.85,0.85 0,0 1,1.6 0l0.26,0.71a2,2 0,0 0,1.18 1.18l0.7,0.26a0.85,0.85 0,0 1,0 1.6l-0.7,0.26a2,2 0,0 0,-1.18 1.18l-0.26,0.7a0.85,0.85 0,0 1,-1.6 0l-0.26,-0.7a2,2 0,0 0,-1.18 -1.18l-0.7,-0.26a0.85,0.85 0,0 1,0 -1.6l0.7,-0.26a2,2 0,0 0,1.18 -1.18l0.26,-0.7Z" />
 </vector>

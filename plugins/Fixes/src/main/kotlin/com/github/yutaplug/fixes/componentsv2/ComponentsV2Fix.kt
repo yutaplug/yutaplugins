@@ -6,7 +6,10 @@ import android.widget.LinearLayout
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.botuikit.ActionRowComponent
+import com.discord.stores.StoreMessageReplies
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemBotComponentRow
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
+import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.Fix
@@ -28,7 +31,7 @@ internal class ComponentsV2Fix :
         "Bot message layouts",
         "Shows the newer layouts bots send messages with (Components v2): text, images and galleries, files, " +
             "separators, and boxes with a colored bar, with their buttons, like newer Discord. Link previews made " +
-            "the same way show too.",
+            "the same way show too, and so do shared Checkpoint cards.",
         // Messages already loaded were parsed without the new types; they show once they're loaded again.
         requiresRestart = true,
     ) {
@@ -39,6 +42,7 @@ internal class ComponentsV2Fix :
     override fun start(context: Context) {
         RawComponents.use(this)
         patchRows()
+        patchReplyPreviews()
         linkEmbeds.start()
         ForwardedComponents(this).start()
     }
@@ -107,10 +111,59 @@ internal class ComponentsV2Fix :
         }
     }
 
+    // region reply previews
+
+    /** Discord's private setter for the reply line's grey italic text (the one "Tap to see attachment" uses). */
+    private val replyNote by lazy {
+        WidgetChatListAdapterItemMessage::class.java
+            .getDeclaredMethod("configureReplyContentWithResourceId", Integer.TYPE)
+            .apply { isAccessible = true }
+    }
+
+    private val noTextId by lazy { Utils.getResId("reply_quote_no_text_content_mobile", "string") }
+
+    /**
+     * A reply to a message that's only components (a Components v2 layout, a Checkpoint card, buttons with no text):
+     * Discord's reply preview has no case for it, logs "Unhandled reply preview" and leaves the line's text as it was,
+     * empty or, in a reused row, another message's. It's given "Tap to see attachment", like a message that's only
+     * embeds. Hooked on the public `onConfigure` after Discord's preview (its own method is private).
+     */
+    private fun patchReplyPreviews() {
+        patcher.patch(
+            WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val entry = call.args[1] as? MessageEntry ?: return@Hook
+                val reply = entry.replyData ?: return@Hook
+                if (entry.message.type != REPLY || entry.message.isInteraction) return@Hook
+                if (reply.isRepliedUserBlocked || reply.messageState !is StoreMessageReplies.MessageState.Loaded) return@Hook
+                val replied = reply.messageEntry?.message ?: return@Hook
+                if (replied.components.isNullOrEmpty()) return@Hook
+                if (!replied.content.isNullOrEmpty() || replied.hasStickers() || replied.hasAttachments() ||
+                    replied.hasEmbeds() || replied.shouldShowReplyPreviewAsAttachment()
+                ) {
+                    return@Hook
+                }
+                if (noTextId == 0) return@Hook
+                try {
+                    replyNote.invoke(call.thisObject, noTextId)
+                } catch (e: Throwable) {
+                    logger.error("Could not fill a reply preview", e)
+                }
+            },
+        )
+    }
+
+    // endregion
+
     private fun endMargin(view: View): Int {
         val id = Utils.getResId("chat_cell_horizontal_spacing_padding", "dimen")
         return if (id != 0) view.resources.getDimensionPixelSize(id) else 0
     }
 
     // endregion
+
+    private companion object {
+        /** Message type REPLY. */
+        const val REPLY = 19
+    }
 }
