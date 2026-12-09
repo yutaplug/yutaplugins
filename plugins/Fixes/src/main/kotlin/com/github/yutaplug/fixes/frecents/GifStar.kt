@@ -224,31 +224,14 @@ internal object GifMedia {
 internal object GifStar {
     fun add(screen: WidgetMedia, resources: Resources?, anyMedia: Boolean) {
         val intent = screen.mostRecentIntent ?: return
-        val gif = GifMedia.fromViewer(intent, false)
-        // Any other picture or video, with "Favorite any media": kept on this phone for the Media tab.
-        val media = if (gif == null && anyMedia) GifMedia.fromViewer(intent, true) else null
-        if (gif == null && media == null) return
+        // A GIF, or with "Favorite any media" any other picture or video: newer Discord saves those with the GIFs too.
+        val gif = GifMedia.fromViewer(intent, false) ?: (if (anyMedia) GifMedia.fromViewer(intent, true) else null) ?: return
         // Discord inflated the viewer's menu again just before, so the star is added each time.
         val toolbar = (screen.activity as? AppActivity)?.u ?: return
         val menu = toolbar.menu ?: return
         val item = menu.findItem(ITEM_ID) ?: menu.add(Menu.NONE, ITEM_ID, Menu.NONE, "Favorite").apply {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        if (media != null) {
-            show(item, resources, MediaFavorites.contains(media))
-            item.setOnMenuItemClickListener {
-                val favorite = !MediaFavorites.contains(media)
-                if (!MediaFavorites.set(media, favorite)) {
-                    Utils.showToast("Couldn't save this favorite")
-                    return@setOnMenuItemClickListener true
-                }
-                show(item, resources, favorite)
-                Utils.showToast(if (favorite) "Added to favorite media" else "Removed from favorite media")
-                true
-            }
-            return
-        }
-        gif ?: return
         show(item, resources, FrecencyStore.isFavoriteGif(gif))
         // The item's own listener runs before the toolbar's, which only knows Discord's items.
         item.setOnMenuItemClickListener {
@@ -263,13 +246,13 @@ internal object GifStar {
                     null
                 }
                 LOG.info(
-                    "Favorited a GIF: page ${gif.url}, file ${gif.src}, ${if (gif.video) "video" else "image"} " +
+                    "Favorited: page ${gif.url}, file ${gif.src}, ${if (gif.video) "video" else "image"} " +
                         "${gif.width}x${gif.height}, preview ${GifMedia.previewOf(gif)}; viewer had " +
                         "${source?.l} ${source?.j}, image ${intent.getStringExtra("INTENT_IMAGE_URL")}",
                 )
             }
             show(item, resources, favorite)
-            Utils.showToast(if (favorite) "Added to favorite GIFs" else "Removed from favorite GIFs")
+            Utils.showToast(if (favorite) "Added to favorites" else "Removed from favorites")
             true
         }
     }

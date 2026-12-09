@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.14"
+version = "1.2.15"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.15
+        * Synced favorites and recents: pictures and videos starred with "Favorite any media" are saved to your account with your favorite GIFs, like newer Discord, so they show in the GIF picker's Favorites here and on your other devices. The ones kept on this phone move there by themselves, and the Media tab is gone
+
         # 1.2.14
         * Voice messages: new "Hold to record" option (off) that works like Discord's newer apps. Hold the microphone button to record, let go to send, or slide left to cancel. A tap still opens the voice message sheet
         * Hide Create Group DM: new Layout fix (off) that hides the Create Group DM button at the top of a DM's member list. Its "Also in group DMs" option hides the Add Friends to DM button in group DMs too
