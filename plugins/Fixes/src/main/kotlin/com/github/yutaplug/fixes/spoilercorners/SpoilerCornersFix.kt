@@ -92,6 +92,10 @@ internal class SpoilerCornersFix :
             setColor(plain.color)
             cornerRadius = corner(cover)
         }
+        // Discord raises the cover over the image with an elevation, which also casts a shadow around it, darkest
+        // along the bottom: on a small image it looked like the blur spilled out past the picture. Without an outline
+        // it casts none, and still draws above the image.
+        cover.outlineProvider = null
         // Once per cover, like the background: its SPOILER label fits small images.
         if (labelled.put(cover, true) == null) cover.addOnLayoutChangeListener(fitLabel)
     }

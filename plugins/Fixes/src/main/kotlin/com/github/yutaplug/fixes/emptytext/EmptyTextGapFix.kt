@@ -56,6 +56,7 @@ internal class EmptyTextGapFix :
 
     private val decoration = Overlap()
     private val passThrough = PassThrough()
+    private val remeasure = Remeasure()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -77,26 +78,38 @@ internal class EmptyTextGapFix :
     override fun stop(context: Context) {
         for (list in ArrayList(lists.keys)) list.removeItemDecoration(decoration)
         lists.clear()
-        for (row in ArrayList(touchable.keys)) row.setOnTouchListener(null)
+        for (row in ArrayList(touchable.keys)) {
+            row.setOnTouchListener(null)
+            row.removeOnLayoutChangeListener(remeasure)
+            endHighlights(row, 0)
+        }
         touchable.clear()
         overlaps.clear()
         overlap = 0
     }
 
     private fun fit(row: ViewGroup, message: Message) {
-        val amount = if (followedByContent(message)) overlapFor(row, message) else 0
+        val amount = if (followedByContent(message)) overlapFor(row) else 0
         if (amount <= 0) {
-            overlaps.remove(row)
+            if (overlaps.remove(row) != null) endHighlights(row, 0)
             return
         }
         overlaps[row] = amount
-        if (touchable.put(row, true) == null) row.setOnTouchListener(passThrough)
+        endHighlights(row, amount)
+        if (touchable.put(row, true) == null) {
+            row.setOnTouchListener(passThrough)
+            row.addOnLayoutChangeListener(remeasure)
+        }
         (row.parent as? RecyclerView)?.let { addTo(it) } ?: row.post { (row.parent as? RecyclerView)?.let { addTo(it) } }
     }
 
-    /** How far the next row can move up under this one, or 0 when the row shows something under the name. */
-    private fun overlapFor(row: ViewGroup, message: Message): Int {
-        hideEmptyText(row, message)
+    /**
+     * How far the next row can move up under this one, or 0 when the row shows something under the name. A first
+     * guess, the same for most rows; [Remeasure] corrects it once the row is laid out (a long name and tag can push the
+     * time onto a second line, and the attachment then covered it).
+     */
+    private fun overlapFor(row: ViewGroup): Int {
+        hideEmptyText(row)
         val avatar = row.findViewById<View>(avatarId) ?: return 0
         val header = row.findViewById<View>(headerId) ?: return 0
         if (avatar.visibility != View.VISIBLE || shown(row, textId) || shown(row, loadingId) || shown(row, spineId)) return 0
@@ -108,19 +121,45 @@ internal class EmptyTextGapFix :
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED),
             )
             row.layout(0, 0, row.measuredWidth, row.measuredHeight)
-            overlap = avatar.bottom - header.bottom - ThemeUi.dp(row.context, 2)
+            overlap = measured(row, avatar, header)
         }
         return overlap
     }
 
+    private fun measured(row: View, avatar: View, header: View): Int =
+        Math.max(0, avatar.bottom - header.bottom - ThemeUi.dp(row.context, 2))
+
+    /**
+     * The row's pressed, mention and gutter highlights reach its bottom, so they were drawn over the top of the
+     * attachment below. They end where the attachment's row starts instead; its own highlights cover the rest.
+     */
+    private fun endHighlights(row: View, amount: Int) {
+        for (id in highlightIds) {
+            val view = row.findViewById<View>(id) ?: continue
+            val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
+            if (params.bottomMargin != amount) {
+                params.bottomMargin = amount
+                view.layoutParams = params
+            }
+        }
+    }
+
+    private val highlightIds by lazy {
+        intArrayOf(
+            Utils.getResId("chat_list_adapter_item_selectable_background", "id"),
+            Utils.getResId("chat_list_adapter_item_highlighted_bg", "id"),
+            Utils.getResId("chat_list_adapter_item_gutter_bg", "id"),
+        )
+    }
+
     /**
      * Discord ends every message's text with a zero-width space, so its own "hide the text when it's empty" check never
-     * hides it, and a message without text kept an empty line. Hidden here when the message has no text and the line
-     * shows nothing but that (and not "(edited)", a deleted source's note, or anything another fix added).
+     * hides it, and a message without text kept an empty line. Hidden here when the line shows nothing but that (and
+     * not "(edited)", a deleted source's note, or anything another fix added).
      */
-    private fun hideEmptyText(row: View, message: Message) {
-        val content = message.content
-        if (content != null && content.trim().isNotEmpty()) return
+    private fun hideEmptyText(row: View) {
+        // The message's content isn't checked: Discord leaves out a link that's the message's only embed (a GIF, an
+        // image link), so such a message shows no text either.
         val text = row.findViewById<TextView>(textId) ?: return
         if (text.visibility != View.VISIBLE || !onlyInvisible(text.text)) return
         text.visibility = View.GONE
@@ -144,6 +183,27 @@ internal class EmptyTextGapFix :
 
     private fun addTo(list: RecyclerView) {
         if (lists.put(list, true) == null) list.addItemDecoration(decoration)
+    }
+
+    /**
+     * Checks a row's overlap against its real layout: when its name takes another line (or less room than the first
+     * guess), the overlap and highlights are corrected and the list lays its rows out again. Runs only when the row is
+     * laid out, and does nothing for rows without an overlap or whose overlap is right.
+     */
+    private inner class Remeasure : View.OnLayoutChangeListener {
+        override fun onLayoutChange(row: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, orr: Int, ob: Int) {
+            val stored = overlaps[row] ?: return
+            val avatar = row.findViewById<View>(avatarId) ?: return
+            val header = row.findViewById<View>(headerId) ?: return
+            val actual = measured(row, avatar, header)
+            if (actual == stored) return
+            overlaps[row] = actual
+            row.post {
+                if (overlaps[row] != actual) return@post
+                endHighlights(row, actual)
+                (row.parent as? RecyclerView)?.invalidateItemDecorations()
+            }
+        }
     }
 
     /** Ends a message row without text early, so the list puts the next row (its attachment) under the name. */

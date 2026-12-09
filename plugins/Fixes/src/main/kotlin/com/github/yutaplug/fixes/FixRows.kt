@@ -1,0 +1,199 @@
+package com.github.yutaplug.fixes
+
+import android.content.Context
+import android.graphics.Color
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.StyleSpan
+import android.util.TypedValue
+import android.view.LayoutInflater
+import android.view.ViewGroup
+import android.widget.LinearLayout
+import android.widget.TextView
+import androidx.fragment.app.FragmentManager
+import com.aliucord.Utils
+import com.aliucord.fragments.ConfirmDialog
+import com.aliucord.views.Divider
+import com.discord.utilities.drawable.DrawableCompat
+import com.discord.views.CheckedSetting
+import com.github.yutaplug.fixes.markdown.MarkdownPage
+import com.github.yutaplug.fixes.markdown.ModernMarkdown
+import com.github.yutaplug.fixes.updater.UpdaterFix
+import com.github.yutaplug.fixes.voice.VoiceChanger
+import com.github.yutaplug.fixes.voice.VoiceChangerPage
+import com.github.yutaplug.fixes.voice.VoiceFix
+import com.lytefast.flexinput.R
+
+/**
+ * Makes a fix's rows (its switch, then its options and tools) into [target], the same on the settings page's tabs and
+ * on a group's page ([FixGroupPage]). [fragments] gives the manager for the confirmation dialogs, and [changed] runs
+ * after a change that can change what the rows say (a replaced plugin turned off).
+ */
+internal class FixRows(
+    private val plugin: Fixes,
+    var target: LinearLayout,
+    private val fragments: () -> FragmentManager?,
+    private val changed: () -> Unit,
+) {
+    private val context: Context get() = target.context
+
+    fun addFix(fix: Fix) {
+        val replaced = plugin.enabledReplaced(fix)
+        val subtext = SpannableStringBuilder().apply {
+            fix.disabledReason?.let { append("⚠ ").append(it).append("\n\n") }
+            fix.warning?.let { append("⚠ ").append(it).append("\n\n") }
+            append(fix.description)
+            // The plugins it takes the place of, in bold.
+            val plugins = fix.replacedPlugins.distinct()
+            if (plugins.isNotEmpty()) {
+                append("\n\n")
+                val start = length
+                append("Replaces ").append(names(plugins))
+                setSpan(StyleSpan(Typeface.BOLD), start, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (replaced.isNotEmpty()) {
+                val them = if (replaced.size == 1) "plugin is" else "plugins are"
+                append("\n\nYour ").append(names(replaced)).append(" $them enabled. Turning this on ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} ")
+                append(if (replaced.size == 1) "it." else "them.")
+            }
+            if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
+        }
+        val switch = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, fix.title, subtext)
+        switch.isChecked = fix.disabledReason == null && plugin.isFixActive(fix)
+        val reason = fix.disabledReason
+        if (reason != null) {
+            // Discord's own disabled switch: greyed out, and a tap shows the reason instead of toggling.
+            switch.c(reason)
+        } else {
+            var reverting = false
+            switch.setOnCheckedListener { checked ->
+                if (reverting) return@setOnCheckedListener
+                val confirm = confirmation(fix, replaced)
+                if (!checked || confirm == null) {
+                    plugin.setFixEnabled(fix, checked)
+                    if (checked && replaced.isNotEmpty()) changed()
+                    return@setOnCheckedListener
+                }
+                // Stays off until it's confirmed.
+                reverting = true
+                switch.isChecked = false
+                reverting = false
+                val manager = fragments() ?: return@setOnCheckedListener
+                val dialog = ConfirmDialog()
+                dialog
+                    .setTitle("Turn on ${fix.title}?")
+                    .setDescription(confirm)
+                    .setIsDangerous(fix.warning != null)
+                    .setOnOkListener {
+                        dialog.dismiss()
+                        plugin.setFixEnabled(fix, true)
+                        // Redrawn, since the plugin it replaced is now off (and the note about it is gone).
+                        changed()
+                    }.show(manager, "FixConfirm")
+            }
+        }
+        target.addView(switch)
+        addExtraRows(fix)
+    }
+
+    /** What has to be confirmed before turning [fix] on, or null. */
+    private fun confirmation(fix: Fix, replaced: List<String>): String? {
+        val parts = ArrayList<String>()
+        fix.warning?.let { parts.add(it) }
+        if (replaced.isNotEmpty()) {
+            parts.add("This ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} the ${names(replaced)} plugin, since ${fix.title} replaces it.")
+        }
+        return if (parts.isEmpty()) null else parts.joinToString("\n\n")
+    }
+
+    /** A fix's own rows under its switch: its options and tools. */
+    private fun addExtraRows(fix: Fix) {
+        if (fix.hasOptionsPage) {
+            row("${fix.title} options", "ic_settings_grey_a60_24dp") {
+                Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix))
+            }
+        }
+        when (fix) {
+            is ModernMarkdown -> row("Markdown appearance", "ic_theme_24dp") {
+                Utils.openPageWithProxy(context, MarkdownPage(plugin.settings, plugin.markdown))
+            }
+            is UpdaterFix -> row("Open updater", "ic_file_download_white_24dp") { UpdaterFix.openUpdater(context) }
+            is VoiceFix -> {
+                lateinit var label: TextView
+                label = row(voiceChangerTitle(), "ic_mic_grey_24dp") { pickVoiceChanger(label) }
+            }
+        }
+    }
+
+    private fun voiceChangerTitle(): String {
+        VoiceChanger.load(plugin.settings)
+        return "Voice changer: " + VoiceChanger.tuning.title()
+    }
+
+    /** [VoiceChanger]'s settings page; the row shows the effect picked there. */
+    private fun pickVoiceChanger(label: TextView) {
+        Utils.openPageWithProxy(context, VoiceChangerPage(plugin.settings) { label.text = voiceChangerTitle() })
+    }
+
+    /**
+     * A group's row: a row of Discord's Account settings (its name, how many of its fixes are on, and an arrow),
+     * opening the group's page, then the group's description under it.
+     */
+    fun addGroup(group: FixGroup, fixes: List<Fix>) {
+        val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), target, false)
+        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
+        (row.parent as ViewGroup).removeView(row)
+        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = group.title
+        var on = 0
+        for (fix in fixes) if (fix.disabledReason == null && plugin.isFixActive(fix)) on++
+        row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id")).text = "$on of ${fixes.size} on"
+        row.setOnClickListener { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }
+        target.addView(row)
+        subtext("${group.description} Search finds these too.")
+        target.addView(Divider(context))
+    }
+
+    /** Text in the style of Discord's settings descriptions. */
+    fun subtext(text: String) {
+        target.addView(
+            TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text },
+            LinearLayout.LayoutParams(-1, -2),
+        )
+    }
+
+    /** A native settings row, as in Discord's own settings: a `UiKit_Settings_Item_Icon` label. */
+    fun row(title: String, icon: String, action: () -> Unit): TextView {
+        val context = context
+        val view =
+            TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
+                text = title
+                val attribute = TypedValue()
+                if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, attribute, true) &&
+                    attribute.resourceId != 0
+                ) {
+                    background = context.getDrawable(attribute.resourceId)
+                }
+                val res = Utils.getResId(icon, "drawable")
+                if (res != 0) {
+                    val tint = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+                    setCompoundDrawablesRelativeWithIntrinsicBounds(
+                        DrawableCompat.getDrawable(context, res, tint),
+                        null,
+                        null,
+                        null,
+                    )
+                }
+                isClickable = true
+                setOnClickListener { action() }
+            }
+        target.addView(view, LinearLayout.LayoutParams(-1, -2))
+        return view
+    }
+
+    companion object {
+        /** "A", "A and B", or "A, B and C": commas between plugin names, "and" only before the last. */
+        fun names(plugins: List<String>): String =
+            if (plugins.size < 2) plugins.joinToString("") else plugins.dropLast(1).joinToString(", ") + " and " + plugins.last()
+    }
+}

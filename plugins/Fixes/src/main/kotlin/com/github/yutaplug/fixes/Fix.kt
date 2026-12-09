@@ -55,6 +55,9 @@ internal abstract class Fix(
 
     /** Set by [Fixes] from the list the fix is in. */
     var category = Category.ESSENTIAL
+
+    /** The group it's listed in on its tab's page, behind one row ([FixGroupPage]), or null to be listed on the tab. */
+    var group: FixGroup? = null
         internal set
 
     /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential only. */
@@ -165,3 +168,8 @@ internal class FixChoice(
 
 /** A button on a fix's options page, like "Clear cache". [run] gets the page's context; it reports back itself. */
 internal class FixAction(val title: String, val description: String, val run: (android.content.Context) -> Unit)
+
+/** Fixes listed together behind one row on their tab, on a page of their own. Search still lists them one by one. */
+internal enum class FixGroup(val title: String, val description: String) {
+    HIDE("Hide elements", "Hide buttons and other parts of the app you don't use."),
+}

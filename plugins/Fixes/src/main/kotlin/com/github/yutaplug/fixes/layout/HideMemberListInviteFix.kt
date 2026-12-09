@@ -16,6 +16,8 @@ internal class HideMemberListInviteFix :
         "Hide invite in member list",
         "Hides the Invite Members button at the top of a server's member list.",
     ) {
+    override val alsoReplaces get() = listOf("LayoutController")
+
     override fun start(context: Context) {
         val generate = GuildMemberListItemGeneratorKt::class.java.declaredMethods.first { it.name == "generateGuildMemberListItems" }
         // generateGuildMemberListItems(memberList, guild, channel, roles, canInvite, isThreadJoined, guilds, emojis)

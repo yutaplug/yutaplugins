@@ -106,6 +106,8 @@ internal class ProfileStylesFix :
         namesOn = names
         rolesOn = roles
         if (roles) RoleGradients.start(patcher, logger)
+        // Discord's users get their style even with Aliucord's Decorations plugin off.
+        if (names) StyleCopies.start(patcher, logger)
         if (names || roles) {
             patchNames(names, roles)
             running = this
@@ -124,6 +126,7 @@ internal class ProfileStylesFix :
         ProfileResponses.forget(onProfile)
         sheets.stop()
         RoleGradients.stop()
+        StyleCopies.stop()
         ProfileLooks.clear()
         CollectibleItems.clear()
         NameLooks.clear()
