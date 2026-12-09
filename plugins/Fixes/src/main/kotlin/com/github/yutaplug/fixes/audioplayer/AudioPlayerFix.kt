@@ -128,6 +128,13 @@ internal class AudioPlayerFix :
     /** The floating player was dragged away for [current]: it stays closed until something is played again. */
     private var floatingClosed = false
 
+    /**
+     * The file was still playing when its message left the screen, so the floating player took over. A file paused
+     * before its message left (like a channel changed after pausing) gets no floating player; once it has one, pausing
+     * there keeps it. Reset whenever the file is back on screen.
+     */
+    private var floatingTookOver = false
+
     private val floating: FloatingPlayer = FloatingPlayer(object : FloatingPlayer.Actions {
         override fun toggle() {
             val exo = player?.f ?: return
@@ -239,6 +246,7 @@ internal class AudioPlayerFix :
         voice.stop()
         floating.remove()
         playing = null
+        floatingTookOver = false
     }
 
     /** Both options apply as they are: nothing playing is stopped for them. */
@@ -339,6 +347,7 @@ internal class AudioPlayerFix :
         current = key
         playing = from
         floatingClosed = false
+        floatingTookOver = false
         try {
             appPlayer.a(MediaSource(Uri.parse(url), FEATURE_TAG, MediaType.VIDEO), true, false, positions[key] ?: 0L, view, null)
             appPlayer.d(1f)
@@ -516,9 +525,18 @@ internal class AudioPlayerFix :
             STATE_IDLE
         }
         val screen = OpenActivities.front()
-        if (state == STATE_IDLE || state == STATE_ENDED || screen == null || fileOnScreen(key, screen)) {
+        val inChat = screen != null && fileOnScreen(key, screen)
+        if (inChat) floatingTookOver = false
+        if (state == STATE_IDLE || state == STATE_ENDED || screen == null || inChat) {
             floating.hide()
             return
+        }
+        if (!floatingTookOver) {
+            if (!exo.j()) {
+                floating.hide()
+                return
+            }
+            floatingTookOver = true
         }
         val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
         val fraction = if (length > 0) Math.max(0f, Math.min(1f, exo.w().toFloat() / length)) else 0f

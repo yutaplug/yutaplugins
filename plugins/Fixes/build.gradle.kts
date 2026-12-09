@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.16"
+version = "1.2.17"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,17 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.17
+        * Profile board and wishlist: the Wish List tab is now called Wishlist, like Discord, and looks like newer Discord's mobile app, with how many items there are and each item as a picture tile (tap one for its name). Decorations are shown around an avatar, profile effects from their top, nameplates in a list of members, bundles fill their tile, owned items are faded with a check, and Nitro shows the Shop's Nitro Wumpus
+        * Profile board and wishlist: tapping a game on someone's Board opens its game profile, the same one a game mention opens
+        * Audio player: the floating player has a small X that closes it and pauses the file, and it no longer shows up for a file you paused before leaving its message (like changing channels after pausing)
+        * No gap above attachments: moved to the Layout tab and now off by default, so turn it on there to keep it. With it on, a name that takes two lines is no longer covered by the attachment, the message's highlight (when pressed or mentioned) no longer covers the top of the attachment, and messages that are only a GIF or an image link lose the gap too
+        * New Layout fixes (off): Hide notes hides the Note box on profiles, Hide owner crown hides the crown next to the owner in the member list of servers and group DMs, and Hide wave button on join messages hides the "Wave to say hi!" button
+        * Settings: the Layout tab's Hide fixes are grouped behind one "Hide elements" row, which shows how many are on and opens a page with all of them. Search still finds each one
+        * Hide invite in member list now also replaces the Layout Controller plugin
+        * Spoiler images: a hidden spoiler image no longer has a shadow around it, which looked like the blur spilled out past small images
+        * Profile effects: name styles show in chat, the member list and DMs again with Aliucord's Decorations core plugin turned off, instead of only after opening the person's profile
+
         # 1.2.16
         * Profile board and wish list: a Wish List tab on profiles, next to Board, with the Shop items people wish for (shown only when they have some; "Wish lists" option, on)
         * New fix, No gap above attachments: a message with only attachments, embeds or stickers no longer leaves an empty gap under the author's name
@@ -40,7 +51,7 @@ aliucord {
         * Profile effects: names in the Modern, Monkey Bars and Mainframe styles are drawn at the size Discord draws them instead of bigger, and a styled name's line is no taller than a plain one's
         * Profile effects: with "Full names in chat" on, a name too long for its line is now drawn a little smaller (down to 80%) so it fits next to its tags and time, instead of moving them to a second line. Names longer than that still end in "..."
         * Profile effects: in DM and group messages and the friends list, display name styles show only their font, without their colors and effect
-        * Profile effects: display name styles now show on profiles even with Aliucord's Decorations plugin turned off, and after you open someone's profile, their style also shows in the member list and DMs
+        * Profile effects: display name styles now show on profiles even with Aliucord's Decorations core plugin turned off, and after you open someone's profile, their style also shows in the member list and DMs
         * Enable or disable all plugins: new fix (on) that adds Enable all plugins and Disable all plugins to the ⋮ menu of Aliucord's Plugins page, each after a confirmation listing the plugins it changes. Fixes and Aliucord's built-in plugins are left as they are, and plugins that Fixes replaces stay off
         * Fixes' settings have a changelog button next to the filter button, which shows what's new in each version
         * Friend nicknames: they keep showing after a restart in a DM's title bar, the chat box's "Message @..." and the names on messages, instead of only after clearing the app's cache

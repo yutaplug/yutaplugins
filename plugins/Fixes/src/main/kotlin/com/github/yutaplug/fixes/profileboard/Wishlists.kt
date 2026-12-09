@@ -8,17 +8,36 @@ import java.util.Locale
 import java.util.regex.Pattern
 
 /**
- * One thing on a wish list: its name, what kind of item it is, and its pictures. [background] is drawn under
- * [image] (a bundle's art comes in two layers); [nitro] items have no picture and are drawn with Discord's Nitro art.
+ * One thing on a wish list: its name, what kind of item it is, its picture and how its tile draws it ([look], one of
+ * the `LOOK_` constants, like newer Discord's mobile app). Nitro has no picture and is drawn with Discord's Nitro art.
  */
 internal class WishItem(
     val name: String,
     val kind: String?,
     val image: String?,
-    val background: String?,
-    val nitro: Boolean,
+    val look: Int,
     val owned: Boolean,
-)
+) {
+    companion object {
+        /** The picture whole, inside the tile (games and anything else). */
+        const val LOOK_FIT = 0
+
+        /** The picture filling the tile, cropped (bundles). */
+        const val LOOK_FILL = 1
+
+        /** A decoration, around a placeholder avatar. */
+        const val LOOK_DECORATION = 2
+
+        /** Discord's Nitro Wumpus over the NITRO wordmark. */
+        const val LOOK_NITRO = 3
+
+        /** A profile effect's thumbnail, as wide as the tile and from its top. */
+        const val LOOK_EFFECT = 4
+
+        /** A nameplate, on the middle row of a placeholder member list. */
+        const val LOOK_NAMEPLATE = 5
+    }
+}
 
 /**
  * Wish lists from newer Discord's Shop: a profile response names the person's wish list, and its items come from
@@ -126,19 +145,20 @@ internal object Wishlists {
         val name = entry.optString("sku_name").takeIf { it.isNotEmpty() } ?: sku?.optString("name")?.takeIf { it.isNotEmpty() } ?: return null
         val owned = entry.optBoolean("is_owned", false)
         val productLine = entry.optInt("sku_product_line", sku?.optInt("product_line", 0) ?: 0)
-        if (productLine == PRODUCT_LINE_NITRO) return WishItem(name, "Nitro", null, null, nitro = true, owned = owned)
+        if (productLine == PRODUCT_LINE_NITRO) return WishItem(name, "Nitro", null, WishItem.LOOK_NITRO, owned)
 
         val collectibles = sku?.optJSONObject("tenant_metadata")?.optJSONObject("collectibles")
         val collectible = entry.optJSONObject("collectibles_item") ?: collectibles?.optJSONObject("item")
         val type = collectible?.optInt("type", -1) ?: collectibles?.optInt("type", -1) ?: -1
         val previews = sku?.optJSONObject("preview_asset_paths")
         return when {
+            // A bundle's front layer is its items on a profile; mobile fills the tile with it, without the back.
             type == BUNDLE || previews?.has("fg_static") == true ->
-                WishItem(name, "Bundle", previews?.optString("fg_static")?.takeIf { it.isNotEmpty() }, previews?.optString("bg_static")?.takeIf { it.isNotEmpty() }, false, owned)
-            type == DECORATION -> WishItem(name, "Avatar Decoration", collectible?.optString("asset")?.let { decoration(it) }, null, false, owned)
-            type == EFFECT -> WishItem(name, "Profile Effect", collectible?.optString("thumbnailPreviewSrc")?.takeIf { it.isNotEmpty() }, null, false, owned)
-            type == NAMEPLATE -> WishItem(name, "Nameplate", collectible?.optString("asset")?.let { nameplate(it) }, null, false, owned)
-            else -> WishItem(name, null, storeImage(sku), null, false, owned)
+                WishItem(name, "Bundle", previews?.optString("fg_static")?.takeIf { it.isNotEmpty() }, WishItem.LOOK_FILL, owned)
+            type == DECORATION -> WishItem(name, "Avatar Decoration", collectible?.optString("asset")?.let { decoration(it) }, WishItem.LOOK_DECORATION, owned)
+            type == EFFECT -> WishItem(name, "Profile Effect", collectible?.optString("thumbnailPreviewSrc")?.takeIf { it.isNotEmpty() }, WishItem.LOOK_EFFECT, owned)
+            type == NAMEPLATE -> WishItem(name, "Nameplate", collectible?.optString("asset")?.let { nameplate(it) }, WishItem.LOOK_NAMEPLATE, owned)
+            else -> WishItem(name, null, storeImage(sku), WishItem.LOOK_FIT, owned)
         }
     }
 

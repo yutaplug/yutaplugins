@@ -26,7 +26,7 @@ import java.lang.ref.WeakReference
 /**
  * Newer Discord's floating audio player: a small card over the app while a file plays and its message isn't on screen,
  * with the file's title, where it was sent, and a play/pause button ringed by the progress. Tapping the card goes to
- * the message, it can be dragged around, and dragging it off the side closes it (and pauses).
+ * the message, it can be dragged around, and its X or dragging it off the side closes it (and pauses).
  *
  * It's made again for each screen it's shown on (so it has that screen's theme) and only held weakly: the screen
  * owns it.
@@ -111,7 +111,34 @@ internal class FloatingPlayer(private val actions: Actions) {
                 setColor(ThemeUi.color(context, "colorBackgroundFloating", Color.rgb(24, 25, 28)))
             }
             elevation = ThemeUi.dp(context, 8).toFloat()
-            addView(title, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            // The title shares its line with a small X that closes the player (and pauses), like dragging it away.
+            val header = LinearLayout(context).apply {
+                orientation = HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            header.addView(title, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val closeSize = ThemeUi.dp(context, 24)
+            val close = ImageView(context).apply {
+                val closeIcon = Utils.getResId("ic_close_white_24dp", "drawable")
+                if (closeIcon != 0) setImageResource(closeIcon)
+                imageTintList = ColorStateList.valueOf(ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY))
+                val inset = ThemeUi.dp(context, 4)
+                setPadding(inset, inset, inset, inset)
+                contentDescription = "Close"
+                val ripple = TypedValue()
+                if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)) {
+                    setBackgroundResource(ripple.resourceId)
+                }
+                setOnClickListener { actions.close() }
+            }
+            header.addView(
+                close,
+                LayoutParams(closeSize, closeSize).apply {
+                    marginStart = ThemeUi.dp(context, 4)
+                    marginEnd = -ThemeUi.dp(context, 4)
+                },
+            )
+            addView(header, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(place, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
             val ringSize = ThemeUi.dp(context, 64)

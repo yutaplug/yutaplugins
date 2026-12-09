@@ -33,6 +33,7 @@ import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ProfileResponses
 import com.github.yutaplug.fixes.SegmentedTabs
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.markdown.GameSheet
 import java.lang.ref.WeakReference
 import java.lang.reflect.Method
 import java.util.regex.Pattern
@@ -47,25 +48,25 @@ import java.util.regex.Pattern
  * and tags for the favorite game and games in rotation, and one card with a row of games for the two lists. The cards
  * take the sheet's own card color (About Me's), so they match the profile colors Profile effects paints.
  *
- * With the "Wish lists" option, a Wish List tab shows the Shop items the person wishes for ([Wishlists]): their
+ * With the "Wishlists" option, a Wishlist tab shows the Shop items the person wishes for ([Wishlists]): their
  * pictures and names in a grid on the same kind of card.
  *
  * The tabs (Discord's segmented control, see [SegmentedTabs]) sit under the profile's buttons when there's a board or
- * a wish list, each tab only when the person has it. Board and Wish List hide the sheet's other sections after the
+ * a wishlist, each tab only when the person has it. Board and Wishlist hide the sheet's other sections after the
  * tabs and show their own; going back to Profile shows them again and has Discord configure the sheet once more, so
  * every section is as Discord wants it.
  */
 internal class ProfileBoardFix :
     Fix(
         "ProfileBoard",
-        "Profile board and wish list",
-        "Adds Board and Wish List tabs to profiles: the games people put there (their favorite game, games in " +
+        "Profile board and wishlist",
+        "Adds Board and Wishlist tabs to profiles: the games people put there (their favorite game, games in " +
             "rotation, games they like and games they want to play) and the Shop items they wish for.",
     ) {
     private val wishOption = FixOption(
         "profileBoardWishlist",
-        "Wish lists",
-        "A Wish List tab with the Shop items people wish for, when they have any.",
+        "Wishlists",
+        "A Wishlist tab with the Shop items people wish for, when they have any.",
         true,
     )
 
@@ -182,7 +183,7 @@ internal class ProfileBoardFix :
             (content.getChildAt(i++).tag as? SheetBoard)?.let { return it }
         }
         val ctx = content.context
-        val tabs = SegmentedTabs.make(ctx, if (wishes) listOf("Profile", "Board", "Wish List") else listOf("Profile", "Board")) ?: return null
+        val tabs = SegmentedTabs.make(ctx, if (wishes) listOf("Profile", "Board", "Wishlist") else listOf("Profile", "Board")) ?: return null
         val side = ThemeUi.dp(ctx, 16)
         val tabsRow = FrameLayout(ctx).apply {
             setPadding(side, ThemeUi.dp(ctx, 12), side, ThemeUi.dp(ctx, 4))
@@ -219,7 +220,7 @@ internal class ProfileBoardFix :
         return part
     }
 
-    /** Shows the Board or Wish List tab in place of the profile's sections. */
+    /** Shows the Board or Wishlist tab in place of the profile's sections. */
     private fun openTab(part: SheetBoard, tab: Int) {
         if (part.open == tab) return
         val fromProfile = part.open == PROFILE_TAB
@@ -366,12 +367,13 @@ internal class ProfileBoardFix :
     }
 
     /**
-     * The wish list: one card titled Wish List with the items in a grid, two to a row, each its picture (a bundle's in
-     * two layers, Nitro with Discord's own Nitro art) over its name and what kind of item it is.
+     * The wish list, like newer Discord's mobile app: one card headed with how many items there are, and the items as
+     * picture tiles ([WishTile]) in a grid, two to a row.
      */
     private fun addWishlist(box: LinearLayout, items: List<WishItem>) {
         val card = ActivityCard.inflate(box)
-        card.header.text = "Wish List"
+        card.header.text = if (items.size == 1) "1 Item" else "${items.size} Items"
+        card.header.isAllCaps = false
         val ctx = box.context
         val body = card.image.parent as ViewGroup
         val cardView = body.parent as ViewGroup
@@ -407,45 +409,7 @@ internal class ProfileBoardFix :
         box.addView(card.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
 
-    private fun wishTile(card: ActivityCard, item: WishItem): View {
-        val ctx = card.root.context
-        val tile = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
-        val imageLayout = Utils.getResId("view_image", "layout")
-        val picture = FrameLayout(ctx)
-        // The first layer sets the square's size; the rest are drawn over it.
-        val base = LayoutInflater.from(ctx).inflate(imageLayout, picture, false) as SimpleDraweeView
-        base.aspectRatio = 1f
-        base.contentDescription = item.name
-        picture.addView(base, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        if (item.nitro) {
-            Utils.getResId("drawable_bg_nitro_gradient", "drawable").takeIf { it != 0 }?.let { base.setBackgroundResource(it) }
-            val logo = android.widget.ImageView(ctx)
-            Utils.getResId("drawable_ic_nitro", "drawable").takeIf { it != 0 }?.let { logo.setImageResource(it) }
-            val pad = ThemeUi.dp(ctx, 20)
-            logo.setPadding(pad, pad, pad, pad)
-            logo.scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            picture.addView(logo, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        } else if (item.background != null) {
-            showArt(base, item.background)
-            val front = LayoutInflater.from(ctx).inflate(imageLayout, picture, false) as SimpleDraweeView
-            (front.hierarchy as? GenericDraweeHierarchy)?.n(com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e)
-            front.setImageURI(item.image)
-            picture.addView(front, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        } else {
-            // Decorations and nameplates are see-through or wide: shown whole on the plain tile.
-            (base.hierarchy as? GenericDraweeHierarchy)?.n(com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e)
-            showArt(base, item.image)
-        }
-        tile.addView(picture, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val gap = ThemeUi.dp(ctx, 6)
-        tile.addView(
-            copyText(card.title, item.name, 2),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = gap },
-        )
-        val kind = listOfNotNull(item.kind, if (item.owned) "Owned" else null).joinToString(" · ")
-        if (kind.isNotEmpty()) tile.addView(copyText(card.details, kind, 1))
-        return tile
-    }
+    private fun wishTile(card: ActivityCard, item: WishItem): View = WishTile(card.root.context, item, resources)
 
     /** The profile's activity card layout, inflated for one widget section. */
     private class ActivityCard(val root: View) {
@@ -499,6 +463,8 @@ internal class ProfileBoardFix :
             card.state.visibility = View.GONE
             if (game.tags.isNotEmpty()) addTagChips(card, game.tags.map { BoardKinds.tag(it) })
             card.time.visibility = View.GONE
+            // The whole card opens the game's profile, like newer Discord.
+            (card.image.parent?.parent as? View)?.let { makeOpenable(it, game.id, ripple = true) }
             box.addView(card.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
     }
@@ -580,6 +546,7 @@ internal class ProfileBoardFix :
             }
             art.contentDescription = info?.name
             showArt(art, info?.art)
+            makeOpenable(art, game.id, ripple = false)
             row!!.addView(
                 art,
                 LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
@@ -594,6 +561,25 @@ internal class ProfileBoardFix :
         }
         cardView.addView(grid, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         box.addView(card.root, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    /**
+     * A tap on [view] opens the game's profile: the same sheet a game mention opens (Modern Markdown's). The name is
+     * looked up when tapped, since the catalog may still be loading when the card is drawn.
+     */
+    private fun makeOpenable(view: View, gameId: Long, ripple: Boolean) {
+        if (gameId <= 0L) return
+        if (ripple && view is FrameLayout) {
+            val pressed = TypedValue()
+            if (view.context.theme.resolveAttribute(android.R.attr.selectableItemBackground, pressed, true)) {
+                view.foreground = view.context.getDrawable(pressed.resourceId)
+            }
+        }
+        view.setOnClickListener { tapped ->
+            // The sheet draws store icons from Fixes' own resources; they're the plugin's, the same for every fix.
+            GameSheet.fixResources = resources
+            GameSheet.open(tapped, gameId.toString(), GameCatalog.get(gameId)?.name)
+        }
     }
 
     private fun showArt(view: SimpleDraweeView, url: String?) {

@@ -58,6 +58,9 @@ import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
 import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
+import com.github.yutaplug.fixes.layout.HideNoteFix
+import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
+import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
@@ -171,7 +174,6 @@ class Fixes : Plugin() {
         LinkParenthesesFix(),
         SpoilerCornersFix(),
         SecurityAlertsFix(),
-        EmptyTextGapFix(),
         TextSizeFromAppearance(),
         FriendRequestsFix(),
         SavedSettings(),
@@ -308,25 +310,33 @@ class Fixes : Plugin() {
         HideServerBannersFix(),
     )
 
-    /** How the app looks: hidden buttons and other layouts. Off until turned on. */
-    private val layout: List<Fix> = listOf(
+    /** Layout fixes that hide a part of the app: listed behind one "Hide elements" row on the Layout tab. */
+    private val hiding: List<Fix> = listOf(
         HideGiftButtonFix(),
         HideInviteButtonFix(),
         HideMemberListInviteFix(),
         HideCreateGroupDmFix(),
-        ReactionsSheetFix(),
         HideFindFriendsFix(),
-        OldAudioLayoutFix(),
-        FixesShortcutFix(),
         HideDmSearchFix(),
         HideChannelBannerFix(),
         HideCallButtonsFix(),
         HideModActionsFix(),
+        HideNoteFix(),
+        HideOwnerCrownFix(),
+        HideWelcomeButtonFix(),
+    )
+
+    /** How the app looks: hidden buttons and other layouts. Off until turned on. */
+    private val layout: List<Fix> = hiding + listOf(
+        ReactionsSheetFix(),
+        OldAudioLayoutFix(),
+        FixesShortcutFix(),
         BiggerMediaPickerFix(),
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
+        EmptyTextGapFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
@@ -346,6 +356,7 @@ class Fixes : Plugin() {
         for (fix in backports) fix.category = Category.BACKPORTS
         for (fix in other) fix.category = Category.OTHER
         for (fix in layout) fix.category = Category.LAYOUT
+        for (fix in hiding) fix.group = FixGroup.HIDE
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 
