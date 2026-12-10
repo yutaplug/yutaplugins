@@ -36,6 +36,13 @@ internal class FrecencyView(
     val recentStickers: List<Long>,
     /** Newest favorite first. */
     val favoriteGifs: List<FavoriteGif>,
+    /**
+     * Most used app commands first, as Discord keys them: the command's id, then its subcommand's name after a NUL
+     * when it is one, then `:` and the server's id for a server's own command.
+     */
+    val recentCommands: List<String> = emptyList(),
+    /** Most used apps first (activities started, apps opened from the app launcher), by id. */
+    val recentApps: List<Long> = emptyList(),
 )
 
 /**
@@ -78,8 +85,14 @@ internal object FrecencyStore {
     @Volatile private var running = false
     private var listening = false
 
-    fun start() {
+    /** The fixes using the store (Frecents, the app launcher): it runs while any of them does. */
+    private val owners = HashSet<String>()
+
+    fun start(owner: String) {
         synchronized(this) {
+            val first = owners.isEmpty()
+            owners.add(owner)
+            if (!first) return
             running = true
             if (worker == null) worker = Executors.newSingleThreadScheduledExecutor()
         }
@@ -92,9 +105,10 @@ internal object FrecencyStore {
         background { reload() }
     }
 
-    fun stop() {
+    fun stop(owner: String) {
         val last: ScheduledExecutorService?
         synchronized(this) {
+            if (!owners.remove(owner) || owners.isNotEmpty()) return
             running = false
             flushTask?.cancel(false)
             flushTask = null
@@ -262,6 +276,11 @@ internal object FrecencyStore {
                 )
             }
         }
+        val commandScores = scoresByText(root.child(COMMAND_FRECENCY), now)
+        val appScores = ArrayList<Pair<Long, Long>>()
+        for ((key, score) in scoresByText(root.child(APP_FRECENCY), now)) {
+            appScores.add((key.toLongOrNull() ?: continue) to score)
+        }
         emojiScores.sortWith(Comparator { a, b -> b.second.compareTo(a.second) })
         stickerScores.sortWith(Comparator { a, b -> b.second.compareTo(a.second) })
         gifs.sortWith(Comparator { a, b -> b.order.compareTo(a.order) })
@@ -283,7 +302,21 @@ internal object FrecencyStore {
             firstKeys(emojiScores, MAX_RECENT_EMOJIS),
             firstKeys(stickerScores, MAX_RECENT_STICKERS),
             gifs,
+            firstKeys(commandScores, MAX_RECENT_COMMANDS),
+            firstKeys(appScores, MAX_RECENT_APPS),
         )
+    }
+
+    /** A map section keyed by text ([section]'s field 1 entries), each key with its score, highest first. */
+    private fun scoresByText(section: ProtoMessage?, now: Long): List<Pair<String, Long>> {
+        val out = ArrayList<Pair<String, Long>>()
+        if (section == null) return out
+        for (entry in section.children(1)) {
+            val key = entry.text(1) ?: continue
+            out.add(key to scoreOf(entry.child(2) ?: ProtoMessage.EMPTY, now))
+        }
+        out.sortWith(Comparator { a, b -> b.second.compareTo(a.second) })
+        return out
     }
 
     private fun <K> firstKeys(scores: List<Pair<K, Long>>, max: Int): List<K> {
@@ -373,6 +406,23 @@ internal object FrecencyStore {
     fun emojiUsed(key: String) {
         val now = System.currentTimeMillis()
         edit(EMOJI_FRECENCY, USE_DELAY_MS) { section ->
+            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
+        }
+    }
+
+    /** An app command was sent ([key] as in [FrecencyView.recentCommands]). */
+    fun commandUsed(key: String) {
+        val now = System.currentTimeMillis()
+        edit(COMMAND_FRECENCY, USE_DELAY_MS) { section ->
+            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
+        }
+    }
+
+    /** An app was used: an activity started or joined. */
+    fun appUsed(id: Long) {
+        val key = id.toString()
+        val now = System.currentTimeMillis()
+        edit(APP_FRECENCY, USE_DELAY_MS) { section ->
             usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
         }
     }
@@ -531,6 +581,8 @@ internal object FrecencyStore {
     private const val STICKER_FRECENCY = 4
     private const val FAVORITE_EMOJIS = 5
     private const val EMOJI_FRECENCY = 6
+    private const val COMMAND_FRECENCY = 7
+    private const val APP_FRECENCY = 9
     private const val LAST_SECTION = 14
 
     private const val GIF_IMAGE = 1L
@@ -541,5 +593,7 @@ internal object FrecencyStore {
     private const val KEPT_USES = 10
     private const val MAX_RECENT_EMOJIS = 40
     private const val MAX_RECENT_STICKERS = 20
+    private const val MAX_RECENT_COMMANDS = 30
+    private const val MAX_RECENT_APPS = 20
     private const val DAY_MS = 86_400_000L
 }

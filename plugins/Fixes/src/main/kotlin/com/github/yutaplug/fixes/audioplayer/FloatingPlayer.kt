@@ -211,6 +211,9 @@ internal class FloatingPlayer(private val actions: Actions) {
                             if (shownRight - shownLeft < width / 2f) {
                                 offsetX = 0f
                                 offsetY = translationY
+                                // Back in its place while hidden: the same card is shown again on this screen, and it
+                                // came back off the side, out of sight, until the app was restarted.
+                                translationX = 0f
                                 actions.close()
                             } else {
                                 translationX = Math.max(-left.toFloat(), Math.min(frame.width - right.toFloat(), translationX))

@@ -26,7 +26,9 @@ import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
+import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import com.github.yutaplug.fixes.frecents.FrecencyStore
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import rx.Subscription
@@ -35,18 +37,20 @@ import java.util.Collections
 import java.util.WeakHashMap
 
 /**
- * Activities (games and apps played together, like Wordle), which 126.21 can't run. A controller button opens
- * [ActivitiesSheet], with what's running in the channel and what can be started: a row in the call controls' list, in
- * a voice channel's sheet, and in the chat box (text channels and DMs play them in the chat, voice channels in the
- * call). The activity plays in [ActivityWindow], full size or minimized to a small window while you use the app.
+ * Newer Discord's app launcher ([AppLauncherSheet]: apps, their commands and activities in one sheet), and activities
+ * (games and apps played together, like Wordle), which 126.21 can't run. The launcher opens from a compass button in
+ * the chat box and an Apps tab in its + menu; in a call, a controller (a row in the call controls' list, a button in a
+ * voice channel's sheet) opens it with activities only (text channels and DMs play them in the chat, voice channels
+ * in the call). The activity plays in [ActivityWindow], full size or minimized to a small window while you use the app.
  */
 internal class ActivitiesFix :
     Fix(
         "Activities",
-        "Activities",
-        "Play activities like Wordle with others: tap the controller in the chat box, in a call or in a voice " +
-            "channel's sheet to start one or join one that's running. Minimize it to keep using the app while it " +
-            "runs in a small window.",
+        "Apps and activities",
+        "Newer Discord's app launcher: tap the compass in the chat box (or Apps in its + menu) for your recent " +
+            "commands, this server's apps and Discord's app directory, and play activities like Wordle with others, " +
+            "also from a call or a voice channel's sheet. Minimize an activity to keep using the app while it runs " +
+            "in a small window.",
     ) {
     private val sheetButtons = WeakHashMap<WidgetVoiceBottomSheet, WeakReference<View>>()
     private val sheetButtonId = View.generateViewId()
@@ -72,7 +76,7 @@ internal class ActivitiesFix :
     val chatHidden = FixOption(
         "activitiesChatButtonHidden",
         "Hide the chat box button",
-        "No controller in the chat box: start activities with the /$COMMAND command, or from a call.",
+        "No compass in the chat box: open the app launcher with the /$COMMAND command, or the + menu's Apps tab.",
         false,
     )
     val callHidden = FixOption(
@@ -86,7 +90,7 @@ internal class ActivitiesFix :
     val pickerHidden = FixOption(
         "activitiesPickerTabHidden",
         "Hide the + menu tab",
-        "No Activities tab in the chat box's + menu, next to the gallery, files, camera and polls. Applies the next " +
+        "No Apps tab in the chat box's + menu, next to the gallery, files, camera and polls. Applies the next " +
             "time the menu opens.",
         false,
     )
@@ -121,15 +125,11 @@ internal class ActivitiesFix :
             plugin.commandsApi.unregisterCommand(COMMAND)
             return
         }
-        plugin.commandsApi.registerCommand(COMMAND, "Start or join an activity in this channel") { ctx ->
-            if (!ActivityLauncher.canPlayIn(ctx.channelId)) {
-                CommandsAPI.CommandResult("Activities can't be played here.", null, false)
-            } else {
-                val context = ctx.context
-                val channelId = ctx.channelId
-                Utils.mainThread.post { openSheet(context, channelId) }
-                CommandsAPI.CommandResult(null, null, false)
-            }
+        plugin.commandsApi.registerCommand(COMMAND, "Open the app launcher: apps, commands and activities") { ctx ->
+            val context = ctx.context
+            val channelId = ctx.channelId
+            Utils.mainThread.post { openSheet(context, channelId) }
+            CommandsAPI.CommandResult(null, null, false)
         }
     }
 
@@ -143,8 +143,9 @@ internal class ActivitiesFix :
     override fun start(context: Context) {
         ActivityInstances.start()
         ActivityLauncher.follow()
-        ActivityPrefs.settings = settings
         PickerTab.install(this)
+        CommandPicker.start(patcher)
+        FrecencyStore.start(id)
         updateCommand()
 
         patcher.patch(
@@ -190,7 +191,7 @@ internal class ActivitiesFix :
             Hook { refreshChatButtons() },
         )
 
-        // Shown only where activities can be played, which changes with the channel and its permissions.
+        // Shown in chats, which changes with the channel.
         val refresh = Runnable { refreshChatButtons() }
         val later: Any.() -> Unit = {
             Utils.mainThread.removeCallbacks(refresh)
@@ -213,6 +214,9 @@ internal class ActivitiesFix :
         ActivityLauncher.stopWaiting()
         ActivityWindow.close(leave = true)
         ActivityInstances.stop()
+        CommandPicker.stop()
+        FrecencyStore.stop(id)
+        LauncherApi.clear()
         for (button in sheetButtons.values) button.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheetButtons.clear()
         for (chat in chatButtons.mapNotNull { it.get() }) (chat.button.parent as? ViewGroup)?.removeView(chat.button)
@@ -222,12 +226,12 @@ internal class ActivitiesFix :
     }
 
     fun openSheetFrom(screen: FragmentActivity, channelId: Long) {
-        ActivitiesSheet(channelId).show(screen.supportFragmentManager, "FixesActivities")
+        AppLauncherSheet(channelId).show(screen.supportFragmentManager, "FixesAppLauncher")
     }
 
     private fun openSheet(context: Context, channelId: Long) {
         val screen = ChannelListParts.activityOf(context) ?: OpenActivities.front() as? FragmentActivity ?: return
-        ActivitiesSheet(channelId).show(screen.supportFragmentManager, "FixesActivities")
+        AppLauncherSheet(channelId).show(screen.supportFragmentManager, "FixesAppLauncher")
     }
 
     // region voice sheet
@@ -301,9 +305,9 @@ internal class ActivitiesFix :
     // region chat box
 
     /**
-     * A copy of the chat box's gift button, with a controller, right after it. Discord hides its buttons on the left
-     * while you type (the arrow shows instead); this one hides with them, and shows only where activities can
-     * be played.
+     * A copy of the chat box's gift button, with a compass (newer Discord's Apps button), right after it. Discord hides
+     * its buttons on the left while you type (the arrow shows instead); this one hides with them. Shown in chats, not
+     * in voice channels (their activities are started from the call).
      */
     private fun addChatButton(root: View) {
         val gift = root.findViewById<View>(Utils.getResId("gift_btn", "id")) ?: return
@@ -314,9 +318,15 @@ internal class ActivitiesFix :
         val params = button.layoutParams
         (button.parent as ViewGroup).removeView(button)
         button.id = chatButtonId
-        val icon = Utils.getResId("ic_controller_24dp", "drawable")
+        val icon = Utils.getResId("ic_compass", "drawable")
         if (icon != 0) button.setImageResource(icon)
-        button.contentDescription = "Activities"
+        // The compass is drawn at 20dp, the chat box's other icons at 24dp: the button gets their size (24dp and its 8dp
+        // padding), and the icon is scaled up to fill it.
+        button.scaleType = ImageView.ScaleType.FIT_CENTER
+        val side = ThemeUi.dp(root.context, 40)
+        params.width = side
+        params.height = side
+        button.contentDescription = "Apps"
         button.setOnLongClickListener(longPress)
         button.setOnClickListener { view ->
             StoreStream.getChannelsSelected().selectedChannel?.k()?.let { openSheet(view.context, it) }
@@ -337,13 +347,13 @@ internal class ActivitiesFix :
         // Discord hides its left buttons while you type (the gallery button tells, since Hide gift button may hide
         // the gift button by itself).
         val leftShown = chat.leader.visibility == View.VISIBLE
-        val wanted = if (!isOptionOn(chatHidden) && leftShown && channelId != null && ActivityLauncher.canPlayIn(channelId)) View.VISIBLE else View.GONE
+        val wanted = if (!isOptionOn(chatHidden) && leftShown && channelId != null && !ActivityLauncher.needsCall(channelId)) View.VISIBLE else View.GONE
         if (chat.button.visibility != wanted) chat.button.visibility = wanted
     }
 
     // endregion
 
     private companion object {
-        const val COMMAND = "activities"
+        const val COMMAND = "apps"
     }
 }

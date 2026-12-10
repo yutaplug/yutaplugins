@@ -65,6 +65,7 @@ import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
 import com.github.yutaplug.fixes.securityalerts.SecurityAlertsFix
+import com.github.yutaplug.fixes.spoilercorners.SpoilerBlurFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
@@ -149,6 +150,7 @@ import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
 import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
+import com.github.yutaplug.fixes.layout.CollapsibleSettingsFix
 import com.github.yutaplug.fixes.layout.ServerIconShapeFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
@@ -334,9 +336,11 @@ class Fixes : Plugin() {
         BiggerMediaPickerFix(),
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
+        CollapsibleSettingsFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
         EmptyTextGapFix(),
+        SpoilerBlurFix(),
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
