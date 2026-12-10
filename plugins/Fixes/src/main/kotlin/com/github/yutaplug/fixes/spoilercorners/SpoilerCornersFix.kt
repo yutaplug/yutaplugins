@@ -14,42 +14,27 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemAttachment
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
 import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
-import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.github.yutaplug.fixes.Fix
-import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.WeakHashMap
 
 /**
- * Hidden spoiler images, like desktop:
- * - rounded: the cover is a plain square of color, while the image under it (and every image that isn't a spoiler)
- *   is a card with 8dp corners, so the cover's corners stuck out. Its color moves into a rounded shape, once per
- *   row view (rows are reused, and keep it);
- * - blurred ([blurOption]): a blurred copy of the image shows under the SPOILER label ([SpoilerPreview]).
+ * Hidden spoiler images, like desktop. Their cover is a plain square of color, while the image under it (and every
+ * image that isn't a spoiler) is a card with 8dp corners, so the cover's corners stuck out: its color moves into a
+ * rounded shape, once per row view (rows are reused, and keep it). The blurred preview is a Layout fix of its own,
+ * [SpoilerBlurFix], off by default.
  */
 internal class SpoilerCornersFix :
     Fix(
         "RoundedSpoilers",
         "Spoiler images",
-        "Hidden spoiler images have rounded corners like other images, instead of square ones, and show a blurred " +
-            "preview like desktop.",
+        "Hidden spoiler images have rounded corners like other images, instead of square ones, and their cover is " +
+            "as big as the image.",
     ) {
-    val blurOption = FixOption(
-        "spoilerBlur",
-        "Blur spoiler images",
-        "Shows a blurred copy of a hidden spoiler image under its label. It's a tiny copy of the image (a few " +
-            "kilobytes), so it costs almost nothing.",
-        true,
-    )
-
-    override val fixOptions
-        get() = listOf(blurOption)
-
     private val attachmentCover by lazy { Utils.getResId("chat_list_item_attachment_spoiler", "id") }
     private val embedCover by lazy { Utils.getResId("chat_list_item_embed_spoiler", "id") }
 
     override fun start(context: Context) {
-        val blur = isOptionOn(blurOption)
         patcher.patch(
             WidgetChatListAdapterItemAttachment::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
@@ -60,8 +45,6 @@ internal class SpoilerCornersFix :
                 // Only pictures and videos have a size; a spoilered file has nothing to show.
                 val media = attachment?.takeIf { it.g() != null }
                 fitCover(cover, row.findViewById<View>(inlineMedia)?.takeIf { media != null && it.visibility == View.VISIBLE })
-                if (!blur) return@Hook SpoilerPreview.hide(cover)
-                SpoilerPreview.show(cover, media?.c(), media?.g(), media?.b(), corner(cover))
             },
         )
         patcher.patch(
@@ -70,15 +53,6 @@ internal class SpoilerCornersFix :
                 val cover = (call.thisObject as WidgetChatListAdapterItemEmbed).itemView.findViewById<ViewGroup>(embedCover)
                     ?: return@Hook
                 round(cover)
-                if (!blur) return@Hook SpoilerPreview.hide(cover)
-                val embed = (call.args[1] as? EmbedEntry)?.embed
-                val image = embed?.f()
-                val thumbnail = embed?.h()
-                when {
-                    image?.b() != null -> SpoilerPreview.show(cover, image.b(), image.d(), image.a(), corner(cover))
-                    thumbnail?.b() != null -> SpoilerPreview.show(cover, thumbnail.b(), thumbnail.d(), thumbnail.a(), corner(cover))
-                    else -> SpoilerPreview.show(cover, null, null, null, 0f)
-                }
             },
         )
     }
@@ -111,7 +85,9 @@ internal class SpoilerCornersFix :
         if (right - left == oldRight - oldLeft) return@OnLayoutChangeListener
         val label = labelOf(cover as ViewGroup) ?: return@OnLayoutChangeListener
         val full = labelSize ?: label.textSize.also { labelSize = it }
-        label.setSingleLine(true)
+        // One line, but not with setSingleLine: that swaps the label's all-caps transformation for its own, and SPOILER
+        // showed as "Spoiler".
+        if (label.maxLines != 1) label.maxLines = 1
         // The room left after the pill's own margins and padding, and the label's width at Discord's size.
         val pill = label.parent as? View
         val pillMargins = (pill?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { it.leftMargin + it.rightMargin } ?: 0
@@ -187,11 +163,11 @@ internal class SpoilerCornersFix :
         labelled.clear()
     }
 
-    private companion object {
+    companion object {
         /** The corners of the image cards (InlineMediaView's and the embed image's cardCornerRadius). */
         const val CORNER_DP = 8
 
         /** The smallest the SPOILER label gets on a tiny image. */
-        const val MIN_LABEL_DP = 7
+        private const val MIN_LABEL_DP = 7
     }
 }

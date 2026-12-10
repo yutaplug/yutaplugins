@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.17"
+version = "1.2.18"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.18
+        * Activities is now Apps and activities, with newer Discord's app launcher instead of the activities-only menu. A compass button in the chat box (and an Apps tab in its + menu) opens it, with your recent commands (synced with your account), the apps in this server or chat, and Discord's app directory (Promoted, then categories like Puzzle Games). Search finds commands and apps. Tapping an app opens its page, with Play for an activity, Add App and its commands, and tapping a command puts it in the chat box like picking it after typing /. In a call it shows activities only, like before. The /activities command (shown with the chat box button hidden) is now /apps. Activity favorites and the grid view are gone, since newer Discord has neither
+        * Slash commands: apps in the command picker are shown the way newer Discord shows them, under their bot's name and avatar (its nickname and avatar in the server first), instead of the app's name and Discord's default avatar
+        * Spoiler images: the blurred preview is now its own Layout fix, Blurred spoilers, off by default, so turn it on there to keep it. The SPOILER label is in capitals again, as in Discord, instead of "Spoiler"
+        * New Layout fix, Collapsible settings (off): tap a section's header in User Settings (Discord's, Aliucord's or a plugin's) to fold its rows away. Folded sections stay folded
+        * View raw messages: Copy Raw comes before View Raw in the message menu
+        * Audio player: the floating player comes back after being dragged off the side of the screen (it stayed out of sight until the app was restarted), and after closing it, playing the file again from its message brings it back too
+        * No gap above attachments: a time on its own line under the name (like UncappedTimestamps puts it) is no longer covered by the attachment
+
         # 1.2.17
         * Profile board and wishlist: the Wish List tab is now called Wishlist, like Discord, and looks like newer Discord's mobile app, with how many items there are and each item as a picture tile (tap one for its name). Decorations are shown around an avatar, profile effects from their top, nameplates in a list of members, bundles fill their tile, owned items are faded with a check, and Nitro shows the Shop's Nitro Wumpus
         * Profile board and wishlist: tapping a game on someone's Board opens its game profile, the same one a game mention opens

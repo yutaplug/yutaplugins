@@ -434,6 +434,9 @@ internal class AudioPlayerFix :
                 exo.u(!exo.j())
                 if (!exo.j()) rememberCurrent()
             }
+            // Played again from its message: a floating player closed earlier (its X, or dragged away) may show again,
+            // like when another file starts. It still only shows once the message is left while it plays.
+            if (exo != null && exo.j()) floatingClosed = false
             startTicking()
         }
 

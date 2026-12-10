@@ -20,6 +20,11 @@ internal object CommandIndex {
     class App(val json: JSONObject, val commands: List<JSONObject>) {
         val id: String = json.optString("id")
         val name: String = json.optString("name")
+
+        /** Its bot's user id: the index names it in `bot_id` (or a `bot` object), and it isn't always the app's id. */
+        val botId: Long = json.optString("bot_id").toLongOrNull()
+            ?: json.optJSONObject("bot")?.optString("id")?.toLongOrNull()
+            ?: id.toLongOrNull() ?: 0L
     }
 
     /** Where commands are wanted: a server channel, or a DM / group DM. */

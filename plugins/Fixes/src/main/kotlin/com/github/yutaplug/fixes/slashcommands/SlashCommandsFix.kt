@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.slashcommands
 
 import android.content.Context
+import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
@@ -9,9 +10,12 @@ import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
 import com.discord.api.commands.GuildApplicationCommands
 import com.discord.models.commands.Application
-import com.discord.models.commands.ApplicationCommand
+import com.discord.utilities.icon.IconUtils
+import com.discord.widgets.chat.input.autocomplete.ApplicationCommandAutocompletable
+import com.discord.widgets.chat.input.autocomplete.ApplicationPlaceholder
+import com.discord.widgets.chat.input.autocomplete.adapter.AutocompleteItemViewHolder
+import com.discord.widgets.chat.input.autocomplete.adapter.CommandHeaderViewHolder
 import com.discord.stores.StoreApplicationCommands
-import com.discord.stores.StoreApplicationCommandsKt
 import com.discord.stores.StoreGatewayConnection
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.Fix
@@ -49,6 +53,18 @@ internal class SlashCommandsFix :
         CommandIndex.start(java.io.File(context.cacheDir, "SlashCommands"))
         patchGatewayRequests()
         patchPrivateChannels()
+        // An app's picture in the command picker: its bot's avatar in this server, like newer Discord, when it has one.
+        // Runs once per picker header or row drawn.
+        patcher.patch(
+            IconUtils::class.java.getDeclaredMethod("getApplicationIcon", Application::class.java, Int::class.javaPrimitiveType),
+            Hook { call ->
+                val app = call.args[0] as Application
+                if (app.builtIn) return@Hook
+                val botId = app.bot?.id?.takeIf { it > 0 } ?: app.id
+                BotLooks.pictureOf(botId, StoreStream.getGuildSelected().selectedGuildId)?.let { call.result = it }
+            },
+        )
+        patchPickerNames()
         // After Discord lists a server's apps (from the answer above).
         patcher.patch(
             StoreApplicationCommands::class.java.getDeclaredMethod("handleApplicationCommandsUpdate", GuildApplicationCommands::class.java),
@@ -114,6 +130,41 @@ internal class SlashCommandsFix :
 
     override fun stop(context: Context) {
         CommandIndex.clear()
+        BotLooks.clear()
+    }
+
+    /**
+     * The app's name in the picker's headers and on the right of its rows, as its bot is named ([BotLooks]). Set when
+     * they're drawn (once per header or row shown), so a bot Discord loads later is named right then.
+     */
+    private fun patchPickerNames() {
+        val headerBinding = CommandHeaderViewHolder::class.java.getDeclaredField("binding").apply { isAccessible = true }
+        val headerName = headerBinding.type.getDeclaredField("c").apply { isAccessible = true }
+        patcher.patch(
+            CommandHeaderViewHolder::class.java.getDeclaredMethod("bind", ApplicationPlaceholder::class.java),
+            Hook { call ->
+                val app = (call.args[0] as ApplicationPlaceholder).application
+                val name = serverName(app) ?: return@Hook
+                (headerName.get(headerBinding.get(call.thisObject)) as? TextView)?.text = name
+            },
+        )
+        val rowBinding = AutocompleteItemViewHolder::class.java.getDeclaredField("binding").apply { isAccessible = true }
+        val rowName = rowBinding.type.getDeclaredField("f").apply { isAccessible = true }
+        patcher.patch(
+            AutocompleteItemViewHolder::class.java.getDeclaredMethod("bindCommand", ApplicationCommandAutocompletable::class.java),
+            Hook { call ->
+                val app = (call.args[0] as ApplicationCommandAutocompletable).application ?: return@Hook
+                val name = serverName(app) ?: return@Hook
+                (rowName.get(rowBinding.get(call.thisObject)) as? TextView)?.text = name.uppercase(Locale.getDefault())
+            },
+        )
+    }
+
+    /** The bot's name in the server in front, when Discord knows the bot. */
+    private fun serverName(app: Application): String? {
+        if (app.builtIn) return null
+        val botId = app.bot?.id?.takeIf { it > 0 } ?: app.id
+        return BotLooks.nameOf(botId, StoreStream.getGuildSelected().selectedGuildId)
     }
 
     // region servers (and recently used commands)
@@ -166,6 +217,7 @@ internal class SlashCommandsFix :
             CommandIndex.Loaded(emptyList(), false)
         }
         val apps = loaded.apps
+        if (wantsApps) BotLooks.loadMembers(guildId, apps)
         // Not everything could be loaded (often right after starting): answer with what there is, and again once
         // it loads. Discord takes the second answer while it's still waiting on that request.
         if (!loaded.complete && retry < MAX_RETRIES) {
@@ -184,8 +236,8 @@ internal class SlashCommandsFix :
             .put("nonce", nonce)
             .put("guild_id", guildId.toString())
             .put("updated_at", 0)
-            .put("applications", if (wantsApps) JSONArray(apps.map { appJson(it) }) else JSONArray())
-            .put("application_commands", JSONArray(commands.map { commandJson(it) }))
+            .put("applications", if (wantsApps) JSONArray(apps.map { CommandModels.appJson(it, guildId.takeIf { id -> id > 0 }) }) else JSONArray())
+            .put("application_commands", JSONArray(commands.map { CommandModels.commandJson(it) }))
         val update = GsonUtils.gsonRestApi.fromJson(json.toString(), GuildApplicationCommands::class.java)
         onStoreThread { store.handleApplicationCommandsUpdate(update) }
     }
@@ -222,7 +274,7 @@ internal class SlashCommandsFix :
                         val builtIns = StoreApplicationCommands.`access$getBuiltInCommandsProvider$p`(store)
                         val list = ArrayList<Application>()
                         list.add(builtIns.frecencyApplication)
-                        for (app in apps) list.add(StoreApplicationCommandsKt.toDomainApplication(apiApp(app)))
+                        for (app in apps) list.add(CommandModels.domainApp(app))
                         list.add(builtIns.builtInApplication)
                         StoreApplicationCommands.`access$handleGuildApplicationsUpdate`(store, list)
                         placeAliucordSection()
@@ -258,7 +310,7 @@ internal class SlashCommandsFix :
                 StoreApplicationCommands.`access$setLoadingDiscoveryCommands$p`(store, true)
                 Utils.threadPool.execute {
                     val commands = page(CommandIndex.commandsOf(load(place, refresh = false).apps), offset, limit)
-                    onStoreThread { StoreApplicationCommands.`access$handleDiscoverCommandsUpdate`(store, domainCommands(commands)) }
+                    onStoreThread { StoreApplicationCommands.`access$handleDiscoverCommandsUpdate`(store, CommandModels.domainCommands(commands)) }
                 }
                 null
             },
@@ -276,7 +328,7 @@ internal class SlashCommandsFix :
                     val commands = matching(CommandIndex.commandsOf(load(place, refresh = false).apps), query, QUERY_LIMIT)
                     onStoreThread {
                         if (StoreApplicationCommands.`access$getQuery$p`(store) != query) return@onStoreThread
-                        StoreApplicationCommands.`access$handleQueryCommandsUpdate`(store, domainCommands(commands))
+                        StoreApplicationCommands.`access$handleQueryCommandsUpdate`(store, CommandModels.domainCommands(commands))
                     }
                 }
             },
@@ -328,7 +380,7 @@ internal class SlashCommandsFix :
         val out = ArrayList<JSONObject>()
         for (cmd in all) {
             if (out.size >= limit) break
-            if (nameOf(cmd).lowercase(Locale.ROOT).startsWith(first)) out.add(cmd)
+            if (CommandModels.nameOf(cmd).lowercase(Locale.ROOT).startsWith(first)) out.add(cmd)
         }
         return out
     }
@@ -337,72 +389,6 @@ internal class SlashCommandsFix :
         if (offset >= all.size || limit <= 0) return emptyList()
         val start = Math.max(0, offset)
         return all.subList(start, Math.min(all.size, start + limit))
-    }
-
-    private fun domainCommands(commands: List<JSONObject>): List<ApplicationCommand> {
-        val out = ArrayList<ApplicationCommand>(commands.size)
-        for (cmd in commands) {
-            try {
-                out.add(StoreApplicationCommandsKt.toSlashCommand(apiCommand(cmd)))
-            } catch (e: Throwable) {
-                logger.warn("Skipped command ${cmd.optString("name")}: $e")
-            }
-        }
-        return out
-    }
-
-    private fun apiCommand(cmd: JSONObject): com.discord.api.commands.ApplicationCommand =
-        GsonUtils.gsonRestApi.fromJson(commandJson(cmd).toString(), com.discord.api.commands.ApplicationCommand::class.java)
-
-    private fun apiApp(app: CommandIndex.App): com.discord.api.commands.Application =
-        GsonUtils.gsonRestApi.fromJson(appJson(app).toString(), com.discord.api.commands.Application::class.java)
-
-    /**
-     * A command as 126.21 reads it. The index gives the name in your language as `name` and the real one as
-     * `name_default`; interactions must use the real one. Permissions are already applied ([CommandIndex]), and
-     * their new format would break 126.21's parsing.
-     */
-    private fun commandJson(cmd: JSONObject): JSONObject {
-        val out = JSONObject()
-        for (key in listOf("id", "application_id", "guild_id", "description", "version")) {
-            if (cmd.has(key) && !cmd.isNull(key)) out.put(key, cmd.get(key))
-        }
-        out.put("name", nameOf(cmd))
-        out.put("default_permissions", true)
-        cmd.optJSONArray("options")?.let { out.put("options", options(it)) }
-        return out
-    }
-
-    private fun options(list: JSONArray): JSONArray {
-        val out = JSONArray()
-        var i = 0
-        while (i < list.length()) {
-            val option = list.optJSONObject(i++) ?: continue
-            val copy = JSONObject()
-            for (key in listOf("type", "description", "required", "autocomplete", "choices", "channel_types", "min_value", "max_value")) {
-                if (option.has(key) && !option.isNull(key)) copy.put(key, option.get(key))
-            }
-            copy.put("name", nameOf(option))
-            option.optJSONArray("options")?.let { copy.put("options", options(it)) }
-            out.put(copy)
-        }
-        return out
-    }
-
-    private fun appJson(app: CommandIndex.App): JSONObject {
-        val json = JSONObject()
-            .put("id", app.id)
-            .put("name", app.name)
-            .put("command_count", app.commands.size)
-        val icon = app.json.optString("icon")
-        if (icon.isNotEmpty() && icon != "null") json.put("icon", icon)
-        app.json.optJSONObject("bot")?.let { json.put("bot", it) }
-        return json
-    }
-
-    private fun nameOf(cmd: JSONObject): String {
-        val real = cmd.optString("name_default")
-        return if (real.isNotEmpty()) real else cmd.optString("name")
     }
 
     // endregion

@@ -37,6 +37,7 @@ internal class EmptyTextGapFix :
     private val loadingId by lazy { Utils.getResId("chat_list_adapter_item_text_loading", "id") }
     private val avatarId by lazy { Utils.getResId("chat_list_adapter_item_text_avatar", "id") }
     private val headerId by lazy { Utils.getResId("chat_list_adapter_item_text_header", "id") }
+    private val timestampId by lazy { Utils.getResId("chat_list_adapter_item_text_timestamp", "id") }
     private val spineId by lazy { Utils.getResId("chat_list_adapter_item_thread_embed_spine", "id") }
 
     /** How far the next row moves up, for each message row that has no text. An Int never refers to its row. */
@@ -127,7 +128,29 @@ internal class EmptyTextGapFix :
     }
 
     private fun measured(row: View, avatar: View, header: View): Int =
-        Math.max(0, avatar.bottom - header.bottom - ThemeUi.dp(row.context, 2))
+        Math.max(0, avatar.bottom - nameBottom(row, header) - ThemeUi.dp(row.context, 2))
+
+    /**
+     * Where the name's lines end in [row]: the header's bottom, or the time's when it sits lower. Other plugins can move
+     * the time out of the header onto a line of its own under the name (UncappedTimestamps does when it wraps), and the
+     * attachment then covered that line.
+     */
+    private fun nameBottom(row: View, header: View): Int {
+        val time = row.findViewById<View>(timestampId)?.takeIf { it.visibility == View.VISIBLE } ?: return header.bottom
+        return Math.max(header.bottom, bottomIn(row, time) ?: 0)
+    }
+
+    /** [view]'s bottom in [row]'s coordinates, or null when it isn't inside [row]. */
+    private fun bottomIn(row: View, view: View): Int? {
+        var bottom = view.bottom
+        var parent = view.parent
+        while (parent !== row) {
+            val group = parent as? View ?: return null
+            bottom += group.top
+            parent = group.parent
+        }
+        return bottom
+    }
 
     /**
      * The row's pressed, mention and gutter highlights reach its bottom, so they were drawn over the top of the

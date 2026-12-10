@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.activities
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.view.View
+import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
@@ -13,9 +14,9 @@ import com.google.android.material.tabs.TabLayout
 import com.lytefast.flexinput.fragment.FlexInputFragment
 
 /**
- * An Activities tab in the chat box's + menu (gallery, files, camera, and Aliucord's polls), like newer Discord's Apps
- * button there. The menu's tabs are its pages: one more page, with Discord's controller icon, is added where activities
- * can be played, and choosing its tab (tapped or swiped to) closes the menu and opens [ActivitiesSheet] instead.
+ * An Apps tab in the chat box's + menu (gallery, files, camera, and Aliucord's polls), like newer Discord's Apps button
+ * there. The menu's tabs are its pages: one more page is added in chats (it's made with Discord's controller icon, then
+ * its tab gets the Apps icon), and choosing its tab (tapped or swiped to) closes the menu and opens [AppLauncherSheet].
  */
 internal object PickerTab {
     private const val TAB_TAG = "fixes.activities"
@@ -40,7 +41,7 @@ internal object PickerTab {
                 try {
                     if (fix.isOptionOn(fix.pickerHidden)) return@Hook
                     val channelId = StoreStream.getChannelsSelected().id
-                    if (channelId == 0L || !ActivityLauncher.canPlayIn(channelId)) return@Hook
+                    if (channelId == 0L || ActivityLauncher.needsCall(channelId)) return@Hook
                     val icon = Utils.getResId("ic_controller_24dp", "drawable")
                     if (icon == 0) return@Hook
                     val input = WidgetChatInputAttachments.`access$getFlexInputFragment$p`(
@@ -54,7 +55,7 @@ internal object PickerTab {
                     @Suppress("UNCHECKED_CAST")
                     input.r = java.util.Arrays.copyOf(all, all.size, current.javaClass) as Array<b.b.a.d.d.a>
                 } catch (e: Throwable) {
-                    fix.logger.error("Couldn't add Activities to the + menu", e)
+                    fix.logger.error("Couldn't add Apps to the + menu", e)
                 }
             },
         )
@@ -66,7 +67,7 @@ internal object PickerTab {
                 if (call.args[0] as Int != descriptionId) return@PreHook
                 val tab = call.thisObject as TabLayout.Tab
                 tab.tag = TAB_TAG
-                call.result = tab.setContentDescription("Activities" as CharSequence)
+                call.result = tab.setContentDescription("Apps" as CharSequence)
             },
         )
 
@@ -78,6 +79,11 @@ internal object PickerTab {
                 val icon = Utils.getResId("ic_controller_24dp", "drawable")
                 if (icon == 0 || call.args[0] as Int != icon) return@Hook
                 val tab = call.thisObject as TabLayout.Tab
+                // Newer Discord's Apps icon, from Fixes' own resources (the page had to be made with one of Discord's).
+                fix.plugin.resources?.let { own ->
+                    val apps = own.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes")
+                    if (apps != 0) ResourcesCompat.getDrawable(own, apps, null)?.let { tab.setIcon(it) }
+                }
                 val color = ThemeUi.color(tab.view.context, "flexInputIconColor", 0xFFB9BBBE.toInt())
                 tab.icon?.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_ATOP)
             },
@@ -98,7 +104,7 @@ internal object PickerTab {
                     (menu.parentFragment as? FlexInputFragment)?.s?.onContentDialogDismissed(false)
                     if (screen != null && channelId != 0L) fix.openSheetFrom(screen, channelId)
                 } catch (e: Throwable) {
-                    fix.logger.error("Couldn't open activities from the + menu", e)
+                    fix.logger.error("Couldn't open the app launcher from the + menu", e)
                 }
             },
         )

@@ -14,7 +14,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 
 /**
- * "View Raw" and "Copy Raw" rows in the message long-press menu, each with an option to hide it. View Raw opens
+ * "Copy Raw" and "View Raw" rows in the message long-press menu, each with an option to hide it. View Raw opens
  * [RawMessagePage]: the message's text as typed (with its markdown, mentions and emoji codes), and everything the app
  * knows about the message as JSON, each with a copy button. Copy Raw copies that text straight away.
  */
@@ -22,8 +22,8 @@ internal class ViewRawFix :
     Fix(
         "ViewRaw",
         "View raw messages",
-        "Adds View Raw and Copy Raw to the message menu: see a message's text as it was typed, with its markdown, " +
-            "and all of its data, or copy the text with its markdown right away. Either can be hidden in the options.",
+        "Adds Copy Raw and View Raw to the message menu: copy a message's text with its markdown right away, " +
+            "or see its text as it was typed and all of its data. Either can be hidden in the options.",
     ) {
     private val viewOption = FixOption(
         "viewRawShowView",
@@ -39,7 +39,7 @@ internal class ViewRawFix :
         true,
     )
 
-    override val fixOptions get() = listOf(viewOption, copyOption)
+    override val fixOptions get() = listOf(copyOption, viewOption)
 
     private val viewRowId = View.generateViewId()
     private val copyRowId = View.generateViewId()
@@ -67,13 +67,7 @@ internal class ViewRawFix :
         val message = model.message
         val text = message.content.orEmpty()
 
-        val viewRow = rowIn(list, viewRowId, "View Raw", "ic_embed_white_24dp")
-        viewRow?.visibility = if (isOptionOn(viewOption)) View.VISIBLE else View.GONE
-        viewRow?.setOnClickListener { view ->
-            menu.dismiss()
-            Utils.openPageWithProxy(view.context, RawMessagePage(message))
-        }
-
+        // Copy Raw first, then View Raw, like the old ViewRaw plugin (rows are added in the order they're made).
         // A message with no text (only files or an embed) has nothing to copy.
         val copyRow = rowIn(list, copyRowId, "Copy Raw", null)
         copyRow?.visibility = if (isOptionOn(copyOption) && text.isNotEmpty()) View.VISIBLE else View.GONE
@@ -81,6 +75,13 @@ internal class ViewRawFix :
             Utils.setClipboard("Message", text)
             Utils.showToast("Copied raw text")
             menu.dismiss()
+        }
+
+        val viewRow = rowIn(list, viewRowId, "View Raw", "ic_embed_white_24dp")
+        viewRow?.visibility = if (isOptionOn(viewOption)) View.VISIBLE else View.GONE
+        viewRow?.setOnClickListener { view ->
+            menu.dismiss()
+            Utils.openPageWithProxy(view.context, RawMessagePage(message))
         }
     }
 

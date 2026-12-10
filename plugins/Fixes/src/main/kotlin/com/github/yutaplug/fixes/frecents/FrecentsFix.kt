@@ -158,12 +158,12 @@ internal class FrecentsFix :
         )
         FrecencyStore.addListener(onChange)
         VideoStills.start(context)
-        FrecencyStore.start()
+        FrecencyStore.start(id)
     }
 
     override fun stop(context: Context) {
         FrecencyStore.removeListener(onChange)
-        FrecencyStore.stop()
+        FrecencyStore.stop(id)
         VideoStills.stop()
         AttachmentLinks.stop()
 
