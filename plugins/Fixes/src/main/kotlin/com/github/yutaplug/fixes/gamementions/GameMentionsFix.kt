@@ -27,7 +27,10 @@ internal class GameMentionsFix :
     ) {
     private class Game(val id: String, val name: String, val icon: String?)
 
-    private val results = HashMap<String, List<Game>>()
+    /** Search results by query, the most recently used kept: every query typed is one. */
+    private val results = object : LinkedHashMap<String, List<Game>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Game>>?) = size > 100
+    }
     private val loading = HashSet<String>()
     private var pending: Runnable? = null
 

@@ -24,7 +24,8 @@ internal class LinkParenthesesFix :
     Fix(
         "LinkParentheses",
         "Links with parentheses",
-        "Links that end in a parenthesis, like Wikipedia's, open the right page, and work in <> (no embed) too.",
+        "Links that end in a parenthesis, like Wikipedia's, open the right page, also in <> (no embed) and in masked " +
+            "links ([text](link)).",
     ) {
     override fun start(context: Context) {
         val rules = Rules::class.java
@@ -42,6 +43,14 @@ internal class LinkParenthesesFix :
             rules.getDeclaredMethod("createUrlNoEmbedRule"),
             // Discord's own rule, only with a pattern that takes everything up to the closing ">".
             Hook { call -> call.result = noEmbed.newInstance(call.thisObject, NO_EMBED) },
+        )
+        patcher.patch(
+            rules.getDeclaredMethod("createMaskedLinkRule"),
+            Hook { call ->
+                @Suppress("UNCHECKED_CAST")
+                val discords = call.result as? Rule<Any?, Node<Any?>, Any?> ?: return@Hook
+                call.result = BalancedMaskedLinkRule(discords)
+            },
         )
     }
 
@@ -78,5 +87,45 @@ internal class LinkParenthesesFix :
 
         /** A link in <...>, which doesn't embed: anything up to the first ">". */
         val NO_EMBED: Pattern = Pattern.compile("^<(https?://[^\\s<>]+)>")
+    }
+}
+
+/**
+ * Masked links (`[text](address)`) whose address has parentheses. 126.21's pattern took the address up to the first
+ * ")", so `[Test](<https://en.wikipedia.org/wiki/The_Hobbit_(film_series)>)` showed as "Test>)" and opened a page
+ * that doesn't exist. Like newer Discord, an address in <> runs to the ">", and one without keeps parentheses that
+ * close. Discord's own rule still checks the text first (it refuses ones that look like an attack on the parser) and
+ * makes the link; anything these patterns don't take is left to Discord's.
+ */
+private class BalancedMaskedLinkRule<R, T : Node<R>, S>(private val discords: Rule<R, T, S>) :
+    Rule<R, T, S>(MASKED_ANGLE) {
+    private val angle: Matcher = MASKED_ANGLE.matcher("")
+    private val bare: Matcher = MASKED_BARE.matcher("")
+
+    override fun match(source: CharSequence, lastCapture: String?, state: S): Matcher? {
+        val discordsMatch = discords.match(source, lastCapture, state) ?: return null
+        angle.reset(source)
+        if (angle.lookingAt()) return angle
+        bare.reset(source)
+        if (bare.lookingAt()) return bare
+        return discordsMatch
+    }
+
+    override fun parse(matcher: Matcher, parser: Parser<R, in T, S>, state: S): ParseSpec<R, S> =
+        discords.parse(matcher, parser, state)
+
+    private companion object {
+        /** A masked link's text, as Discord's own pattern takes it (group 1). */
+        const val MASK_TEXT = "^\\[((?:\\[[^]]*]|[^]]|](?=[^\\[]*]))*)]"
+
+        /** An optional title after the address, as in Discord's own pattern. */
+        const val MASK_TITLE = "(?:\\s+['\"]([\\s\\S]*?)['\"])?\\s*\\)"
+
+        /** `[text](<address>)`: the address (group 2) is everything up to the ">". */
+        val MASKED_ANGLE: Pattern = Pattern.compile(MASK_TEXT + "\\(\\s*<([^\\s<>]+)>" + MASK_TITLE)
+
+        /** `[text](address)`: the address (group 2) can hold parentheses that close, like a Wikipedia link. */
+        val MASKED_BARE: Pattern =
+            Pattern.compile(MASK_TEXT + "\\(\\s*(?!<)((?:\\([^\\s()]*\\)|[^\\s\\\\()]|\\\\.)*)" + MASK_TITLE)
     }
 }

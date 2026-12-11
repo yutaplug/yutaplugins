@@ -16,6 +16,7 @@ import com.aliucord.api.rn.user.RNUserProfile
 import com.aliucord.api.rn.user.UserProfileData
 import com.aliucord.wrappers.users.globalName
 import com.github.yutaplug.fixes.Fix
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -31,7 +32,11 @@ internal class DisplayNamePronounsFix :
         "Display name and pronouns",
         "Change your display name and pronouns (and your pronouns in each server) from Edit Profile, like on newer Discord.",
     ) {
-    private val editors = WeakHashMap<WidgetEditUserOrGuildMemberProfile, IdentityEditor>()
+    /**
+     * Each Edit Profile screen's editor. Weak: the editor holds its screen, and the screen's Save button (its click
+     * listener) keeps the editor alive for as long as the screen's view is there.
+     */
+    private val editors = WeakHashMap<WidgetEditUserOrGuildMemberProfile, WeakReference<IdentityEditor>>()
 
     /** Every profile header and what it last showed, to redraw yours after a change (it skips "equal" users). */
     private val headers = WeakHashMap<UserProfileHeaderView, UserProfileHeaderViewModel.ViewState.Loaded>()
@@ -49,7 +54,7 @@ internal class DisplayNamePronounsFix :
             Hook { call ->
                 val screen = call.thisObject as WidgetEditUserOrGuildMemberProfile
                 val editor = IdentityEditor(this, screen)
-                editors[screen] = editor
+                editors[screen] = WeakReference(editor)
                 // Replaces Discord's own listener, which IdentityEditor calls after saving its fields.
                 (call.args[0] as View).findViewById<View>(Utils.getResId("save_fab", "id"))?.setOnClickListener { editor.save() }
             },
@@ -62,7 +67,7 @@ internal class DisplayNamePronounsFix :
             stateClass.getDeclaredMethod("invoke", SettingsUserProfileViewModel.ViewState::class.java),
             Hook { call ->
                 val loaded = call.args[0] as? SettingsUserProfileViewModel.ViewState.Loaded ?: return@Hook
-                val editor = editors[stateScreen.get(call.thisObject)] ?: return@Hook
+                val editor = editors[stateScreen.get(call.thisObject)]?.get() ?: return@Hook
                 try {
                     editor.onState(loaded)
                 } catch (e: Throwable) {
@@ -79,7 +84,7 @@ internal class DisplayNamePronounsFix :
             backClass.getDeclaredMethod("call"),
             PreHook { call ->
                 val screen = backScreen.get(call.thisObject) as? WidgetEditUserOrGuildMemberProfile ?: return@PreHook
-                val editor = editors[screen] ?: return@PreHook
+                val editor = editors[screen]?.get() ?: return@PreHook
                 val loaded = backState.get(call.thisObject) as? SettingsUserProfileViewModel.ViewState.Loaded
                 if (editor.leaving || !editor.changed || loaded == null || loaded.isEditingBio || loaded.isDirty) return@PreHook
                 call.result = true
