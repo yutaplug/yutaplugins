@@ -10,6 +10,7 @@ import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import androidx.fragment.app.FragmentActivity
 import com.discord.api.sticker.Sticker
+import com.discord.api.channel.Channel
 import com.discord.models.domain.emoji.Emoji
 import com.discord.models.domain.emoji.EmojiSet
 import com.discord.models.gifpicker.dto.ModelGif
@@ -19,6 +20,7 @@ import com.discord.stores.StoreGifPicker
 import com.discord.stores.StoreMediaFavorites
 import com.discord.stores.StoreStickers
 import com.discord.stores.StoreStream
+import com.discord.widgets.chat.input.autocomplete.sources.EmojiAutocompletableSource
 import com.discord.widgets.chat.input.gifpicker.GifAdapterItem
 import com.discord.widgets.chat.input.gifpicker.GifCategoryItem
 import com.discord.widgets.chat.input.gifpicker.GifCategoryViewHolder
@@ -56,6 +58,9 @@ internal class FrecentsFix :
     /** Set while `onEmojiUsed(Emoji)` runs, so its call to `onEmojiUsed(String)` doesn't count the use twice. */
     private val countingEmoji = ThreadLocal<Boolean>()
 
+    /** Set while the chat box's emoji suggestions ask for their emoji set, which is left as Discord's ([patchEmojis]). */
+    private val forSuggestions = ThreadLocal<Boolean>()
+
     private val anyMediaOption = FixOption(
         "frecentsAnyMedia",
         "Favorite any media",
@@ -71,9 +76,17 @@ internal class FrecentsFix :
         false,
     )
 
-    override val fixOptions get() = listOf(anyMediaOption, keepUsedOption)
+    private val holdOption = FixOption(
+        "frecentsHoldWhileOpen",
+        "Update recents when the picker closes",
+        "Frequently Used emojis and recent stickers keep their order while the emoji and sticker pickers are open, " +
+            "so what you use doesn't move under your finger. They update when you close the picker.",
+        true,
+    )
 
-    /** Both options are read where they're used (the star is added each time the viewer opens), so no restart. */
+    override val fixOptions get() = listOf(anyMediaOption, keepUsedOption, holdOption)
+
+    /** The options are read where they're used (the star is added each time the viewer opens), so no restart. */
     override fun onOptionChanged(option: FixOption) {}
 
     /** Open GIF pickers and the categories they were last given, to redraw them when favorites change. */
@@ -104,7 +117,7 @@ internal class FrecentsFix :
 
         fun pass(fresh: List<T>): List<T> {
             val held = shown
-            if (trayOpen && held != null) {
+            if (trayOpen && held != null && isOptionOn(holdOption)) {
                 if (held != fresh) heldBack = true
                 return held
             }
@@ -116,8 +129,10 @@ internal class FrecentsFix :
     /** Follows the tray from the chat box's own state; when it closes, the pickers get the recents' new order. */
     private fun patchTray() {
         patcher.patch(
+            // On the device R8 left only invoke(Object): jadx shows a typed invoke(FlexInputState) that isn't in the dex,
+            // and asking for it made this fail for everyone, so recents moved while the tray was open.
             Class.forName("com.lytefast.flexinput.fragment.FlexInputFragment\$d")
-                .getDeclaredMethod("invoke", FlexInputState::class.java),
+                .getDeclaredMethod("invoke", Any::class.java),
             Hook { call ->
                 val open = (call.args[0] as? FlexInputState)?.i ?: return@Hook
                 if (open == trayOpen) return@Hook
@@ -190,6 +205,18 @@ internal class FrecentsFix :
     // region emojis
 
     private fun patchEmojis() {
+        // The chat box's emoji suggestions (typing :name:) only use the emoji lists, never recents or favorites, and
+        // are rebuilt from scratch for every set they get: thousands of emojis sorted again. Given the synced set, that
+        // happened on every emoji used (each use changes the recents), and while it ran, the chat box was late to
+        // learn which :name: in it were emojis, so a message sent right after picking one sent the plain :name:.
+        patcher.patch(
+            EmojiAutocompletableSource::class.java.getDeclaredMethod("observeEmojiAutocompletables", Channel::class.java),
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) = forSuggestions.set(true)
+
+                override fun afterHookedMethod(param: MethodHookParam) = forSuggestions.set(false)
+            },
+        )
         patcher.patch(
             StoreEmoji::class.java.getDeclaredMethod(
                 "getEmojiSet",
@@ -198,6 +225,8 @@ internal class FrecentsFix :
                 Boolean::class.javaPrimitiveType,
             ),
             Hook { call ->
+                // Discord's own set for the suggestions, which only changes when your emojis do.
+                if (forSuggestions.get() == true) return@Hook
                 @Suppress("UNCHECKED_CAST")
                 val original = call.result as? Observable<EmojiSet> ?: return@Hook
                 val held = Held<Emoji>()
@@ -239,7 +268,16 @@ internal class FrecentsFix :
         val favorite = PreHook { call ->
             val emoji = call.args[0] as? StoreMediaFavorites.FavoriteEmoji ?: return@PreHook
             val key = EmojiKeys.keyOf(emoji.emojiUniqueId) ?: return@PreHook
-            FrecencyStore.setFavoriteEmoji(key, call.method.name == "addFavorite")
+            val adding = call.method.name == "addFavorite"
+            // Full: refused here and in 126.21's own favorites, so the Favorite button doesn't show a star that won't stay.
+            if (adding && !FrecencyStore.canAddFavoriteEmoji(key)) {
+                call.result = null
+                Utils.showToast(
+                    "You can have up to ${FrecencyStore.MAX_FAVORITE_EMOJIS} favorite emojis. Remove one to add another.",
+                )
+                return@PreHook
+            }
+            FrecencyStore.setFavoriteEmoji(key, adding)
         }
         for (name in arrayOf("addFavorite", "removeFavorite")) {
             patcher.patch(
@@ -308,13 +346,21 @@ internal class FrecentsFix :
         if (!settings.getBool(mergedKey, false)) {
             settings.setBool(mergedKey, true)
             var added = false
+            var full = 0
             for (favorite in StoreMediaFavorites.`getFavorites$default`(store, null, 1, null)) {
                 val emoji = favorite as? StoreMediaFavorites.FavoriteEmoji ?: continue
                 val key = EmojiKeys.keyOf(emoji.emojiUniqueId) ?: continue
-                if (key !in favorites) {
-                    FrecencyStore.setFavoriteEmoji(key, true)
-                    added = true
+                if (key in favorites) continue
+                // Each addition shows at once, so this counts the ones added just before.
+                if (!FrecencyStore.canAddFavoriteEmoji(key)) {
+                    full++
+                    continue
                 }
+                FrecencyStore.setFavoriteEmoji(key, true)
+                added = true
+            }
+            if (full > 0) {
+                logger.warn("$full favorite emojis on this phone weren't added to your account: it's at Discord's limit of ${FrecencyStore.MAX_FAVORITE_EMOJIS}")
             }
             // The store shows the additions right away and calls back with them.
             if (added) return

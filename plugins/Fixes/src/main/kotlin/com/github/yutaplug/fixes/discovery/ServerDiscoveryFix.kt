@@ -26,8 +26,8 @@ internal class ServerDiscoveryFix :
     Fix(
         "ServerDiscovery",
         "Server discovery",
-        "Adds a Discover button under Add a Server in the server list: browse featured servers by category, search " +
-            "for public servers, preview them and join them, like newer Discord.",
+        "Adds a Discover button under Add a Server in the server list: browse featured servers and the app directory " +
+            "by category, search them, preview and join servers, and add apps, like newer Discord.",
     ) {
     /** The Discover button's list item (made once: the list compares items by id). */
     private val button: GuildListItem by lazy {

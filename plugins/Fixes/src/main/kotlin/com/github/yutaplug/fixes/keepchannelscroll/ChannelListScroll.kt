@@ -13,6 +13,7 @@ import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.github.yutaplug.fixes.Fix
 import com.google.android.material.appbar.AppBarLayout
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -32,7 +33,11 @@ internal class ChannelListScroll :
      */
     private val places by lazy { SettingsAPI("KeepChannelScroll") }
 
-    private val lists = WeakHashMap<WidgetChannelsList, ListWatch>()
+    /**
+     * Each screen's watch. Weak: the watch holds the screen's adapter, whose listeners hold the screen, and the list and
+     * adapter keep it alive themselves (as their scroll listener and data observer) for as long as they're shown.
+     */
+    private val lists = WeakHashMap<WidgetChannelsList, WeakReference<ListWatch>>()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -51,7 +56,7 @@ internal class ChannelListScroll :
     }
 
     override fun stop(context: Context) {
-        for (watch in lists.values) watch.end()
+        for (ref in lists.values) ref.get()?.end()
         lists.clear()
     }
 
@@ -59,10 +64,10 @@ internal class ChannelListScroll :
     private fun watch(screen: WidgetChannelsList): ListWatch? {
         val list = screen.view?.findViewById<RecyclerView>(Utils.getResId("channels_list", "id")) ?: return null
         val adapter = list.adapter as? MGRecyclerAdapterSimple<*> ?: return null
-        val current = lists[screen]
+        val current = lists[screen]?.get()
         if (current != null && current.list === list && current.adapter === adapter) return current
         current?.end()
-        return ListWatch(list, adapter).also { lists[screen] = it }
+        return ListWatch(list, adapter).also { lists[screen] = WeakReference(it) }
     }
 
     /** One channel list: saves its place when it stops scrolling, and goes back to the next server's once it's filled. */

@@ -26,6 +26,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
 import retrofit2.HttpException
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -49,7 +50,11 @@ internal class MentionedUsersFix :
     private val waiting = ConcurrentHashMap<Long, MutableList<Drawing>>()
 
     /** Users fetched here, until Discord's own user list (updated a moment later) has them. */
-    private val fetched = ConcurrentHashMap<Long, CoreUser>()
+    private val fetched: MutableMap<Long, CoreUser> = Collections.synchronizedMap(
+        object : LinkedHashMap<Long, CoreUser>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, CoreUser>?) = size > MAX_FETCHED
+        },
+    )
 
     /** Users Discord says don't exist. */
     private val unknown: MutableSet<Long> = ConcurrentHashMap.newKeySet()
@@ -207,5 +212,8 @@ internal class MentionedUsersFix :
 
     private companion object {
         const val RETRY_AFTER_MS = 60_000L
+
+        /** Fetched users kept at most; the least recently shown go first. */
+        const val MAX_FETCHED = 500
     }
 }

@@ -336,13 +336,16 @@ internal class AudioPlayerFix :
     /** Starts [url] where it was left (or from the start), in place of whatever was playing. */
     private fun play(url: String, context: Context, from: PlayedFrom?): Boolean {
         if (!running) return false
-        val appPlayer = player ?: createPlayer(context) ?: run {
+        // The player and its view outlive the screen they were first made from (the floating player goes with you),
+        // so they're made from the app's context: a screen's would keep that screen alive after Discord remade it.
+        val app = context.applicationContext ?: context
+        val appPlayer = player ?: createPlayer(app) ?: run {
             Utils.showToast("Couldn't start the audio player")
             return false
         }
         player = appPlayer
         rememberCurrent()
-        val view = silentView ?: PlayerView(context, null).also { silentView = it }
+        val view = silentView ?: PlayerView(app, null).also { silentView = it }
         val key = keyOf(url)
         current = key
         playing = from

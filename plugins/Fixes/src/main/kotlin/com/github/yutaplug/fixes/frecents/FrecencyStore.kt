@@ -355,11 +355,27 @@ internal object FrecencyStore {
 
     // region changing
 
-    /** Adds or removes a favorite emoji ([key]: a custom emoji's id or a unicode emoji's name). */
+    /**
+     * The most favorite emojis an account can have: Discord refuses to save more ("p.emojis can contain at most 100
+     * items"), and the refused save took the recents saved with it.
+     */
+    const val MAX_FAVORITE_EMOJIS = 100
+
+    /** Whether [key] can be made a favorite emoji: it already is one, or there's room for another. */
+    fun canAddFavoriteEmoji(key: String): Boolean {
+        val favorites = view?.favoriteEmojis ?: return true
+        return favorites.size < MAX_FAVORITE_EMOJIS || key in favorites
+    }
+
+    /**
+     * Adds or removes a favorite emoji ([key]: a custom emoji's id or a unicode emoji's name). An addition past
+     * [MAX_FAVORITE_EMOJIS] is left out, also when it's applied again on top of newer settings.
+     */
     fun setFavoriteEmoji(key: String, favorite: Boolean) {
         edit(FAVORITE_EMOJIS, FAVORITE_DELAY_MS) { section ->
             val keys = ArrayList(section.texts(1))
             val had = keys.remove(key)
+            if (favorite && !had && keys.size >= MAX_FAVORITE_EMOJIS) return@edit section
             if (favorite) keys.add(key)
             if (!had && !favorite) return@edit section
             val out = ByteArrayOutputStream()

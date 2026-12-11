@@ -16,6 +16,7 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.github.yutaplug.fixes.Fix
+import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
@@ -31,9 +32,15 @@ internal class InstantSend :
         "Instant messages",
         "Messages you send show up right away, without animations, flickering or jumping while they're sent.",
     ) {
-    /** A chat update that waits for a swap to finish; the newest replaces older ones, but the deadline stays. */
-    private inner class Waiting(val chat: WidgetChatListAdapter, var data: WidgetChatListAdapter.Data) : Runnable {
+    /**
+     * A chat update that waits for a swap to finish; the newest replaces older ones, but the deadline stays. It's the
+     * map's value, so it holds its chat weakly: posted to a list that's gone, it never runs to take itself out.
+     */
+    private inner class Waiting(chat: WidgetChatListAdapter, var data: WidgetChatListAdapter.Data) : Runnable {
+        private val chatRef = WeakReference(chat)
+
         override fun run() {
+            val chat = chatRef.get() ?: return
             if (waiting[chat] !== this) return
             waiting.remove(chat)
             val shown = chat.data
@@ -75,8 +82,9 @@ internal class InstantSend :
 
     override fun stop(context: Context) {
         // Show what waited now, rather than dropping it.
-        for (entry in ArrayList(waiting.values)) {
-            entry.chat.recycler.removeCallbacks(entry)
+        for (chat in ArrayList(waiting.keys)) {
+            val entry = waiting[chat] ?: continue
+            chat.recycler.removeCallbacks(entry)
             entry.run()
         }
         waiting.clear()

@@ -74,13 +74,15 @@ internal object NameLooks {
         }
         // A profile without a style replaces one kept from before: they may have removed it.
         if (look != null) fromProfiles[userId] = look else fromProfiles.remove(userId)
-        if (look == null) return if (style == null) "none" else "unreadable"
+        // The font and effect ids are logged, so a font Fixes doesn't have yet can be found from a user's log.
+        val ids = style?.let { "font ${it.optInt("font_id")}, effect ${it.optInt("effect_id")}" }
+        if (look == null) return if (style == null) "none" else "$ids, no colors and a font Fixes doesn't have"
         val inDiscord = try {
             ofUser(StoreStream.getUsers().users[userId]) != null
         } catch (_: Throwable) {
             false
         }
-        return if (inDiscord) "yes" else "yes (only in the profile)"
+        return if (inDiscord) "yes ($ids)" else "yes ($ids, only in the profile)"
     }
 
     private fun styleOf(user: Any): Any? {

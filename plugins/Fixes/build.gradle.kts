@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.18"
+version = "1.2.19"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,17 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.19
+        * New backport, Larger group DMs: with Nitro, add up to 25 people to a group DM instead of 10, like newer Discord, with a Nitro icon next to the group's member count. Discord is still rolling this out, so until your account has it, adding more than 10 is refused
+        * Server discovery looks like newer Discord: Servers and Apps tabs with category chips, Discovery's own header with its search, and Featured server cards with their picture, badge and member count. The new Apps tab browses and searches the app directory, and an app's page adds it to your account or to a server you manage
+        * Emojis with the same name no longer slows down switching channels and servers
+        * Account switcher: switching no longer waits up to 15 seconds on a slow connection while it checks the account is still logged in. It waits at most 3 seconds, then switches anyway
+        * Links with parentheses: masked links ([text](link)) to an address with parentheses, like a Wikipedia page, work too, also with the address in <>. They showed as "text>)" and opened a page that doesn't exist. Markdown while typing highlights them the same way
+        * Synced favorites and recents: sending a message right after picking emojis no longer sometimes sends one of them as plain :name: text, and using an emoji no longer makes the chat box rebuild its emoji suggestions
+        * Synced favorites and recents: Frequently Used emojis and recent stickers now really keep their order while the emoji and sticker pickers are open (this didn't work before), and update when you close them. The new "Update recents when the picker closes" option (on) turns this off
+        * Synced favorites and recents: favorite emojis stop at Discord's limit of 100. Favoriting another says so instead of adding it, since Discord refused to save more than 100, and your recents weren't saved either
+        * Less lag and memory use: Font scaling only does its work while a size is picked in Appearance (not with the phone's own size), and Keep channel list scroll, Display name and pronouns, Instant messages and the audio player no longer keep closed screens in memory
+
         # 1.2.18
         * Activities is now Apps and activities, with newer Discord's app launcher instead of the activities-only menu. A compass button in the chat box (and an Apps tab in its + menu) opens it, with your recent commands (synced with your account), the apps in this server or chat, and Discord's app directory (Promoted, then categories like Puzzle Games). Search finds commands and apps. Tapping an app opens its page, with Play for an activity, Add App and its commands, and tapping a command puts it in the chat box like picking it after typing /. In a call it shows activities only, like before. The /activities command (shown with the chat box button hidden) is now /apps. Activity favorites and the grid view are gone, since newer Discord has neither
         * Slash commands: apps in the command picker are shown the way newer Discord shows them, under their bot's name and avatar (its nickname and avatar in the server first), instead of the app's name and Discord's default avatar

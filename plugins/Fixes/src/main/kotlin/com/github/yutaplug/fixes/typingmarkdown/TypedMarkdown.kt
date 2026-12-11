@@ -94,8 +94,13 @@ internal object TypedMarkdown {
 
     // Links, outside code. java.util.regex: Discord's stripped kotlin.text.Regex lacks what these need.
 
-    /** `[label](https://…)` (the address may be in `<>`). */
-    private val maskedLink = java.util.regex.Pattern.compile("\\[([^\\[\\]\\n]+)\\]\\((<?https?://[^\\s()<>]+>?)\\)")
+    /**
+     * `[label](https://…)`: the address in `<>` runs to the ">", and without them it can hold parentheses that close
+     * (a Wikipedia link), as sent messages read it (Links with parentheses).
+     */
+    private val maskedLink = java.util.regex.Pattern.compile(
+        "\\[([^\\[\\]\\n]+)\\]\\((?:<https?://[^\\s<>]+>|https?://(?:\\([^\\s()]*\\)|[^\\s()<>])+)\\)",
+    )
 
     /** `<https://…>`: a link without an embed. */
     private val angleLink = java.util.regex.Pattern.compile("<(https?://[^\\s<>]+)>")

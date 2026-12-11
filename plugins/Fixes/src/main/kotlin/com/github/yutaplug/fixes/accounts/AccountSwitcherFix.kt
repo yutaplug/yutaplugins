@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.accounts
 
 import android.content.Context
+import android.os.SystemClock
 import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
@@ -181,7 +182,17 @@ internal class AccountSwitcherFix :
         }
         Utils.showToast("Switching to ${account.name}…")
         Utils.threadPool.execute {
-            if (SavedAccounts.stillValid(account.token) == false) {
+            // Each step's time is logged, to tell from a log which one makes a slow switch slow.
+            val checkStart = SystemClock.elapsedRealtime()
+            val valid = SavedAccounts.stillValid(account.token)
+            val checkMs = SystemClock.elapsedRealtime() - checkStart
+            val checked = when (valid) {
+                true -> "still logged in"
+                false -> "logged out"
+                null -> "couldn't be checked"
+            }
+            logger.info("Switch: the account $checked after ${checkMs}ms")
+            if (valid == false) {
                 SavedAccounts.remove(account.id)
                 Utils.mainThread.post { Utils.showToast("${account.name} was logged out. Log in to it again with Add Account.") }
                 return@execute
@@ -191,12 +202,18 @@ internal class AccountSwitcherFix :
             StoreStream.getAuthentication().handleLoginResult(ModelLoginResult(mfa, null, account.token, null, emptyList()))
             // Discord saves the new token on its store thread, in the background; make sure it's on disk before
             // the restart, or the app comes back on the old account.
+            val saveStart = SystemClock.elapsedRealtime()
             val until = System.currentTimeMillis() + 5000
             while (SavedAccounts.storedToken() != account.token && System.currentTimeMillis() < until) {
                 Thread.sleep(50)
             }
             SavedAccounts.flushToken()
-            if (SavedAccounts.storedToken() != account.token) logger.warn("The new account's token wasn't saved in time")
+            val saveMs = SystemClock.elapsedRealtime() - saveStart
+            if (SavedAccounts.storedToken() != account.token) {
+                logger.warn("The new account's token wasn't saved in time (${saveMs}ms)")
+            } else {
+                logger.info("Switch: the new account's token was saved after ${saveMs}ms, restarting")
+            }
             // The new account's own collapsed categories, for Discord to load when the app starts again.
             try {
                 CollapsedPerAccount.loadFor(settings, account.id)

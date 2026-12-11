@@ -42,6 +42,9 @@ internal object SavedAccounts {
     private const val PREFS = "FixesAccountSwitcher"
     private const val KEY = "accounts"
 
+    /** How long a switch waits for Discord to confirm the account is still logged in, before switching anyway. */
+    private const val CHECK_TIMEOUT_MS = 3_000
+
     private val prefs get() = Utils.appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     @Synchronized
@@ -173,11 +176,14 @@ internal object SavedAccounts {
         null
     }
 
-    /** Whether [token] still logs in (Discord answers /users/@me). Blocking. Null when that couldn't be checked. */
+    /**
+     * Whether [token] still logs in (Discord answers /users/@me). Blocking. Null when that couldn't be checked, also
+     * when Discord takes longer than [CHECK_TIMEOUT_MS]: a switch waits for this, and goes ahead when it's null.
+     */
     fun stillValid(token: String): Boolean? = try {
         Http.Request.newDiscordRNRequest("/users/@me", "GET").use { request ->
             request.setHeader("Authorization", token)
-            request.setRequestTimeout(15_000)
+            request.setRequestTimeout(CHECK_TIMEOUT_MS)
             request.execute().use { response ->
                 when {
                     response.ok() -> true

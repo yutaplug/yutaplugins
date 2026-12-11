@@ -15,6 +15,11 @@ internal class DiscoverableServer(
     val icon: String?,
     val members: Int,
     val online: Int,
+    /** The wide picture on its card: its Discovery splash, else its banner, else its invite splash. */
+    val pictureUrl: String?,
+    /** VERIFIED and PARTNERED in its features, for the badge before its name. */
+    val verified: Boolean,
+    val partnered: Boolean,
 )
 
 /** A Discovery category (Gaming, Music, ...). */
@@ -83,6 +88,7 @@ internal object DiscoveryApi {
         while (i < array.length()) {
             val item = array.optJSONObject(i++) ?: continue
             val id = (item.optString("id").takeIf { it.isNotEmpty() } ?: item.optString("objectID")).toLongOrNull() ?: continue
+            val features = item.optJSONArray("features")
             out.add(
                 DiscoverableServer(
                     id,
@@ -91,11 +97,32 @@ internal object DiscoveryApi {
                     text(item, "icon").takeIf { it.isNotEmpty() },
                     item.optInt("approximate_member_count"),
                     item.optInt("approximate_presence_count"),
+                    pictureOf(id, item),
+                    has(features, "VERIFIED"),
+                    has(features, "PARTNERED"),
                 ),
             )
         }
         return out
     }
+
+    /** The CDN paths are docs.discord.food's (Reference, CDN formatting). */
+    private fun pictureOf(id: Long, item: JSONObject): String? {
+        text(item, "discovery_splash").takeIf { it.isNotEmpty() }?.let { return "$CDN/discovery-splashes/$id/$it.jpg?size=$PICTURE_SIZE" }
+        text(item, "banner").takeIf { it.isNotEmpty() }?.let { return "$CDN/banners/$id/$it.png?size=$PICTURE_SIZE" }
+        text(item, "splash").takeIf { it.isNotEmpty() }?.let { return "$CDN/splashes/$id/$it.jpg?size=$PICTURE_SIZE" }
+        return null
+    }
+
+    private fun has(array: JSONArray?, value: String): Boolean {
+        array ?: return false
+        var i = 0
+        while (i < array.length()) if (array.optString(i++) == value) return true
+        return false
+    }
+
+    private const val CDN = "https://cdn.discordapp.com"
+    private const val PICTURE_SIZE = 512
 
     /** A string field that may be null in the JSON. */
     private fun text(item: JSONObject, key: String): String = if (item.isNull(key)) "" else item.optString(key)
