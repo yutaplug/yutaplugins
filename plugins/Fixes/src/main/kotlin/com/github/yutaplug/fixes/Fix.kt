@@ -112,7 +112,7 @@ internal abstract class Fix(
             "ServerSheetFix", "SettingsFix", "StickerPaste", "SuperReactions", "SwipeToReplyAndEdit", "TapTap", "Time",
             "ValidUser", "VoiceChannelMenu", "VoiceMessages", "ReverseImageSearch", "ReadAll", "RecentProfilePictures",
             "PluginDownloaderEverywhere", "SquareServers", "ViewRaw", "ProfileEffects", "BetterStatusIndicators",
-            "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents",
+            "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes",
         )
     }
 

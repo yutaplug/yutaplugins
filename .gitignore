@@ -1,6 +1,7 @@
 # Build
 /local.properties
 /setup.ps1
+/.suggestions-log-key
 /.kotlin/
 /.gradle/
 /.javatmp/

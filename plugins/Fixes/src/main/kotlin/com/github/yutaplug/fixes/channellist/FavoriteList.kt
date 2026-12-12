@@ -5,11 +5,13 @@ import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.api.GatewayAPI
+import com.aliucord.api.SettingsAPI
 import com.aliucord.utils.IOUtils
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.ProtoMessage
 import com.aliucord.utils.SerializedName
 import org.json.JSONObject
+import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -20,9 +22,20 @@ import java.util.concurrent.ConcurrentHashMap
  * Discord 126.21 doesn't know this section, so it's read here when the fix starts and kept up to date from the
  * gateway's USER_SETTINGS_PROTO_UPDATE (changes from other devices). Saving sends the whole section, every entry and
  * field kept as Discord wrote it (categories, nicknames, the thread options), with only the favorite added or removed.
+ *
+ * Without Nitro, Discord keeps only 3 favorites on the account and refuses more (Missing Access). With [device] set
+ * (the "Only on this device" option), favorites are kept in Fixes' settings instead, a list per account, with no
+ * limit and nothing sent to Discord. An account's list starts as a copy of its favorites on the account, so turning
+ * the option on loses none; the account's own favorites are left as they are.
  */
 internal object FavoriteList {
     private val logger = Logger("Fixes/Favorites")
+
+    /** Where favorites are kept while "Only on this device" is on; null keeps them on the account. */
+    @Volatile var device: SettingsAPI? = null
+
+    /** The device list of the account it was read for, by that account's id. */
+    @Volatile private var deviceList: Pair<Long, MutableSet<Long>>? = null
 
     /** The `favorites` section as last read, or null before it's loaded. */
     @Volatile private var section: ProtoMessage? = null
@@ -84,6 +97,7 @@ internal object FavoriteList {
     fun stop() {
         running = false
         section = null
+        deviceList = null
         pending.clear()
     }
 
@@ -108,6 +122,7 @@ internal object FavoriteList {
     }
 
     fun isFavorite(channelId: Long): Boolean {
+        device?.let { store -> return deviceIds(store)?.contains(channelId) == true }
         pending[channelId]?.let { return it }
         val favorites = section ?: return false
         for (entry in entries(favorites)) if (entry.channelId == channelId && entry.type != CATEGORY) return true
@@ -117,8 +132,13 @@ internal object FavoriteList {
     /** Every favorite server channel, by server (DMs and categories of favorites aren't listed). */
     fun byGuild(): Map<Long, Set<Long>> {
         val ids = HashSet<Long>()
-        section?.let { favorites -> for (entry in entries(favorites)) if (entry.type != CATEGORY) ids.add(entry.channelId) }
-        for ((id, wanted) in pending) if (wanted) ids.add(id) else ids.remove(id)
+        val store = device
+        if (store != null) {
+            deviceIds(store)?.let { synchronized(it) { ids.addAll(it) } }
+        } else {
+            section?.let { favorites -> for (entry in entries(favorites)) if (entry.type != CATEGORY) ids.add(entry.channelId) }
+            for ((id, wanted) in pending) if (wanted) ids.add(id) else ids.remove(id)
+        }
         val channels = StoreStream.getChannels()
         val found = HashMap<Long, MutableSet<Long>>()
         for (id in ids) {
@@ -132,8 +152,51 @@ internal object FavoriteList {
 
     // region saving
 
+    /**
+     * The current account's favorites on this device, read once per account. An account without a list yet gets a
+     * copy of its favorites on the account, once those are loaded; until then it has none (null).
+     */
+    private fun deviceIds(store: SettingsAPI): MutableSet<Long>? {
+        val me = try {
+            StoreStream.getUsers().me?.id
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        deviceList?.let { (account, ids) -> if (account == me) return ids }
+        val key = DEVICE_KEY + me
+        val ids: MutableSet<Long> = Collections.synchronizedSet(LinkedHashSet())
+        if (store.exists(key)) {
+            for (part in store.getString(key, "").split(',')) part.trim().toLongOrNull()?.let { ids.add(it) }
+        } else {
+            val favorites = section ?: return null
+            for (entry in entries(favorites)) if (entry.type != CATEGORY) ids.add(entry.channelId)
+            store.setString(key, ids.joinToString(","))
+            logger.info("Favorites kept on this device from now on, starting with the account's ${ids.size}")
+        }
+        deviceList = me to ids
+        return ids
+    }
+
     /** Favorites or unfavorites [channelIds]. [done] gets an error message, or null, on the main thread. */
     fun set(channelIds: Collection<Long>, favorite: Boolean, done: (String?) -> Unit) {
+        val store = device
+        if (store != null) {
+            val ids = deviceIds(store)
+            val error = if (ids == null) {
+                "your favorites haven't loaded yet"
+            } else {
+                synchronized(ids) {
+                    if (favorite) ids.addAll(channelIds) else ids.removeAll(channelIds.toSet())
+                    store.setString(DEVICE_KEY + deviceList!!.first, ids.joinToString(","))
+                }
+                null
+            }
+            Utils.mainThread.post {
+                onChange?.invoke()
+                done(error)
+            }
+            return
+        }
         for (id in channelIds) pending[id] = favorite
         Utils.mainThread.post { onChange?.invoke() }
         Utils.threadPool.execute {
@@ -142,7 +205,13 @@ internal object FavoriteList {
                 null
             } catch (e: Throwable) {
                 logger.warn("Couldn't save your favorite channels: ${e.message}")
-                e.message ?: e.javaClass.simpleName
+                // Still refused with only reachable channels left: Discord's limit of 3 favorites without Nitro.
+                if (e is ApiError && e.code == MISSING_ACCESS && favorite) {
+                    "Discord refused it (without Nitro, it keeps only 3 favorites). To keep more on this phone, turn on " +
+                        "Only on this device in Fixes → Favorite channels."
+                } else {
+                    e.message ?: e.javaClass.simpleName
+                }
             }
             for (id in channelIds) pending.remove(id)
             Utils.mainThread.post {
@@ -279,6 +348,9 @@ internal object FavoriteList {
     private const val VERSIONS = 1
     private const val DATA_VERSION = 3
     private const val FAVORITES = 15
+
+    /** Fixes' setting with an account's favorites on this device (comma-separated channel ids), plus its user id. */
+    private const val DEVICE_KEY = "favoritesOnDevice_"
     private const val LOAD_TRIES = 5
 
     /** Discord's error code for a channel the account can't see. */

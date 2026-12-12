@@ -12,6 +12,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import androidx.fragment.app.FragmentManager
 import com.aliucord.Utils
 import com.aliucord.api.PatcherAPI
@@ -24,9 +25,9 @@ import java.lang.ref.WeakReference
  * Asks which enabled plugins to disable (or uninstall) so the Fixes options replacing them can run: Discord's
  * confirm dialog with a switch per plugin, all off, an "uninstall instead" checkbox, and Cancel / Don't ask again.
  *
- * At startup ([ask]) it waits until a screen has stayed in front for a moment, since Discord relaunches its first
- * screen soon after startup (a dialog on it would be lost), and asks again if its screen closes before it was
- * answered. From the settings ([show]) it opens at once.
+ * At startup ([ask]) it comes up as soon as a screen in front can show it, and again on the next screen if that one
+ * closes before it was answered (Discord relaunches its first screen soon after startup). From the settings ([show])
+ * it opens at once.
  *
  * When the screen is rebuilt (rotation, dark mode, window resize), Android brings the dialog back as a bare
  * [ConfirmDialog] ("Confirm", "Are you sure?", buttons that do nothing). [patch] catches that copy and fills it in again
@@ -37,6 +38,10 @@ internal object ReplacePluginsDialog {
     @Volatile var uninstallByDefault = false
 
     private const val TAG = "FixesReplacePlugins"
+
+    /** How often it looks for a screen while waiting, and how long a dialog may take to come up before it's shown again. */
+    private const val WAIT_TICK = 200L
+    private const val SHOW_TIMEOUT = 3000L
 
     /** A plugin to ask about, and the option that replaces it. */
     class Choice(val plugin: String, val replacedBy: String)
@@ -62,6 +67,9 @@ internal object ReplacePluginsDialog {
         var dialog: ConfirmDialog? = null
         var host: WeakReference<Activity>? = null
 
+        /** Whether the dialog's views were made: until then it hasn't really come up yet. */
+        var bound = false
+
         fun hostAlive(): Boolean {
             val activity = host?.get() ?: return false
             return !activity.isFinishing && !activity.isDestroyed
@@ -71,8 +79,7 @@ internal object ReplacePluginsDialog {
     /** The startup question, waiting for a screen or open on one. */
     private class Pending(val choices: List<Choice>, val onAnswer: (Answer) -> Unit) {
         var session: Session? = null
-        var candidate: WeakReference<Activity>? = null
-        var candidateSince = 0L
+        var shownAt = 0L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -95,6 +102,7 @@ internal object ReplacePluginsDialog {
                 }
                 session.dialog = dialog
                 session.host = dialog.activity?.let { WeakReference<Activity>(it) }
+                session.bound = true
                 try {
                     fill(dialog, session)
                 } catch (error: Throwable) {
@@ -130,27 +138,46 @@ internal object ReplacePluginsDialog {
                 return
             }
             if (session.hostAlive()) {
+                if (session.dialog?.isAdded == true) {
+                    handler.postDelayed(tick, 1000L)
+                    return
+                }
                 // Closed without an answer (back or a tap outside): asked again next time Discord starts.
-                if (session.dialog?.isAdded != true) {
+                if (session.bound) {
                     pending = null
                     return
                 }
-                handler.postDelayed(tick, 1000L)
-                return
+                // Still coming up.
+                if (SystemClock.uptimeMillis() - wait.shownAt < SHOW_TIMEOUT) {
+                    handler.postDelayed(tick, WAIT_TICK)
+                    return
+                }
+                // It never came up (Android refused it while the screen was going away): shown again below.
             }
             // Its screen closed. If the screen is only being rebuilt, the restored copy picks the session up again
             // (and the check above sees it next time); otherwise it's shown again on the next screen.
         }
+        // Shown at once on the screen in front. Discord relaunches its first screen soon after startup, and then it's
+        // simply shown again on the new one.
         val front = OpenActivities.front() as? FragmentActivity
-        if (front == null || front.isFinishing || front.isDestroyed || !front.hasWindowFocus()) {
-            wait.candidate = null
-        } else if (wait.candidate?.get() !== front) {
-            wait.candidate = WeakReference(front)
-            wait.candidateSince = SystemClock.uptimeMillis()
-        } else if (SystemClock.uptimeMillis() - wait.candidateSince >= 1500L) {
-            wait.session = open(front.supportFragmentManager, wait.choices, wait.onAnswer)
+        if (front != null && ready(front)) {
+            wait.session = open(front.supportFragmentManager, wait.choices, wait.onAnswer)?.also {
+                it.host = WeakReference(front)
+            }
+            wait.shownAt = SystemClock.uptimeMillis()
         }
-        handler.postDelayed(tick, 500L)
+        handler.postDelayed(tick, WAIT_TICK)
+    }
+
+    /**
+     * Whether [screen] can show the dialog now: in front and resumed (a screen still being rebuilt hasn't brought back
+     * its own copy yet), and without one already.
+     */
+    private fun ready(screen: FragmentActivity): Boolean {
+        if (screen.isFinishing || screen.isDestroyed) return false
+        if (screen.lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        val manager = screen.supportFragmentManager
+        return !manager.isStateSaved && manager.findFragmentByTag(TAG) == null
     }
 
     /** Shows the dialog on [manager] now. Returns it, or null if it couldn't be shown. */

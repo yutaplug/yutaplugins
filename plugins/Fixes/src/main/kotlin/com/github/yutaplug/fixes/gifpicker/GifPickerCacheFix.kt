@@ -2,9 +2,20 @@ package com.github.yutaplug.fixes.gifpicker
 
 import android.content.Context
 import android.net.Uri
+import android.os.Looper
 import android.widget.ImageView
 import com.aliucord.Utils
+import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.api.sticker.BaseSticker
+import com.discord.api.sticker.StickerFormatType
+import com.discord.models.gifpicker.dto.ModelGif
+import com.discord.utilities.stickers.StickerUtils
+import com.discord.views.sticker.StickerView
+import com.discord.widgets.chat.input.gifpicker.GifAdapterItem
+import com.discord.widgets.chat.input.gifpicker.GifCategoryItem
+import com.discord.widgets.chat.input.gifpicker.GifCategoryViewHolder
+import com.discord.widgets.chat.input.gifpicker.GifViewHolder
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
@@ -77,9 +88,16 @@ internal class GifPickerCacheFix :
     /** Which URL each image is waiting for (views are reused while scrolling). */
     private val waiting = Collections.synchronizedMap(WeakHashMap<ImageView, String>())
 
-    private val stickerImageId by lazy { Utils.getResId("sticker_view_imageview", "id") }
-
     @Volatile private var lastTrim = 0L
+
+    /** The GIF a picker tile is binding right now: its address is answered from the cache. Main thread only. */
+    private var bindingGif: ModelGif? = null
+
+    /** A web address [bindingGif]'s tile asked for that isn't cached yet: the tile waits for its download. */
+    private var missed: String? = null
+
+    /** Whether a PNG or GIF sticker is binding right now: its address is answered from the cache. Main thread only. */
+    private var bindingSticker = false
 
     override fun start(context: Context) {
         folder = File(context.filesDir, FOLDER)
@@ -89,41 +107,125 @@ internal class GifPickerCacheFix :
             moveOldCache(context)
             trim(force = true)
         }
+        patchGifTiles()
+        patchCategoryPreviews()
+        patchStickers()
+    }
+
+    /**
+     * The picker's GIFs. The tile reads its GIF's address once (`ModelGif.getGifImageUrl`, which only the tile uses)
+     * while it binds: a cached GIF is given its file there, so Discord loads that instead. One that isn't cached gets the
+     * placeholder after the bind (rather than an image the reused tile showed before) until its download is done.
+     * The address is only swapped during the bind, so the GIF itself (sent, favorited) keeps its real address.
+     */
+    private fun patchGifTiles() {
+        val configure = GifViewHolder.Gif::class.java.getDeclaredMethod(
+            "configure",
+            GifAdapterItem.GifItem::class.java,
+            Integer.TYPE,
+            kotlin.jvm.functions.Function1::class.java,
+        )
         patcher.patch(
-            GifPickerImages.SET_IMAGE,
+            configure,
             PreHook { call ->
-                if (skipOnce) return@PreHook
-                val view = call.args[0] as? ImageView ?: return@PreHook
-                if (!GifPickerImages.isPickerGif(view) && !isSticker(view)) return@PreHook
-                val url = (call.args[1] as? List<*>)?.singleOrNull() as? String ?: return@PreHook
-                if (!url.startsWith("http")) return@PreHook
-                val file = fileFor(url)
-                if (file.isFile) {
-                    waiting.remove(view)
-                    // Marks it as used just now, for the size limit and "Keep for".
-                    file.setLastModified(System.currentTimeMillis())
-                    call.args[1] = listOf(Uri.fromFile(file).toString())
-                    return@PreHook
-                }
-                // A sticker shows the usual way this first time, and is cached for next time: the GIF sticker
-                // animation fix sets up its animation right after Discord loads it, which a later load would skip.
-                if (isSticker(view)) {
-                    download(url, file)
-                    return@PreHook
-                }
-                // Shown once it's downloaded; until then the placeholder, not an image the view showed before.
-                waiting[view] = url
-                (view as? SimpleDraweeView)?.controller = null
-                download(url, file)
-                call.result = null
+                bindingGif = (call.args[0] as? GifAdapterItem.GifItem)?.gif
+                missed = null
             },
         )
+        patcher.patch(
+            ModelGif::class.java.getDeclaredMethod("getGifImageUrl"),
+            Hook { call ->
+                if (call.thisObject !== bindingGif) return@Hook
+                val url = call.result as? String ?: return@Hook
+                cachedFile(url)?.let { call.result = it } ?: run { missed = url }
+            },
+        )
+        patcher.patch(
+            configure,
+            Hook { call ->
+                bindingGif = null
+                val url = missed ?: return@Hook
+                missed = null
+                val id = GifPickerImages.gifImageId
+                val image = (call.thisObject as GifViewHolder.Gif).itemView.findViewById<ImageView>(id) ?: return@Hook
+                waitFor(image, url)
+            },
+        )
+    }
+
+    /** The category previews: a handful, so a cached one is simply loaded again from its file after Discord's bind. */
+    private fun patchCategoryPreviews() {
+        patcher.patch(
+            GifCategoryViewHolder::class.java.getDeclaredMethod(
+                "configure",
+                GifCategoryItem::class.java,
+                kotlin.jvm.functions.Function1::class.java,
+            ),
+            Hook { call ->
+                val url = when (val item = call.args[0]) {
+                    is GifCategoryItem.Standard -> item.gifCategory.gifPreviewUrl
+                    is GifCategoryItem.Trending -> item.gifPreviewUrl
+                    else -> null
+                } ?: return@Hook
+                if (!url.startsWith("http")) return@Hook
+                val id = GifPickerImages.previewImageId
+                val image = (call.thisObject as GifCategoryViewHolder).itemView.findViewById<ImageView>(id) ?: return@Hook
+                val file = cachedFile(url)
+                if (file != null) GifPickerImages.show(image, file) else waitFor(image, url)
+            },
+        )
+    }
+
+    /**
+     * PNG and GIF stickers: `StickerView.d` loads them by their address (`StickerUtils.getCDNAssetUrl`), which is
+     * answered from the cache while it runs. A sticker that isn't cached shows the usual way this first time and is
+     * cached for next time: GIF sticker animation sets up its animation right after Discord loads it, which a later
+     * load would skip. APNG and Lottie stickers are left out: Discord downloads those itself, by the same address.
+     */
+    private fun patchStickers() {
+        val bind = StickerView::class.java.getDeclaredMethod("d", BaseSticker::class.java, Integer::class.java)
+        patcher.patch(
+            bind,
+            PreHook { call ->
+                val format = (call.args[0] as? BaseSticker)?.a()
+                bindingSticker = format != StickerFormatType.APNG && format != StickerFormatType.LOTTIE
+            },
+        )
+        patcher.patch(bind, Hook { bindingSticker = false })
+        patcher.patch(
+            StickerUtils::class.java.getDeclaredMethod("getCDNAssetUrl", BaseSticker::class.java, Integer::class.java, java.lang.Boolean.TYPE),
+            Hook { call ->
+                if (!bindingSticker || Looper.myLooper() != Looper.getMainLooper()) return@Hook
+                val url = call.result as? String ?: return@Hook
+                val file = cachedFile(url)
+                if (file != null) call.result = file else if (url.startsWith("http")) download(url, fileFor(url))
+            },
+        )
+    }
+
+    /** The cached file's address for [url], marked as used just now (for the size limit and "Keep for"), or null. */
+    private fun cachedFile(url: String): String? {
+        if (!url.startsWith("http")) return null
+        val file = fileFor(url)
+        if (!file.isFile) return null
+        file.setLastModified(System.currentTimeMillis())
+        return Uri.fromFile(file).toString()
+    }
+
+    /** Shows the placeholder in [image] until [url] is downloaded, then the file. */
+    private fun waitFor(image: ImageView, url: String) {
+        waiting[image] = url
+        (image as? SimpleDraweeView)?.controller = null
+        download(url, fileFor(url))
     }
 
     override fun stop(context: Context) {
         downloads?.shutdownNow()
         downloads = null
         loading.clear()
+        bindingGif = null
+        missed = null
+        bindingSticker = false
         // Views still waiting get their image the normal way.
         val pending = synchronized(waiting) { HashMap(waiting).also { waiting.clear() } }
         for ((view, url) in pending) GifPickerImages.show(view, url)
@@ -133,8 +235,6 @@ internal class GifPickerCacheFix :
     override fun onChoiceChanged(choice: FixChoice) {
         Utils.threadPool.execute { trim(force = true) }
     }
-
-    private fun isSticker(view: ImageView) = stickerImageId != 0 && view.id == stickerImageId
 
     private fun download(url: String, file: File) {
         val executor = downloads ?: return
@@ -158,31 +258,20 @@ internal class GifPickerCacheFix :
                 logger.warn("Could not download $url: $e")
             } finally {
                 loading.remove(url)
-                Utils.mainThread.post { showDownloaded(url, ok) }
+                Utils.mainThread.post { showDownloaded(url, if (ok) Uri.fromFile(file).toString() else null) }
             }
         }
     }
 
-    /** Shows [url] in the images still waiting for it: from the cache, or straight from the web if it failed. */
-    private fun showDownloaded(url: String, cached: Boolean) {
-        val views = synchronized(waiting) { waiting.filterValues { it == url }.keys.toList() }
+    /** Shows [url] in the images still waiting for it: from its [cached] file, or straight from the web if it failed. */
+    private fun showDownloaded(url: String, cached: String?) {
+        val views = ArrayList<ImageView>()
+        synchronized(waiting) { for ((view, wanted) in waiting) if (wanted == url) views.add(view) }
         for (view in views) {
-            if (cached) {
-                GifPickerImages.show(view, url) // through the hook above, now from the cache
-            } else {
-                waiting.remove(view)
-                // Skip this fix once: Discord loads it as usual.
-                skipOnce = true
-                try {
-                    GifPickerImages.show(view, url)
-                } finally {
-                    skipOnce = false
-                }
-            }
+            waiting.remove(view)
+            GifPickerImages.show(view, cached ?: url)
         }
     }
-
-    @Volatile private var skipOnce = false
 
     /**
      * Removes what's older than "Keep for" and, while over "Cache size", the least recently used. After a download

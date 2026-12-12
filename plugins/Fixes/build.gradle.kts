@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.20"
+version = "1.2.21"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.21
+        * New backport, New themes: newer Discord's themes on the Appearance page, in place of its Light and Dark buttons: Light, Ash, Dark and Onyx, and the Nitro themes with their gradients (Blurple Twilight, Sunset, Chroma Glow and the rest). The theme is synced with your account; Nitro themes only with Nitro, and without it they stay on this device. The app's colors change on Android 11 and later. It replaces the NewThemes plugin, and doesn't hide the text of the Debug log's Info rows like that did
+        * The startup questions (which backports to turn on, which plugins to replace) come up right away, instead of after a few seconds or not at all when you started using the app first
+        * Swipe to reply and edit also works on the bot message layouts and buttons of a message, not only on its name and text
+        * No gap above attachments also closes the gap above a message's bot message layout or buttons when it has no text, forwarded ones too
+        * GIF picker animation: with "Automatically play GIFs" off, a GIF in the picker plays when you touch it, so you can see what it is before sending it
+        * Less work for every image the app loads (avatars, emojis, embeds): GIF picker animation, the GIF and sticker cache and the log of chat images that fail to load now only step in for their own images, instead of checking every image
+        * Favorite channels: new option Only on this device, which keeps your favorites on your phone instead of your account, with no limit (without Nitro, Discord keeps only 3 and refused the rest with "Missing Access"). It starts with a copy of your account's favorites. Favoriting a 4th channel without it now says why it failed
+
         # 1.2.20
         * New backport, Enhanced role colors: give a role a gradient or Holographic color in Server Settings > Roles, like newer Discord, in servers that can use them. A Style row under Role Color picks Solid, Gradient or Holographic, and a Second color row picks the gradient's other color. Changing a role's name or first color keeps its gradient
         * Enhanced role colors also has a local style: every colored role in the servers you pick is shown as a gradient (with an automatic shade of its color, or a color you pick) or Holographic, only on your phone. It's drawn by Profile effects, so that has to be on too

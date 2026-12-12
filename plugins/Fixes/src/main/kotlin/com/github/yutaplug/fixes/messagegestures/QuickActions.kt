@@ -16,6 +16,7 @@ import com.discord.widgets.chat.input.AppFlexInputViewModel
 import com.discord.widgets.chat.list.actions.MessageActionDialogs
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.chat.list.entries.AttachmentEntry
+import com.discord.widgets.chat.list.entries.BotUiComponentEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
@@ -56,6 +57,8 @@ internal object QuickActions {
         is EmbedEntry -> entry.message
         is StickerEntry -> entry.message
         is ReactionsEntry -> entry.message
+        // A message's components (buttons, bot message layouts) are a row of their own.
+        is BotUiComponentEntry -> entry.message
         else -> null
     }
 
