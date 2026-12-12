@@ -10,6 +10,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.view.ContextThemeWrapper
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
@@ -345,7 +346,7 @@ internal class AudioPlayerFix :
         }
         player = appPlayer
         rememberCurrent()
-        val view = silentView ?: PlayerView(app, null).also { silentView = it }
+        val view = silentView ?: PlayerView(themedApp(app, context), null).also { silentView = it }
         val key = keyOf(url)
         current = key
         playing = from
@@ -361,6 +362,16 @@ internal class AudioPlayerFix :
             return false
         }
         return true
+    }
+
+    /**
+     * [app] with a copy of [screen]'s theme. The app's own context has the phone's default theme, not Discord's, so
+     * the player view's controls (text styled with Discord's theme colors) fail to inflate from it on some phones.
+     * `setTo` copies the theme's values, so nothing here holds the screen.
+     */
+    private fun themedApp(app: Context, screen: Context): Context {
+        if (app === screen) return app
+        return ContextThemeWrapper(app, 0).also { it.theme.setTo(screen.theme) }
     }
 
     /** Keeps where [current] is (or forgets it, if it played to the end) before another file takes the player. */

@@ -35,7 +35,7 @@ internal class SheetLooks(private val fix: ProfileStylesFix) {
 
     fun stop() {
         ProfileLooks.listeners.remove(onLooks)
-        for (container in sheets.keys.toList()) {
+        for (container in ArrayList(sheets.keys)) {
             container.findViewById<View>(EFFECT_ID)?.let { container.removeView(it) }
             val sheet = bottomSheetOf(container) ?: continue
             sheet.findViewById<View>(FRAME_ID)?.let { sheet.removeView(it) }
@@ -62,7 +62,7 @@ internal class SheetLooks(private val fix: ProfileStylesFix) {
     }
 
     private fun refresh(userId: Long) {
-        for ((container, key) in sheets.entries.toList()) {
+        for ((container, key) in ArrayList(sheets.entries)) {
             if (key[0] == userId) apply(container, userId, key[1])
         }
     }

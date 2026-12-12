@@ -591,8 +591,8 @@ internal class FrecentsFix :
     }
 
     /**
-     * What the picker draws for [gif]: its picture, or for a video with no picture version (Klipy's), a still of its
-     * first frame once [VideoStills] has made one (the picker is redrawn then).
+     * What the picker draws for [gif]: its picture, or for a video with no picture version (Klipy's) or an AVIF
+     * picture, a still of its first frame once [VideoStills] has made one (the picker is redrawn then).
      */
     private fun shownPreview(gif: FavoriteGif): String {
         // A favorite that's a Discord attachment has a signed link that expires: it's refreshed first.

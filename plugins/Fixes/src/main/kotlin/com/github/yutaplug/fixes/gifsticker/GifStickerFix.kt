@@ -66,7 +66,7 @@ internal class GifStickerFix :
 
     override fun stop(context: Context) {
         patcher.unpatchAll()
-        longPressViews.toList().forEach { it.setOnLongClickListener(null) }
+        ArrayList(longPressViews).forEach { it.setOnLongClickListener(null) }
         longPressViews.clear()
     }
 

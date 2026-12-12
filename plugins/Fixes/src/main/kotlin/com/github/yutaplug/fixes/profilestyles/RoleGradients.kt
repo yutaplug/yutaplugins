@@ -101,7 +101,9 @@ internal object RoleGradients {
         override fun c(value: Any) = own.c(value)
     }
 
-    private val ROLE_NAMES = setOf("color", "hoist", "mentionable", "permissions", "position")
+    // `managed` tells the role from 126.21's role edit request body (RestAPIParams.Role), which Enhanced role colors
+    // gives a `colors` field of its own to write.
+    private val ROLE_NAMES = setOf("color", "hoist", "managed", "mentionable", "permissions", "position")
     private val COLOR_KEYS = arrayOf("primary_color", "secondary_color", "tertiary_color")
     private const val MAX_ROLES = 20_000
     private const val OPAQUE = -0x1000000

@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.profilestyles
 
 import com.discord.stores.StoreStream
 import com.discord.utilities.guilds.RoleUtils
+import com.github.yutaplug.fixes.rolecolors.LocalRoleStyle
 import org.json.JSONObject
 import java.lang.reflect.Field
 import java.lang.reflect.Method
@@ -148,14 +149,19 @@ internal object NameLooks {
 
     /** The gradient of the role that colors a member's name: their highest role that has a color. */
     fun ofRoles(guildId: Long, roleIds: List<Long>?): NameLook? {
-        if (roleIds.isNullOrEmpty() || !RoleGradients.any()) return null
+        if (roleIds.isNullOrEmpty()) return null
+        val local = LocalRoleStyle.applies(guildId)
+        if (!local && !RoleGradients.any()) return null
         val roles = StoreStream.getGuilds().roles[guildId] ?: return null
         var colorRole: com.discord.api.role.GuildRole? = null
         for (id in roleIds) {
             val role = roles[id] ?: continue
             if (!RoleUtils.isDefaultColor(role) && RoleUtils.rankIsHigher(role, colorRole)) colorRole = role
         }
-        return RoleGradients.look(colorRole?.id ?: return null)
+        colorRole ?: return null
+        // The style picked in Enhanced role colors for this server wins, on this phone only.
+        if (local) LocalRoleStyle.lookFor(guildId, colorRole.b())?.let { return it }
+        return RoleGradients.look(colorRole.id)
     }
 
     /** A member's roles, from Discord's member store. */

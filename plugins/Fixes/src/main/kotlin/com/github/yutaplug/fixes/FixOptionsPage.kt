@@ -17,10 +17,15 @@ import com.lytefast.flexinput.R
  * Discord's Account settings (a label and the current value, picked from a list), and its [Fix.fixActions].
  */
 internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) : SettingsPage() {
+    /** Each value row, with how to read what it shows. */
+    private val values = ArrayList<Pair<TextView, () -> String>>()
+
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle(fix.title)
         setActionBarSubtitle("Fixes")
+        values.clear()
+        fix.optionsPage = java.lang.ref.WeakReference(this)
         val context = linearLayout.context
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
 
@@ -39,13 +44,27 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         for (choice in fix.fixChoices) {
             val value = valueRow(choice.title) { shown -> pick(choice, shown) }
             value.text = choice.labelOf(fix.choiceOf(choice))
+            values.add(Pair(value) { choice.labelOf(fix.choiceOf(choice)) })
             subtext(choice.description)
         }
 
         for (action in fix.fixActions) {
-            valueRow(action.title) { action.run(linearLayout.context) }.text = ""
+            val value = valueRow(action.title) { action.run(linearLayout.context) }
+            val shows = action.shows
+            value.text = shows?.invoke() ?: ""
+            if (shows != null) values.add(Pair(value, shows))
             subtext(action.description)
         }
+    }
+
+    override fun onDestroyView() {
+        if (fix.optionsPage?.get() === this) fix.optionsPage = null
+        super.onDestroyView()
+    }
+
+    /** Shows each row's current value again, after it changed outside this page. */
+    fun refreshValues() {
+        for ((view, read) in values) view.text = read()
     }
 
     /** Discord's SelectDialog with [choice]'s entries; the pick is saved and shown at once. */
@@ -57,9 +76,11 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             items = choice.choices.map { it.first }.toTypedArray()
             onResultListener = { which ->
                 val value = choice.choices[which].second
-                plugin.settings.setString(choice.key, value)
-                shown.text = choice.choices[which].first
-                if (fix.started) fix.onChoiceChanged(choice)
+                if (fix.canChoose(choice, value, linearLayout.context)) {
+                    plugin.settings.setString(choice.key, value)
+                    shown.text = choice.choices[which].first
+                    if (fix.started) fix.onChoiceChanged(choice)
+                }
             }
         }.show(manager, "FixesChoice")
     }

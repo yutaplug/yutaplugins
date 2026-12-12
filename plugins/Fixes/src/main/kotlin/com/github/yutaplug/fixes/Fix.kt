@@ -132,6 +132,20 @@ internal abstract class Fix(
 
     fun choiceOf(choice: FixChoice): String = settings.getString(choice.key, choice.default)
 
+    /**
+     * Whether [value] may be picked for [choice] now. When it returns false nothing is saved, and the fix tells the
+     * user why (or leads them to what has to come first) itself.
+     */
+    open fun canChoose(choice: FixChoice, value: String, context: Context): Boolean = true
+
+    /** The open options page, to show values that changed elsewhere ([refreshOptionsPage]). */
+    internal var optionsPage: java.lang.ref.WeakReference<FixOptionsPage>? = null
+
+    /** Shows the current values of [fixChoices] and [fixActions] on the options page, if it's open. */
+    fun refreshOptionsPage() {
+        optionsPage?.get()?.refreshValues()
+    }
+
     /** Called after one of [fixChoices] changed. Restarts the fix unless it applies the change itself. */
     open fun onChoiceChanged(choice: FixChoice) {
         plugin.restartFix(this)
@@ -167,7 +181,13 @@ internal class FixChoice(
 }
 
 /** A button on a fix's options page, like "Clear cache". [run] gets the page's context; it reports back itself. */
-internal class FixAction(val title: String, val description: String, val run: (android.content.Context) -> Unit)
+internal class FixAction(
+    val title: String,
+    val description: String,
+    /** The value shown on the button's row, if it has one. */
+    val shows: (() -> String)? = null,
+    val run: (android.content.Context) -> Unit,
+)
 
 /** Fixes listed together behind one row on their tab, on a page of their own. Search still lists them one by one. */
 internal enum class FixGroup(val title: String, val description: String) {

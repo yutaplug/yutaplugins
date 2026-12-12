@@ -1,47 +1,59 @@
 package com.github.yutaplug.fixes.imagesearch
 
 import android.content.Context
-import android.view.GestureDetector
 import android.view.HapticFeedbackConstants
 import android.view.LayoutInflater
-import android.view.MotionEvent
+import android.view.MenuItem
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.appcompat.widget.AppCompatImageButton
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.message.attachment.MessageAttachmentType
+import com.discord.app.AppActivity
 import com.discord.models.message.Message
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.media.WidgetMedia
-import com.facebook.samples.zoomable.ZoomableDraweeView
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 
 /**
- * Reverse image search with TinEye, in a sheet ([ImageSearchSheet]) instead of a browser. Holding the picture in the
- * fullscreen viewer searches it, and "Search Image" in the menu of a message with pictures (attachments, or embed
- * and link preview images) searches one of them.
- *
- * The viewer's zoomable image turns long presses off (`setIsLongpressEnabled(false)` in `configureMediaImage`) and
- * hands its gestures to a tap listener through its wrapper (`ZoomableDraweeView.t`, whose `j` gets every gesture,
- * long presses included). After the screen sets that up, long presses are turned back on and its listener is wrapped
- * so a long press opens the search.
+ * Reverse image search, in a sheet ([ImageSearchSheet]): TinEye's results right there, or another service's
+ * ([SearchServices]) in the browser. Holding the fullscreen viewer's Open in Browser button searches the picture it
+ * shows, and "Search Image" in the menu of a message with pictures (attachments, or embed and link preview images)
+ * searches one of them.
  */
 internal class ReverseImageSearchFix :
     Fix(
         "ReverseImageSearch",
         "Reverse image search",
-        "Find where an image comes from with TinEye, right in the app: hold a picture in the fullscreen viewer, or " +
-            "pick Search Image in a message's menu. Tap a result to open its page, or hold it to copy the link.",
+        "Find where an image comes from: hold the Open in Browser button in the fullscreen viewer, or pick Search " +
+            "Image in a message's menu. TinEye (where else it is on the web) and trace.moe (which anime scene it's " +
+            "from) show their results right in the app: tap one to open its page, or hold it to copy the link. Google " +
+            "Lens, Bing, Yandex, SauceNAO and IQDB open in your browser.",
     ) {
+    private val searchWith = FixChoice(
+        "imageSearchService",
+        "Search with",
+        "The service a search uses. With \"Ask each time\", the search lists them to pick one.",
+        listOf("Ask each time" to SearchServices.ASK) + SearchServices.all.map { it.name to it.key },
+        SearchServices.ASK,
+    )
+
+    override val fixChoices get() = listOf(searchWith)
+
+    // The choice is read each time a search opens.
+    override fun onChoiceChanged(choice: FixChoice) {}
+
     private val rowId = View.generateViewId()
 
     override fun start(context: Context) {
-        // Public, and runs after configureMediaImage each time the screen is shown.
+        // Public, and sets up the viewer's menu again each time the screen is shown (after Discord's own items).
         patcher.patch(
             WidgetMedia::class.java.getDeclaredMethod("onViewBoundOrOnResume"),
             Hook { call ->
@@ -68,52 +80,45 @@ internal class ReverseImageSearchFix :
 
     // region viewer
 
+    /**
+     * The viewer's Open in Browser item shows a button of the bar's own style instead (a menu item can't be held),
+     * kept in the bar, since a row of the overflow menu can't be held either. A tap does what the item does; holding
+     * it searches the picture.
+     */
     private fun watchViewer(screen: WidgetMedia) {
-        val root = screen.view ?: return
-        val image = root.findViewById<View>(Utils.getResId("media_image", "id")) as? ZoomableDraweeView ?: return
-        val wrapper = image.t ?: return
-        val current = wrapper.j
-        if (current is HoldToSearch) return
-        image.setIsLongpressEnabled(true)
-        wrapper.j = HoldToSearch(current ?: GestureDetector.SimpleOnGestureListener()) {
-            // A viewer opened before the fix was turned off keeps the wrapper: it does nothing then.
-            if (!started) return@HoldToSearch
-            val url = screen.mostRecentIntent?.getStringExtra(INTENT_IMAGE_URL)?.trim() ?: return@HoldToSearch
-            if (url.isEmpty()) return@HoldToSearch
-            image.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            val host = screen.activity ?: return@HoldToSearch
-            ImageSearchSheet(listOf(SearchableImage(url, nameOf(url)))).show(host.supportFragmentManager, "FixesImageSearch")
+        val toolbar = (screen.activity as? AppActivity)?.u ?: return
+        val menu = toolbar.menu ?: return
+        val item = menu.findItem(Utils.getResId("menu_media_browser", "id")) ?: return
+        if (item.actionView is HoldableButton) return
+        val button = HoldableButton(toolbar.context)
+        // White, like the bar's other icons (the viewer's top bar is always dark): the menu draws the item's own icon
+        // tinted, but the drawable itself is grey.
+        button.setImageDrawable(
+            item.icon?.constantState?.newDrawable()?.mutate()?.apply {
+                setColorFilter(0xffffffff.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
+            },
+        )
+        button.contentDescription = item.title
+        // Discord's own handling of the item: open the link, or ask first when it doesn't trust it.
+        button.setOnClickListener { menu.performIdentifierAction(item.itemId, 0) }
+        button.setOnLongClickListener {
+            // A viewer set up before the fix was turned off keeps the button: holding it does nothing then.
+            if (!started) return@setOnLongClickListener false
+            val url = screen.mostRecentIntent?.getStringExtra(INTENT_IMAGE_URL)?.trim()
+            if (url == null || url.isEmpty()) return@setOnLongClickListener false
+            button.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val host = screen.activity ?: return@setOnLongClickListener true
+            ImageSearchSheet(listOf(SearchableImage(url, nameOf(url))), choiceOf(searchWith))
+                .show(host.supportFragmentManager, "FixesImageSearch")
+            true
         }
+        item.actionView = button
+        item.setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
     }
 
-    /** Discord's tap listener for the viewer, with long presses opening the search. Everything else goes to it. */
-    private class HoldToSearch(
-        private val inner: GestureDetector.SimpleOnGestureListener,
-        private val onHold: () -> Unit,
-    ) : GestureDetector.SimpleOnGestureListener() {
-        override fun onLongPress(e: MotionEvent) {
-            inner.onLongPress(e)
-            onHold()
-        }
-
-        override fun onDoubleTap(e: MotionEvent) = inner.onDoubleTap(e)
-
-        override fun onDoubleTapEvent(e: MotionEvent) = inner.onDoubleTapEvent(e)
-
-        override fun onDown(e: MotionEvent) = inner.onDown(e)
-
-        override fun onFling(e1: MotionEvent?, e2: MotionEvent, velocityX: Float, velocityY: Float) =
-            inner.onFling(e1, e2, velocityX, velocityY)
-
-        override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float) =
-            inner.onScroll(e1, e2, distanceX, distanceY)
-
-        override fun onShowPress(e: MotionEvent) = inner.onShowPress(e)
-
-        override fun onSingleTapConfirmed(e: MotionEvent) = inner.onSingleTapConfirmed(e)
-
-        override fun onSingleTapUp(e: MotionEvent) = inner.onSingleTapUp(e)
-    }
+    /** A button in the bar's style, as its own class so a viewer that's shown again isn't set up twice. */
+    private class HoldableButton(context: Context) :
+        AppCompatImageButton(context, null, Utils.getResId("actionButtonStyle", "attr"))
 
     // endregion
 
@@ -129,7 +134,7 @@ internal class ReverseImageSearchFix :
             // The menu's own screen: Aliucord's appActivity can be one that's already closed.
             val host = menu.activity ?: ChannelListParts.activityOf(v.context) as? FragmentActivity ?: return@setOnClickListener
             menu.dismiss()
-            ImageSearchSheet(images).show(host.supportFragmentManager, "FixesImageSearch")
+            ImageSearchSheet(images, choiceOf(searchWith)).show(host.supportFragmentManager, "FixesImageSearch")
         }
     }
 

@@ -80,9 +80,9 @@ internal class ChannelSpacingFix :
 
     override fun stop(context: Context) {
         // Rows on screen get their own spacing back; the list redraws them.
-        for ((row, spacing) in original.entries.toList()) restore(row, spacing)
+        for ((row, spacing) in ArrayList(original.entries)) restore(row, spacing)
         original.clear()
-        for ((gap, height) in heights.entries.toList()) {
+        for ((gap, height) in ArrayList(heights.entries)) {
             gap.layoutParams?.let {
                 it.height = height
                 gap.layoutParams = it

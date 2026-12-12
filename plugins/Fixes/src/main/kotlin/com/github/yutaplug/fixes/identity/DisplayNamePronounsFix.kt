@@ -108,7 +108,7 @@ internal class DisplayNamePronounsFix :
         if (name != null) {
             val value = name.takeIf { it.isNotEmpty() }
             me.globalName = value
-            for (state in headers.values.toList()) {
+            for (state in ArrayList(headers.values)) {
                 when (val user = state.user) {
                     is MeUser -> if (user.id == me.id) user.globalName = value
                     is CoreUser -> if (user.id == me.id) user.globalName = value
@@ -125,7 +125,7 @@ internal class DisplayNamePronounsFix :
                 logger.error("Could not update the cached pronouns", e)
             }
         }
-        for ((header, state) in headers.entries.toList()) {
+        for ((header, state) in ArrayList(headers.entries)) {
             if (state.user.id != me.id || !header.isAttachedToWindow) continue
             try {
                 header.updateViewState(state)

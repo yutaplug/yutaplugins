@@ -23,12 +23,20 @@ internal class SearchableImage(val url: String, val name: String, val previewUrl
 
 /**
  * Reverse image search results, in a sheet built from Discord's select menu sheet (its header and rows). With several
- * images (a message with more than one), it first lists them to pick from. Results come from [TinEye] and show the
+ * images (a message with more than one), it first lists them to pick from, then the services ([SearchServices]) unless
+ * one is picked in the settings. Other services open their results in the browser; TinEye's are shown here, with the
  * copy's thumbnail, its site, the page it's on, its size and when it was first seen. Tap one to open its page, hold
  * it to copy the link, and "Show more results" loads the next page.
  */
-internal class ImageSearchSheet(private val images: List<SearchableImage> = emptyList()) : BottomSheet() {
+internal class ImageSearchSheet(
+    private val images: List<SearchableImage> = emptyList(),
+    /** The service picked in the settings, or [SearchServices.ASK] to list them. */
+    private val serviceKey: String = SearchServices.ASK,
+) : BottomSheet() {
     private val logger = Logger("Fixes/ImageSearch")
+
+    /** Below this, trace.moe's matches are usually wrong: a random photo still gets some around 60% similar. */
+    private val CLOSE_SCENE = 0.9
 
     private lateinit var list: LinearLayout
     private var subtitle: TextView? = null
@@ -47,7 +55,7 @@ internal class ImageSearchSheet(private val images: List<SearchableImage> = empt
         header(context)?.let { addView(it) }
         list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(list)
-        if (images.size == 1) search(images[0]) else pick()
+        if (images.size == 1) choose(images[0]) else pick()
     }
 
     override fun onDestroyView() {
@@ -64,9 +72,125 @@ internal class ImageSearchSheet(private val images: List<SearchableImage> = empt
         setSubtitle("Pick an image to search")
         images.forEachIndexed { index, image ->
             row(context, image.previewUrl, image.name, "Image ${index + 1} of ${images.size}", 40)?.let { row ->
-                row.setOnClickListener { search(image) }
+                row.setOnClickListener { choose(image) }
                 list.addView(row)
             }
+        }
+    }
+
+    /** Searches [image] with the service picked in the settings, or lists the services to pick one. */
+    private fun choose(image: SearchableImage) {
+        val service = SearchServices.byKey(serviceKey)
+        if (service != null) run(image, service) else services(image)
+    }
+
+    /** The services, under the image being searched. */
+    private fun services(image: SearchableImage) {
+        val context = list.context
+        list.removeAllViews()
+        setSubtitle("Pick where to search")
+        row(context, image.previewUrl, image.name, if (images.size > 1) "Image ${images.indexOf(image) + 1} of ${images.size}" else "", 40)
+            ?.let { list.addView(it) }
+        for (service in SearchServices.all) {
+            row(context, null, service.name, service.about, 0)?.let { row ->
+                row.setOnClickListener { run(image, service) }
+                list.addView(row)
+            }
+        }
+        if (images.size > 1) {
+            textRow(context, "Pick another image")?.let { back ->
+                back.setOnClickListener { pick() }
+                list.addView(back)
+            }
+        }
+    }
+
+    /** TinEye's and trace.moe's results in the sheet; any other service's page in the browser. */
+    private fun run(image: SearchableImage, service: SearchService) {
+        when {
+            service.key == SearchServices.TRACE_MOE -> scenes(image)
+            service.inApp -> search(image)
+            else -> {
+                UriHandler.INSTANCE.handle(list.context, service.pageFor(image.url), false, false, null)
+                dismiss()
+            }
+        }
+    }
+
+    // region trace.moe
+
+    private fun scenes(image: SearchableImage) {
+        val context = list.context
+        list.removeAllViews()
+        setSubtitle("Searching trace.moe…")
+        row(context, image.previewUrl, image.name, "Looking for the anime scene…", 40)?.let { list.addView(it) }
+        Utils.threadPool.execute {
+            val found = try {
+                TraceMoe.search(image.url)
+            } catch (e: Throwable) {
+                logger.warn("Couldn't search ${image.url} on trace.moe: ${e.message}")
+                Utils.mainThread.post {
+                    if (open) failed(image, e, "trace.moe") { scenes(image) }
+                }
+                return@execute
+            }
+            Utils.mainThread.post { if (open) showScenes(image, found) }
+        }
+    }
+
+    private fun showScenes(image: SearchableImage, scenes: List<SceneMatch>) {
+        val context = list.context
+        list.removeAllViews()
+        val close = scenes.any { it.similarity >= CLOSE_SCENE }
+        setSubtitle(
+            when {
+                scenes.isEmpty() -> "trace.moe"
+                close -> "trace.moe · best match ${percent(scenes[0].similarity)}"
+                // None close enough to trust.
+                else -> "trace.moe · no close match"
+            },
+        )
+        if (scenes.isEmpty()) {
+            row(context, image.previewUrl, "No matches", "trace.moe found no anime scene like this image.", 40)
+                ?.let { list.addView(it) }
+        } else if (!close) {
+            row(context, image.previewUrl, "Probably not from an anime", "These are the nearest scenes, but none is a close match.", 40)
+                ?.let { list.addView(it) }
+        }
+        elsewhere(image)
+        if (images.size > 1) {
+            textRow(context, "Pick another image")?.let { back ->
+                back.setOnClickListener { pick() }
+                list.addView(back)
+            }
+        }
+        for (scene in scenes) {
+            val details = ArrayList<String>()
+            if (scene.episode.isNotEmpty()) details.add(scene.episode)
+            details.add("at ${TraceMoe.time(scene.at)}")
+            details.add("${percent(scene.similarity)} similar")
+            if (scene.adult) details.add("18+")
+            val row = row(context, scene.previewUrl, scene.title, details.joinToString(" · "), 56) ?: continue
+            if (scene.pageUrl.isNotEmpty()) {
+                row.setOnClickListener { v -> UriHandler.INSTANCE.handle(v.context, scene.pageUrl, false, false, null) }
+                row.setOnLongClickListener { v ->
+                    copy(v.context, scene.pageUrl)
+                    true
+                }
+            }
+            list.addView(row)
+        }
+    }
+
+    private fun percent(similarity: Double) = "${Math.round(similarity * 100)}%"
+
+    // endregion
+
+    /** "Search elsewhere": the other services, for the image just searched. */
+    private fun elsewhere(image: SearchableImage) {
+        textRow(list.context, "Search elsewhere")?.let { row ->
+            row.setOnClickListener { services(image) }
+            list.addView(row)
         }
     }
 
@@ -80,23 +204,24 @@ internal class ImageSearchSheet(private val images: List<SearchableImage> = empt
                 TinEye.search(image.url)
             } catch (e: Throwable) {
                 logger.warn("Couldn't search ${image.url}: ${e.message}")
-                Utils.mainThread.post { if (open) failed(image, e) }
+                Utils.mainThread.post { if (open) failed(image, e, "TinEye") { search(image) } }
                 return@execute
             }
             Utils.mainThread.post { if (open) showFirst(image, result) }
         }
     }
 
-    private fun failed(image: SearchableImage, error: Throwable) {
+    private fun failed(image: SearchableImage, error: Throwable, service: String, retry: () -> Unit) {
         val context = list.context
         list.removeAllViews()
-        setSubtitle("TinEye")
-        val reason = (error as? SearchError)?.message ?: "Couldn't reach TinEye. Check your connection."
+        setSubtitle(service)
+        val reason = (error as? SearchError)?.message ?: "Couldn't reach $service. Check your connection."
         row(context, image.previewUrl, "Search failed", reason, 40)?.let { list.addView(it) }
-        textRow(context, "Try again")?.let { retry ->
-            retry.setOnClickListener { search(image) }
-            list.addView(retry)
+        textRow(context, "Try again")?.let { again ->
+            again.setOnClickListener { retry() }
+            list.addView(again)
         }
+        elsewhere(image)
         if (images.size > 1) {
             textRow(context, "Pick another image")?.let { back ->
                 back.setOnClickListener { pick() }
@@ -113,6 +238,7 @@ internal class ImageSearchSheet(private val images: List<SearchableImage> = empt
             row(context, image.previewUrl, "No matches", "TinEye hasn't seen this image anywhere else on the web.", 40)
                 ?.let { list.addView(it) }
         }
+        elsewhere(image)
         if (images.size > 1) {
             textRow(context, "Pick another image")?.let { back ->
                 back.setOnClickListener { pick() }

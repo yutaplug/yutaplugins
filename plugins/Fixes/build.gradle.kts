@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.19"
+version = "1.2.20"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,18 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.20
+        * New backport, Enhanced role colors: give a role a gradient or Holographic color in Server Settings > Roles, like newer Discord, in servers that can use them. A Style row under Role Color picks Solid, Gradient or Holographic, and a Second color row picks the gradient's other color. Changing a role's name or first color keeps its gradient
+        * Enhanced role colors also has a local style: every colored role in the servers you pick is shown as a gradient (with an automatic shade of its color, or a color you pick) or Holographic, only on your phone. It's drawn by Profile effects, so that has to be on too
+        * New fix, Display names in calls (on): people in voice channels, calls and stages are shown by their display name when they have no server nickname, instead of their username
+        * Reverse image search: hold the Open in Browser button in the fullscreen viewer to search the picture, instead of holding the picture itself (a tap still opens it in the browser). Searches can also use trace.moe, which finds the anime scene a picture is from with its results right in the app like TinEye's, or Google Lens, Bing, Yandex, SauceNAO or IQDB, which open in your browser. A search lists them to pick from, or the new "Search with" option always uses one, and results have "Search elsewhere"
+        * New Layout fix, Hide chat box in read-only channels (off, under Hide elements): in channels you can't send messages in, only the "You do not have permission" message shows, without the chat box's buttons and text field showing through it with transparent themes
+        * Emojis with the same name works again: in 1.2.19 it couldn't start, so typed emojis like :Cat: next to a :cat: were sent as text again
+        * Favorite GIFs: GIFs from fixvx/vxtwitter embeds, which are AVIF pictures, show in the picker as a still of their first frame instead of "!" (Android 12 and later)
+        * Favorite any media: a picture or video from an embed is saved as the media itself instead of the post's link, so favoriting one picture of a post with several no longer marks the others as favorites too
+        * Fixed the audio player crashing on some phones when you play an audio file or voice message
+        * Fixed a crash when a profile's colors or effect finished loading just as its profile closed, for example when jumping to a message from search. Several other fixes could crash the same way when a closed screen was cleared from memory at the wrong moment
+
         # 1.2.19
         * New backport, Larger group DMs: with Nitro, add up to 25 people to a group DM instead of 10, like newer Discord, with a Nitro icon next to the group's member count. Discord is still rolling this out, so until your account has it, adding more than 10 is refused
         * Server discovery looks like newer Discord: Servers and Apps tabs with category chips, Discovery's own header with its search, and Featured server cards with their picture, badge and member count. The new Apps tab browses and searches the app directory, and an app's page adds it to your account or to a server you manage

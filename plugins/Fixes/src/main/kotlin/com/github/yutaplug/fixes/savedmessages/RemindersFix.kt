@@ -85,7 +85,7 @@ internal class RemindersFix :
         receiver = null
         posted.forEach { id -> runCatching { notifications().cancel(NOTIFICATION_TAG, id) } }
         posted.clear()
-        rows.toList().forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        ArrayList(rows).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         rows.clear()
         toolbars.forEach { runCatching { it.menu?.removeItem(menuItemId) } }
         toolbars.clear()
@@ -96,7 +96,7 @@ internal class RemindersFix :
         if (!running) return
         checkDue()
         scheduleNext()
-        pages.toList().forEach { it.render() }
+        ArrayList(pages).forEach { it.render() }
     }
 
     internal fun register(page: RemindersPage) {

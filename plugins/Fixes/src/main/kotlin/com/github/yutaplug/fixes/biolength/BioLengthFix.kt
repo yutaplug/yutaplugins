@@ -42,7 +42,7 @@ internal class BioLengthFix :
     override fun stop(context: Context) {
         patcher.unpatchAll()
         Utils.mainThread.post {
-            for ((field, native) in changed.entries.toList()) {
+            for ((field, native) in ArrayList(changed.entries)) {
                 field.filters = native.filters
                 native.wrap.get()?.counterMaxLength = native.counter
             }

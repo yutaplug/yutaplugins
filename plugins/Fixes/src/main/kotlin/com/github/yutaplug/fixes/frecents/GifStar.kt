@@ -47,24 +47,28 @@ internal object GifMedia {
             isGifFile(image) -> image
             else -> return if (anyMedia) anyMedia(url, image, video, width, height) else null
         }
-        return FavoriteGif(canonical(if (url.isNotEmpty()) url else file), canonical(file), false, width, height, 0)
+        // Saved under the file itself (users report desktop does the same). Outside GIF sites, the viewer's
+        // link is the embed's page, which a post with several pictures shares: under it, one favorite marked them all.
+        // A GIF site's page names one GIF, and is the key its picker saves, so it stays the key.
+        return FavoriteGif(if (isGifSite(url)) url else canonical(file), canonical(file), false, width, height, 0)
     }
 
     /**
      * Any other picture or video, for "Favorite any media": saved like a GIF, a picture as an image and a video as a
-     * video (the picker shows a still of it), in the same synced favorites.
+     * video (the picker shows a still of it), in the same synced favorites, under the file itself like a GIF file.
      */
     private fun anyMedia(url: String, image: String, video: String?, width: Int, height: Int): FavoriteGif? {
         if (video != null) {
             val file = canonical(video)
-            return FavoriteGif(canonical(if (url.isNotEmpty()) url else file), file, true, width, height, 0)
+            return FavoriteGif(file, file, true, width, height, 0)
         }
         val picture = when {
             isPicture(url) -> url
             image.isNotEmpty() -> unproxied(image)
             else -> return null
         }
-        return FavoriteGif(canonical(if (url.isNotEmpty()) url else picture), canonical(picture), false, width, height, 0)
+        val file = canonical(picture)
+        return FavoriteGif(file, file, false, width, height, 0)
     }
 
     /**

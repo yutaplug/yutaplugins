@@ -53,7 +53,7 @@ internal class BookmarksFix :
     /** Messages already turned into Discord's model, by their JSON. */
     private val models = WeakHashMap<JSONObject, Message>()
 
-    private val onChange: () -> Unit = { showing.toList().forEach { publish(it) } }
+    private val onChange: () -> Unit = { ArrayList(showing).forEach { publish(it) } }
 
     override fun start(context: Context) {
         SavedUi.pluginResources = resources
@@ -64,12 +64,12 @@ internal class BookmarksFix :
     }
 
     override fun stop(context: Context) {
-        showing.toList().forEach { hideBookmarks(it) }
+        ArrayList(showing).forEach { hideBookmarks(it) }
         showing.clear()
         pausedLoaders.clear()
         SavedMessages.removeListener(onChange)
         SavedMessages.release(this)
-        rows.toList().forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        ArrayList(rows).forEach { (it.parent as? ViewGroup)?.removeView(it) }
         rows.clear()
         toolbars.forEach { runCatching { it.menu?.removeItem(menuItemId) } }
         toolbars.clear()

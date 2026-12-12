@@ -85,7 +85,7 @@ internal class FriendsTabsFix :
 
     override fun stop(context: Context) {
         query = ""
-        for (bar in bars.toList()) (bar.parent as? ViewGroup)?.removeView(bar)
+        for (bar in ArrayList(bars)) (bar.parent as? ViewGroup)?.removeView(bar)
         bars.clear()
         nameGetters.clear()
         // Back to Discord's own list (the hook still runs during stop and now has nothing to change).

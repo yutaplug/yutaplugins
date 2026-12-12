@@ -6,7 +6,6 @@ import android.widget.EditText
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.github.yutaplug.fixes.Fix
-import com.lytefast.flexinput.fragment.FlexInputFragment
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import java.lang.ref.WeakReference
 
@@ -30,11 +29,11 @@ internal class ReadOnlyKeyboardFix :
     override fun start(context: Context) {
         // FlexInputFragment's configureUI, as the function reference Discord observes its view state with.
         patcher.patch(
-            invokeOf(inner("d")),
+            FlexInputUpdates.configureUI,
             Hook { call ->
                 try {
                     val state = call.args[0] as? FlexInputState ?: return@Hook
-                    val fragment = fragmentOf(call.thisObject) ?: return@Hook
+                    val fragment = FlexInputUpdates.fragmentOf(call.thisObject) ?: return@Hook
                     setLocked(fragment.m ?: return@Hook, !state.g)
                 } catch (e: Throwable) {
                     logger.error("Could not update the chat box", e)
@@ -43,10 +42,10 @@ internal class ReadOnlyKeyboardFix :
         )
         // FlexInputFragment's handleEvent: the "show keyboard" event is the one of type c.
         patcher.patch(
-            invokeOf(inner("e")),
+            FlexInputUpdates.handleEvent,
             PreHook { call ->
                 if (call.args[0] !is b.b.a.h.a.c) return@PreHook
-                val input = fragmentOf(call.thisObject)?.m ?: return@PreHook
+                val input = FlexInputUpdates.fragmentOf(call.thisObject)?.m ?: return@PreHook
                 // Null rather than Unit: Discord's renamed copy of kotlin.Unit has no INSTANCE field. Nothing reads it.
                 if (!input.isFocusable) call.result = null
             },
@@ -70,32 +69,5 @@ internal class ReadOnlyKeyboardFix :
         } else if (locked?.get() === input) {
             locked = null
         }
-    }
-
-    /** One of FlexInputFragment's synthetic nested classes, which Kotlin can't name. */
-    private fun inner(name: String): Class<*> = Class.forName(FlexInputFragment::class.java.name + "$" + name)
-
-    /**
-     * A function reference's invoke. On the device R8 left only invoke(Object) (jadx shows a typed one that isn't
-     * there), so it's found by name and parameter count, preferring a typed one if a build has it.
-     */
-    private fun invokeOf(type: Class<*>) = type.declaredMethods
-        .filter { it.name == "invoke" && it.parameterTypes.size == 1 }
-        .sortedBy { if (it.isBridge || it.parameterTypes[0] == Any::class.java) 1 else 0 }
-        .first()
-
-    /** The fragment a function reference points to (its receiver; the field's name differs on the device). */
-    private fun fragmentOf(reference: Any): FlexInputFragment? {
-        var type: Class<*>? = reference.javaClass
-        while (type != null && type != Any::class.java) {
-            for (field in type.declaredFields) {
-                if (java.lang.reflect.Modifier.isStatic(field.modifiers) || field.type.isPrimitive) continue
-                field.isAccessible = true
-                val value = field.get(reference)
-                if (value is FlexInputFragment) return value
-            }
-            type = type.superclass
-        }
-        return null
     }
 }
