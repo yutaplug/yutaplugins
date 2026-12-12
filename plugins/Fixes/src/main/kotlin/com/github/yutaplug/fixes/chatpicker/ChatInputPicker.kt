@@ -64,15 +64,15 @@ internal class ChatInputPicker(private val keyword: String, private val source: 
     }
 
     fun uninstall() {
-        for (input in watched.keys.toList()) watched[input]?.let { input.removeTextChangedListener(it) }
+        for (input in ArrayList(watched.keys)) watched[input]?.let { input.removeTextChangedListener(it) }
         watched.clear()
-        for (panel in panels.values.toList()) panel.get()?.remove()
+        for (panel in ArrayList(panels.values)) panel.get()?.remove()
         panels.clear()
     }
 
     /** Called when a source's rows changed, e.g. search results arrived. */
     fun refresh() {
-        Utils.mainThread.post { for (input in panels.keys.toList()) update(input) }
+        Utils.mainThread.post { for (input in ArrayList(panels.keys)) update(input) }
     }
 
     private fun watch(input: FlexEditText) {

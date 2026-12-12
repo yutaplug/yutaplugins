@@ -42,7 +42,7 @@ internal class DeviceStatusFix :
 
     override fun stop(context: Context) {
         // Their next setPresence redraws Discord's own icon, but nothing would take the tint away again.
-        for (view in tinted.keys.toList()) {
+        for (view in ArrayList(tinted.keys)) {
             view.imageTintList = null
             view.invalidate()
         }

@@ -33,6 +33,7 @@ import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ProfileResponses
+import com.github.yutaplug.fixes.rolecolors.LocalRoleStyle
 
 /**
  * Newer Discord's profile looks:
@@ -144,7 +145,8 @@ internal class ProfileStylesFix :
     private fun lookOf(user: Any?, userId: Long, guildId: Long, roleIds: () -> List<Long>?): NameLook? {
         val style = styleOf(user, userId)
         if (guildId == 0L) return style
-        val gradient = if (rolesOn) NameLooks.ofRoles(guildId, roleIds()) else null
+        // The local style of Enhanced role colors is drawn here too, also with the Role gradients option off.
+        val gradient = if (rolesOn || LocalRoleStyle.active) NameLooks.ofRoles(guildId, roleIds()) else null
         val font = style?.fontId ?: 0
         return when {
             gradient != null -> if (font != 0) NameLook(font, NameLook.ROLE, gradient.colors) else gradient

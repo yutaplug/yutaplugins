@@ -149,7 +149,7 @@ internal class ForumTagsFix :
         patcher.unpatchAll()
         ForumTagSheet.onChanged = null
         ForumTagSheet.drafts.clear()
-        for (row in tagRows.values.toList() + changeRows.values.toList()) row.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        for (row in ArrayList(tagRows.values) + ArrayList(changeRows.values)) row.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         tagRows.clear()
         changeRows.clear()
     }

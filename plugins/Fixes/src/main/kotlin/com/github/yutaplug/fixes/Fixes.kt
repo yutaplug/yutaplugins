@@ -60,6 +60,7 @@ import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
 import com.github.yutaplug.fixes.layout.HideNoteFix
 import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
+import com.github.yutaplug.fixes.layout.HideReadOnlyChatBoxFix
 import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
@@ -99,6 +100,8 @@ import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
+import com.github.yutaplug.fixes.rolecolors.EnhancedRoleColorsFix
+import com.github.yutaplug.fixes.voicenames.VoiceDisplayNamesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
 import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
@@ -172,6 +175,7 @@ class Fixes : Plugin() {
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
         VoiceFix(),
+        VoiceDisplayNamesFix(),
         NewBadgesFix(),
         ViewRawFix(),
         LinkParenthesesFix(),
@@ -279,6 +283,7 @@ class Fixes : Plugin() {
         MediaGroupsFix(),
         CallTimeFix(),
         ProfileStylesFix(),
+        EnhancedRoleColorsFix(),
         MemberSinceFix(),
         ProfileBoardFix(),
         LargerGroupsFix(),
@@ -328,6 +333,7 @@ class Fixes : Plugin() {
         HideNoteFix(),
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
+        HideReadOnlyChatBoxFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */

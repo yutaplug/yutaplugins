@@ -98,7 +98,7 @@ internal class CollapsedCategoriesFix :
 
     override fun stop(context: Context) {
         activeCategories = emptySet()
-        for (icon in icons.values.toList()) icon.get()?.visibility = View.GONE
+        for (icon in ArrayList(icons.values)) icon.get()?.visibility = View.GONE
         ChannelListParts.refreshList()
     }
 

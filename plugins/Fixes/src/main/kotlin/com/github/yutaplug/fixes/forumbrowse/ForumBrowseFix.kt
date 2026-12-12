@@ -133,7 +133,7 @@ internal class ForumBrowseFix :
         typing = null
         val forums = filters.keys.toList()
         filters.clear()
-        for (bar in bars.toList()) (bar.parent as? ViewGroup)?.removeView(bar)
+        for (bar in ArrayList(bars)) (bar.parent as? ViewGroup)?.removeView(bar)
         bars.clear()
         // Back to Discord's own list.
         for (forumId in forums) rebuild(forumId)
@@ -228,7 +228,7 @@ internal class ForumBrowseFix :
     /** The posts' first messages, which their cards show, fetched as Discord does for the posts it lists. */
     private fun fetchFirstMessages(forumId: Long, posts: List<Channel>) {
         if (posts.isEmpty()) return
-        for ((model, args) in lastBuild.entries.toList()) {
+        for ((model, args) in ArrayList(lastBuild.entries)) {
             val forum = (args[0] as WidgetForumBrowserViewModel.StoreState.Loaded).channel
             if (forum.k() != forumId) continue
             try {
@@ -243,7 +243,7 @@ internal class ForumBrowseFix :
 
     /** Builds the forum's list again, through Discord's own code (and so through the swap above). */
     private fun rebuild(forumId: Long) {
-        for ((model, args) in lastBuild.entries.toList()) {
+        for ((model, args) in ArrayList(lastBuild.entries)) {
             if ((args[0] as WidgetForumBrowserViewModel.StoreState.Loaded).channel.k() != forumId) continue
             try {
                 setupList.invoke(model, *args)

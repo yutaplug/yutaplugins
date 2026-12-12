@@ -61,7 +61,7 @@ internal class FullWidthRows :
     override fun stop(context: Context) {
         patcher.unpatchAll()
         Utils.mainThread.post {
-            for ((row, original) in changed.entries.toList()) restore(row, original)
+            for ((row, original) in ArrayList(changed.entries)) restore(row, original)
             changed.clear()
         }
     }

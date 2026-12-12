@@ -45,10 +45,11 @@ internal class EmojiNamesFix :
                 Collections.singletonMap(LeadingIdentifier.EMOJI_AND_STICKERS, suggestionsOf(emojis, animated))
             },
         )
-        // The four sources (commands, emojis, channels, users) merged into one set per leading character.
+        // The four sources (commands, emojis, channels, users) merged into one set per leading character. Its real
+        // name ends in $1$1; jadx shows it as $1$AnonymousClass1, which doesn't exist in the app.
         patcher.patch(
             callOf(
-                "com.discord.widgets.chat.input.autocomplete.ChatInputAutocompletables\$observeChannelAutocompletables\$1\$AnonymousClass1",
+                "com.discord.widgets.chat.input.autocomplete.ChatInputAutocompletables\$observeChannelAutocompletables\$1\$1",
                 4,
             ),
             InsteadHook { call -> merged(call.args) },
