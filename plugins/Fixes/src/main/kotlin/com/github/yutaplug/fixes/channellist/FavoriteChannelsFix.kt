@@ -49,7 +49,8 @@ internal class FavoriteChannelsFix :
         "FavoriteChannels",
         "Favorite channels",
         "Favorite channels from the sheet that opens when you hold a channel: they move to the top of their server " +
-            "and show in Favorites under the Direct Messages button, like desktop Discord. Saved to your account.",
+            "and show in Favorites under the Direct Messages button, like desktop Discord. Saved to your account, or " +
+            "only on this phone with an option (no limit without Nitro).",
     ) {
     private val rowId = View.generateViewId()
     private val favoriteRowId = View.generateViewId()
@@ -90,13 +91,26 @@ internal class FavoriteChannelsFix :
         true,
     )
 
-    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption, closeOption)
+    private val deviceOption = FixOption(
+        DEVICE_KEY,
+        "Only on this device",
+        "Keeps your favorites on this phone instead of your account, with no limit: without Nitro, Discord keeps " +
+            "only 3. They start as a copy of your account's favorites, which stay as they are on your other devices.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption, closeOption, deviceOption)
 
     /** Pins apply right away (the lists are drawn again); the Favorites server needs a restart of the fix. */
     override fun onOptionChanged(option: FixOption) {
         when {
             option === serverOption -> super.onOptionChanged(option)
             option === serverPinsOption -> server?.favoritesChanged()
+            option === deviceOption -> {
+                FavoriteList.device = if (isOptionOn(deviceOption)) settings else null
+                server?.favoritesChanged()
+                ChannelListParts.refreshList()
+            }
             else -> ChannelListParts.refreshList()
         }
     }
@@ -309,12 +323,14 @@ internal class FavoriteChannelsFix :
             server?.favoritesChanged()
             ChannelListParts.refreshList()
         }
+        FavoriteList.device = if (isOptionOn(deviceOption)) settings else null
         FavoriteList.start()
     }
 
     override fun stop(context: Context) {
         FavoriteList.onChange = null
         FavoriteList.stop()
+        FavoriteList.device = null
         server?.stop()
         server = null
         categories.clear()
@@ -476,6 +492,7 @@ internal class FavoriteChannelsFix :
         const val PINS_KEY = "favoritesShowPins"
         const val SERVER_PINS_KEY = "favoritesServerPins"
         const val CLOSE_KEY = "favoritesCloseButton"
+        const val DEVICE_KEY = "favoritesOnDevice"
         const val COLLAPSED_KEY = "favoritesServerCollapsed"
         /**
          * Servers whose top categories were closed with their X. A new key: the old one ("favoritesHiddenServers")

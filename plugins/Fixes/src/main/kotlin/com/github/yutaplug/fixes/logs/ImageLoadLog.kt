@@ -5,24 +5,29 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.View
-import android.widget.ImageView
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.api.PatcherAPI
-import com.aliucord.patcher.PreHook
+import com.aliucord.patcher.Hook
+import com.discord.api.message.embed.EmbedType
+import com.discord.embed.RenderableEmbedMedia
+import com.discord.widgets.chat.list.InlineMediaView
+import com.facebook.drawee.controller.AbstractDraweeController
 import com.facebook.drawee.controller.ControllerListener
+import com.facebook.drawee.view.DraweeView
 import com.facebook.imagepipeline.image.ImageInfo
-import com.github.yutaplug.fixes.gifpicker.GifPickerImages
+import java.util.WeakHashMap
 
 /**
  * Diagnostics for chat images that stay blank (reported as media "disappearing" until the app restarts): every
  * image or video preview in the chat, and every media group tile, logs a failed load with its address, the error
  * and the app's memory, and a load that's still unfinished after [SLOW_MS]. The log is shared from the Logs tab.
+ *
+ * Chat previews are watched from `InlineMediaView.updateUI`, where Discord loads them (a large private method, so it
+ * isn't inlined, reached from five public ones), never from `MGImages.setImage`, which every image in the app goes
+ * through. Media group tiles pass a [watcher] themselves.
  */
 internal object ImageLoadLog {
-    /** Set on the media groups' tiles, which have no id of their own. */
-    const val TILE_TAG = "fixes.mediaGroupTile"
-
     private const val SLOW_MS = 20_000L
 
     private val log = Logger("Fixes/ImageLoad")
@@ -30,18 +35,31 @@ internal object ImageLoadLog {
 
     private val previewId by lazy { Utils.getResId("inline_media_image_preview", "id") }
 
+    /** Controllers already watched: Discord can run `updateUI` without loading again. Values never refer to keys. */
+    private val watched = WeakHashMap<Any, Boolean>()
+
     fun patch(patcher: PatcherAPI) {
         patcher.patch(
-            GifPickerImages.SET_IMAGE,
-            PreHook { call ->
+            InlineMediaView::class.java.getDeclaredMethod(
+                "updateUI",
+                RenderableEmbedMedia::class.java,
+                String::class.java,
+                EmbedType::class.java,
+                Integer::class.java,
+                Integer::class.java,
+                String::class.java,
+            ),
+            Hook { call ->
                 try {
-                    val view = call.args[0] as? ImageView ?: return@PreHook
-                    // Another listener (Discord's or a fix's) stays as it is.
-                    if (call.args[7] != null) return@PreHook
-                    val what = kindOf(view) ?: return@PreHook
-                    val urls = call.args[1] as? List<*> ?: return@PreHook
-                    if (urls.isEmpty()) return@PreHook
-                    call.args[7] = Watcher(what, urls.joinToString(" | "))
+                    val url = (call.args[0] as? RenderableEmbedMedia)?.a ?: return@Hook
+                    if (previewId == 0) return@Hook
+                    val image = (call.thisObject as View).findViewById<View>(previewId) as? DraweeView<*> ?: return@Hook
+                    val controller = image.controller as? AbstractDraweeController<*, *> ?: return@Hook
+                    if (watched.put(controller, true) != null) return@Hook
+                    // Added after Discord's own listeners: a preview loaded while on screen has already started, so
+                    // its slow check is skipped (onSubmit has passed), but a failure is still logged.
+                    @Suppress("UNCHECKED_CAST")
+                    (controller as AbstractDraweeController<Any?, ImageInfo>).f(Watcher("chat media", url))
                 } catch (e: Throwable) {
                     log.error("Couldn't watch an image", e)
                 }
@@ -49,11 +67,8 @@ internal object ImageLoadLog {
         )
     }
 
-    private fun kindOf(view: View): String? = when {
-        view.tag == TILE_TAG -> "media group tile"
-        previewId != 0 && view.id == previewId -> "chat media"
-        else -> null
-    }
+    /** A listener that logs [what] at [urls] failing or loading slowly, for loads Fixes starts itself. */
+    fun watcher(what: String, urls: List<String>): ControllerListener<ImageInfo> = Watcher(what, urls.joinToString(" | "))
 
     private fun memory(): String {
         val runtime = Runtime.getRuntime()

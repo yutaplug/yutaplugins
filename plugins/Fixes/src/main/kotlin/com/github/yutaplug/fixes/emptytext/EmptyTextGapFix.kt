@@ -19,9 +19,9 @@ import com.github.yutaplug.fixes.ThemeUi
 import java.util.WeakHashMap
 
 /**
- * A message with no text (only attachments, embeds or stickers) left an empty gap under its author's name: Discord
- * keeps an empty line of text for it, and the row is as tall as the avatar, so the attachment's own row started below
- * both. Like newer Discord, the empty line is hidden and the attachment's row is moved up to just under the name.
+ * A message with no text (only attachments, embeds, stickers or components) left an empty gap under its author's
+ * name: Discord keeps an empty line of text for it, and the row is as tall as the avatar, so the attachment's own row
+ * started below both. Like newer Discord, the empty line is hidden and the attachment's row is moved up to just under the name.
  *
  * The message row keeps its height (the avatar stays inside it, so nothing can cut it off); the list places the next
  * row over its lower part instead ([Overlap]), and taps there that don't land on the avatar go through to the
@@ -31,7 +31,8 @@ internal class EmptyTextGapFix :
     Fix(
         "EmptyTextGap",
         "No gap above attachments",
-        "Removes the empty gap between the author's name and the attachment when a message has no text.",
+        "Removes the empty gap between the author's name and the attachment, embed or bot message layout when a " +
+            "message has no text.",
     ) {
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text", "id") }
     private val loadingId by lazy { Utils.getResId("chat_list_adapter_item_text_loading", "id") }
@@ -200,9 +201,14 @@ internal class EmptyTextGapFix :
 
     private fun shown(row: View, id: Int): Boolean = row.findViewById<View>(id)?.visibility == View.VISIBLE
 
+    /**
+     * Whether the message has rows of its own under this one for the gap to close up to: attachments, embeds, stickers,
+     * or components (buttons, and bot message layouts, also the ones a forward carries).
+     */
     private fun followedByContent(message: Message): Boolean =
         !message.attachments.isNullOrEmpty() || !message.embeds.isNullOrEmpty() ||
-            !message.stickers.isNullOrEmpty() || !message.stickerItems.isNullOrEmpty()
+            !message.stickers.isNullOrEmpty() || !message.stickerItems.isNullOrEmpty() ||
+            !message.components.isNullOrEmpty()
 
     private fun addTo(list: RecyclerView) {
         if (lists.put(list, true) == null) list.addItemDecoration(decoration)

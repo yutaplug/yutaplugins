@@ -74,6 +74,7 @@ import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.largergroups.LargerGroupsFix
+import com.github.yutaplug.fixes.newthemes.NewThemesFix
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
 import com.github.yutaplug.fixes.logs.DebugPageSwapFix
 import com.github.yutaplug.fixes.logs.ImageLoadLog
@@ -287,6 +288,7 @@ class Fixes : Plugin() {
         MemberSinceFix(),
         ProfileBoardFix(),
         LargerGroupsFix(),
+        NewThemesFix(),
     )
 
     /** Optional changes. Off until turned on. */

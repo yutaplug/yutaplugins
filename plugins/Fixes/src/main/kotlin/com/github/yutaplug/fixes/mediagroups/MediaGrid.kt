@@ -153,7 +153,6 @@ internal object MediaGrid {
         tile.setBackgroundColor(ThemeUi.color(context, "colorBackgroundSecondary", Color.DKGRAY))
 
         val image = SimpleDraweeView(context)
-        image.tag = ImageLoadLog.TILE_TAG
         MGImages.setScaleType(image, CenterCrop.l)
         tile.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val hidden = isHidden(item, state)
@@ -162,7 +161,9 @@ internal object MediaGrid {
             // A GIF plays, like Discord's own attachments, when "Automatically play GIFs" is on: its animated original
             // instead of a still frame. Videos show a still with the play button.
             val play = !item.isVideo && EmbedResourceUtils.INSTANCE.isAnimated(EmbedType.IMAGE, preview) && autoplayGifs()
-            MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, play), w, h, play, null)
+            val urls = EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, play)
+            // Watched like Discord's own chat previews, for the image load log.
+            MGImages.setImage(image, urls, w, h, play, null, MGImages.AlwaysUpdateChangeDetector.INSTANCE, ImageLoadLog.watcher("media group tile", urls))
         }
 
         if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))

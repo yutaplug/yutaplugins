@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.Lifecycle
 import com.aliucord.Utils
 import com.aliucord.api.PatcherAPI
 import com.aliucord.fragments.ConfirmDialog
@@ -21,11 +22,16 @@ import java.lang.ref.WeakReference
  * optional, and again with only the new ones when an update adds backports: Discord's confirm dialog with a "Select all" switch (off selects none), a native switch per backport, and
  * an "uninstall instead" checkbox when a backport replaces a plugin that's enabled, then Don't ask again / Later / Save.
  *
- * Like [ReplacePluginsDialog], it waits until a screen has stayed in front for a moment (Discord relaunches its first
- * screen soon after startup) and fills in the bare copy Android restores when the screen is rebuilt.
+ * Like [ReplacePluginsDialog], it comes up as soon as a screen can show it, comes up again on the next screen if Discord
+ * closes that one first (it relaunches its first screen soon after startup), and fills in the bare copy Android restores
+ * when the screen is rebuilt.
  */
 internal object BackportsDialog {
     private const val TAG = "FixesBackports"
+
+    /** How often it looks for a screen while waiting, and how long a dialog may take to come up before it's shown again. */
+    private const val WAIT_TICK = 200L
+    private const val SHOW_TIMEOUT = 3000L
 
     /** A backport to offer, and the enabled plugins turning it on disables or uninstalls. */
     class Choice(val fix: Fix, val plugins: List<String>)
@@ -49,9 +55,9 @@ internal object BackportsDialog {
         var shownOn: WeakReference<Activity>? = null
         var dialog: ConfirmDialog? = null
 
-        // The screen it's waiting to settle on.
-        var candidate: WeakReference<Activity>? = null
-        var candidateSince = 0L
+        /** Whether the dialog's views were made: until then it hasn't really come up yet. */
+        var bound = false
+        var shownAt = 0L
     }
 
     private val handler = Handler(Looper.getMainLooper())
@@ -71,6 +77,7 @@ internal object BackportsDialog {
                 }
                 asked.dialog = dialog
                 asked.shownOn = dialog.activity?.let { WeakReference<Activity>(it) }
+                asked.bound = true
                 try {
                     fill(dialog, asked)
                 } catch (error: Throwable) {
@@ -101,31 +108,49 @@ internal object BackportsDialog {
         if (asked.answered) return
         val host = asked.shownOn?.get()
         if (asked.dialog != null && host != null && !host.isFinishing && !host.isDestroyed) {
+            if (asked.dialog?.isAdded == true) {
+                handler.postDelayed(tick, 1000L)
+                return
+            }
             // Closed with back or a tap outside: same as Later.
-            if (asked.dialog?.isAdded != true) {
+            if (asked.bound) {
                 answer(asked, null)
                 return
             }
-            handler.postDelayed(tick, 1000L)
-            return
+            // Still coming up.
+            if (SystemClock.uptimeMillis() - asked.shownAt < SHOW_TIMEOUT) {
+                handler.postDelayed(tick, WAIT_TICK)
+                return
+            }
+            // It never came up (Android refused it while the screen was going away): asked again below.
         }
-        // Not shown yet, or its screen closed (a rebuilt screen's restored copy picks the question up by itself).
+        // Not shown yet, or its screen closed: shown at once on the screen in front. Discord relaunches its first screen
+        // soon after startup, and then it's simply shown again on the new one (a screen that's only rebuilt brings its
+        // own copy back, which [patch] fills in).
         val front = OpenActivities.front() as? FragmentActivity
-        if (front == null || front.isFinishing || front.isDestroyed || !front.hasWindowFocus()) {
-            asked.candidate = null
-        } else if (asked.candidate?.get() !== front) {
-            asked.candidate = WeakReference(front)
-            asked.candidateSince = SystemClock.uptimeMillis()
-        } else if (SystemClock.uptimeMillis() - asked.candidateSince >= 1500L) {
+        if (front != null && ready(front)) {
             show(front, asked)
         }
-        handler.postDelayed(tick, 500L)
+        handler.postDelayed(tick, WAIT_TICK)
+    }
+
+    /**
+     * Whether [screen] can show the dialog now: in front and resumed (a screen still being rebuilt hasn't brought back
+     * its own copy yet), and without one already.
+     */
+    private fun ready(screen: FragmentActivity): Boolean {
+        if (screen.isFinishing || screen.isDestroyed) return false
+        if (screen.lifecycle.currentState != Lifecycle.State.RESUMED) return false
+        val manager = screen.supportFragmentManager
+        return !manager.isStateSaved && manager.findFragmentByTag(TAG) == null
     }
 
     private fun show(screen: FragmentActivity, asked: Question) {
         val dialog = ConfirmDialog()
         asked.dialog = dialog
         asked.shownOn = WeakReference(screen)
+        asked.bound = false
+        asked.shownAt = SystemClock.uptimeMillis()
         try {
             // [patch] fills it in once its views are made.
             dialog.show(screen.supportFragmentManager, TAG)
