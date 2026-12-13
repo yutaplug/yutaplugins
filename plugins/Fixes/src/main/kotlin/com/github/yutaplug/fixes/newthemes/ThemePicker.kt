@@ -51,7 +51,7 @@ internal class ThemePicker(
                     "Synced to your account with Nitro. Without Nitro, the theme stays on this device."
                 } else {
                     "Synced to your account with Nitro. Without Nitro, the theme stays on this device. " +
-                        "Themes recolor the app on Android 11 and later only."
+                        "The theme's colors couldn't be loaded on this phone."
                 }
                 val side = ThemeUi.dp(context, 16)
                 setPadding(side, 0, side, ThemeUi.dp(context, 8))

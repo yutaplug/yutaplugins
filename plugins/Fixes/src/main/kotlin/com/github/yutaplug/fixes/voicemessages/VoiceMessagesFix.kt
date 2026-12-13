@@ -17,6 +17,7 @@ import android.widget.RelativeLayout
 import com.aliucord.api.CommandsAPI
 import com.aliucord.utils.RxUtils.subscribe
 import rx.Subscription
+import com.github.yutaplug.fixes.newthemes.ChatBoxLook
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
@@ -188,6 +189,7 @@ internal class VoiceMessagesFix :
 
         val outside = template.findViewById<ImageView>(Utils.getResId("gift_btn", "id")) ?: return
         (outside.parent as ViewGroup).removeView(outside)
+        ChatBoxLook.dress(outside)
         val inside = template.findViewById<ImageView>(Utils.getResId("expression_btn", "id")) ?: return
         (inside.parent as ViewGroup).removeView(inside)
         val context = root.context

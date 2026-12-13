@@ -278,8 +278,23 @@ internal object ReplacePluginsDialog {
             onChange()
         }
         content.addView(uninstall)
+        addScroller(root, at, content)
+    }
 
-        val scroll = ScrollView(context)
+    /**
+     * Makes a [ConfirmDialog]'s text scroll, so a long list in it doesn't push the buttons off the screen. Call it
+     * once the dialog's view exists (after `executePendingTransactions`).
+     */
+    fun makeBodyScroll(dialog: ConfirmDialog) {
+        val body = dialog.body
+        val root = body.parent as? LinearLayout ?: return
+        val at = root.indexOfChild(body)
+        root.removeView(body)
+        addScroller(root, at, body)
+    }
+
+    private fun addScroller(root: ViewGroup, at: Int, content: View) {
+        val scroll = ScrollView(root.context)
         scroll.addView(content, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         // Wrap content, but with a weight: when the dialog would be taller than the screen, this is the part that
         // shrinks (and scrolls) instead of the buttons being cut off.

@@ -520,6 +520,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             parentFragmentManager.executePendingTransactions()
             dialog.okButton.setText("Turn on")
             dialog.cancelButton.setText("Not now")
+            ReplacePluginsDialog.makeBodyScroll(dialog)
             ReplacePluginsDialog.addNeverButton(dialog) {
                 dialog.dismiss()
                 plugin.dismissSuggestions(plugins)

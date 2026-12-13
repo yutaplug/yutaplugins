@@ -5,15 +5,22 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
 /**
- * Writes a compiled resource table (`resources.arsc`) holding only a few entries of the app's own package, for
- * Android 11's `ResourcesLoader`: an entry there with an id the app already has replaces it, and a new id adds one.
+ * Writes a compiled resource table (`resources.arsc`) holding only a few entries of the app's own package. Loaded by
+ * Android 11's `ResourcesLoader`, an entry there with an id the app already has replaces it, and a new id adds one.
+ * Added to the app's own AssetManager on older Android ([LegacyLookTable]), the entries are given [sdkVersion] as their
+ * configuration (`-v<sdk>`), which beats the app's own default ones when Android picks the best match.
  * Values are colors (`#AARRGGBB`) or one string, so no files are needed beside the table.
  *
  * The format is the one aapt2 writes (`ResChunk_header` chunks, little-endian): a table chunk, its value string pool,
  * then one package chunk with its type and key string pools and, for each type used, a type spec and one type chunk
- * in the default configuration. Loops only: Discord's Kotlin runtime breaks some range helpers.
+ * in one configuration (the default one, or only [sdkVersion]). Loops only: Discord's Kotlin runtime breaks some
+ * range helpers.
  */
-internal class ResourceTable(private val packageId: Int, private val packageName: String) {
+internal class ResourceTable(
+    private val packageId: Int,
+    private val packageName: String,
+    private val sdkVersion: Int = 0,
+) {
     /** A value: [type] is `Res_value`'s data type ([COLOR] or [STRING]), [data] the color or the string's index. */
     class Value(val type: Int, val data: Int)
 
@@ -21,6 +28,7 @@ internal class ResourceTable(private val packageId: Int, private val packageName
 
     private val entries = LinkedHashMap<Int, MutableList<Entry>>()
     private val typeNames = HashMap<Int, String>()
+    private val minCounts = HashMap<Int, Int>()
     private val strings = ArrayList<String>()
 
     fun color(argb: Int) = Value(COLOR, argb)
@@ -38,6 +46,14 @@ internal class ResourceTable(private val packageId: Int, private val packageName
     /** Names type [typeId] (`color`, `style`): only the types used need their real name. */
     fun nameType(typeId: Int, name: String) {
         typeNames[typeId] = name
+    }
+
+    /**
+     * Makes type [typeId] declare at least [count] entries, the ones past its own empty. Android 5 to 8 log a warning
+     * on every lookup of an id past a table's count for its type, so a table beside the app's needs the app's count.
+     */
+    fun reserve(typeId: Int, count: Int) {
+        minCounts[typeId] = count
     }
 
     /** Adds a plain value as resource [id], named [key]. */
@@ -76,7 +92,7 @@ internal class ResourceTable(private val packageId: Int, private val packageName
         typeOrder.sort()
         for (type in typeOrder) {
             val list = entries[type]!!
-            var count = 0
+            var count = minCounts[type] ?: 0
             for (entry in list) if (entry.index + 1 > count) count = entry.index + 1
             body.write(typeSpec(type, count))
             body.write(typeChunk(type, count, list, keys))
@@ -151,7 +167,9 @@ internal class ResourceTable(private val packageId: Int, private val packageName
         val chunk = buffer(entriesStart)
         chunk.putShort(TYPE_CHUNK).putShort(header.toShort()).putInt(entriesStart + data.size())
         chunk.put(type.toByte()).put(0).putShort(0).putInt(count).putInt(entriesStart)
-        chunk.putInt(CONFIG_SIZE) // ResTable_config: its size, then every field 0 (the default configuration)
+        // ResTable_config: its size, then every field 0 (the default configuration) but the SDK version, 24 bytes in.
+        chunk.putInt(CONFIG_SIZE)
+        if (sdkVersion != 0) chunk.putShort(20 + 24, sdkVersion.toShort())
         chunk.position(header)
         for (offset in offsets) chunk.putInt(offset)
         val out = ByteArrayOutputStream()

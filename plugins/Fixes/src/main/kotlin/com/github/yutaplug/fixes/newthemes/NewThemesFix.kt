@@ -8,6 +8,7 @@ import android.os.Bundle
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
+import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.Lifecycle
 import com.aliucord.Utils
 import com.aliucord.api.GatewayAPI
@@ -25,6 +26,7 @@ import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserSettingsSystem
 import com.discord.widgets.home.WidgetHome
 import com.discord.widgets.settings.WidgetSettingsAppearance
+import com.google.android.material.snackbar.Snackbar
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.PreloadedSettings
@@ -38,48 +40,61 @@ import com.github.yutaplug.fixes.ProtoMessage
  *
  * 126.21 only knows "light", "dark" and its black "pureEvil", and restarts every screen whose theme name differs from
  * the saved one, so it's always given "light" or "dark" ([BaseTheme.legacy]); the real choice is kept here, and the
- * account's newer names arriving in its settings are turned into those as they come in. The colors come from
- * [LookLoader] (Android 11 and later).
+ * account's newer names arriving in its settings are turned into those as they come in. The colors come from a
+ * [LookTable]: [LookLoader] on Android 11 and later, [LegacyLookTable] before (where a new look needs a restart).
  */
 internal class NewThemesFix :
     Fix(
         "NewThemes",
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
-            "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device). " +
-            "The app's colors change on Android 11 and later.",
+            "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device).",
     ) {
-    private var loader: LookLoader? = null
+    private var loader: LookTable? = null
+
+    /** The look the open screens were last dressed in ([shown]), so a change knows whether they need restarting. */
+    private var screensKey: String? = null
 
     @Volatile private var running = false
 
     override fun start(context: Context) {
         running = true
         active = this
-        if (Build.VERSION.SDK_INT >= 30) {
-            loader = LookLoader(logger).also {
-                try {
-                    it.use(Utils.appContext, look())
-                    it.attach(Utils.appContext.resources)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't load the theme's colors", e)
-                }
-            }
+        val table: LookTable = if (Build.VERSION.SDK_INT >= 30) LookLoader(logger) else LegacyLookTable
+        loader = try {
+            table.use(Utils.appContext, look())
+            table.attach(Utils.appContext.resources)
+            table
+        } catch (e: Throwable) {
+            logger.error("Couldn't load the theme's colors", e)
+            // Android 11's loader is still added to each screen, and takes a table later; without it, nothing would.
+            if (table.swaps) table else null
         }
+        screensKey = shown()?.key
 
         if (loader != null) {
-            // Each screen, right after Discord gives it its theme and before its views are made: the loader on its
-            // resources, the look's style on its theme, and a Nitro theme's gradient behind. Android's callback rather
-            // than a hook on onCreate: Aliucord starts plugins while the first screen's onCreate is running, and a hook
-            // added then misses that screen, which kept 126.21's colors.
-            (Utils.appContext.applicationContext as Application).registerActivityLifecycleCallbacks(screenWatch)
+            if (table.swaps) {
+                // Each screen, right after Discord gives it its theme and before its views are made: the loader on its
+                // resources, the look's style on its theme, and a Nitro theme's gradient behind. Android's callback
+                // rather than a hook on onCreate: Aliucord starts plugins while the first screen's onCreate is running,
+                // and a hook added then misses that screen, which kept 126.21's colors.
+                (Utils.appContext.applicationContext as Application).registerActivityLifecycleCallbacks(screenWatch)
+            } else {
+                // Android 10 and older call the screen's "created" callback inside its onCreate, before Discord sets
+                // its theme, which would then cover the look's style. Each screen sets its theme before its views are
+                // made (from its manifest, then Discord's own in onCreate), so the style goes on after each.
+                patcher.patch(
+                    AppCompatActivity::class.java.getDeclaredMethod("setTheme", Int::class.javaPrimitiveType),
+                    Hook { if (it.thisObject is AppActivity) dressScreen(it.thisObject as AppActivity) },
+                )
+            }
             dressOpenScreens()
 
             // A sheet floats over the screen, so its own panel colors need the gradient under them too.
             patcher.patch(
                 AppBottomSheet::class.java.getDeclaredMethod("onResume"),
                 Hook {
-                    val look = look()
+                    val look = shown() ?: return@Hook
                     val nitro = look.nitro ?: return@Hook
                     val sheet = (it.thisObject as AppBottomSheet).dialog?.findViewById<View>(sheetId) ?: return@Hook
                     if (sheet.background is NitroBackdrop) return@Hook
@@ -93,14 +108,40 @@ internal class NewThemesFix :
             // channel list and member list. Solid colors hide that, but see-through layers add up: the chat came out
             // far darker than the backdrop. With a Nitro theme the frames show the backdrop instead (the server list
             // keeps its own background), once per home screen.
+            // The chat panel slides over the side panels (raised above them while it moves), so a see-through chat
+            // showed the channel or member list through it: it gets the window's gradient of its own instead, which
+            // looks the same at rest.
             patcher.patch(
                 WidgetHome::class.java.getDeclaredMethod("onViewBound", View::class.java),
                 Hook {
-                    if (look().nitro == null) return@Hook
+                    val look = shown() ?: return@Hook
+                    val nitro = look.nitro ?: return@Hook
                     val root = it.args[0] as View
                     for (id in homeFrames) if (id != 0) root.findViewById<View>(id)?.background = null
+                    if (centerPanelId != 0) {
+                        root.findViewById<View>(centerPanelId)?.let { panel ->
+                            panel.background = NitroBackdrop(nitro, look.backdropLayer(), panel)
+                        }
+                    }
                 },
             )
+
+            // Discord's popup at the top (in-app notifications) floats over the chat but is filled with a panel's
+            // color, see-through with a Nitro theme: it gets the popups' own opaque color instead. Once per popup.
+            patcher.patch(
+                b.p.a.b::class.java.getDeclaredMethod("setAlertBackgroundColor", Int::class.javaPrimitiveType),
+                PreHook {
+                    val look = shown() ?: return@PreHook
+                    if (look.nitro != null) it.args[0] = look.color(Surface.FLOAT)
+                },
+            )
+
+            // Aliucord's nameplates cover their left part in Discord's own background color: fade them instead.
+            NameplateFade.patch(patcher, logger)
+
+            // The chat box was drawn in the server list's color: black on black in Onyx.
+            ChatBoxLook.color = { shown()?.color(Surface.FIELD) }
+            ChatBoxLook.patch(patcher, logger)
         }
 
         patchIncomingThemes()
@@ -117,8 +158,13 @@ internal class NewThemesFix :
     override fun stop(context: Context) {
         running = false
         active = null
+        ChatBoxLook.color = null
         loader?.let {
-            (Utils.appContext.applicationContext as Application).unregisterActivityLifecycleCallbacks(screenWatch)
+            if (it.swaps) {
+                (Utils.appContext.applicationContext as Application).unregisterActivityLifecycleCallbacks(screenWatch)
+            } else {
+                askRestart("Restart to take the theme's colors away.")
+            }
             try {
                 it.clear(Utils.appContext)
                 it.detach(Utils.appContext.resources)
@@ -127,6 +173,7 @@ internal class NewThemesFix :
             }
         }
         loader = null
+        screensKey = null
         restartScreens()
     }
 
@@ -145,11 +192,23 @@ internal class NewThemesFix :
         return BaseTheme.fromSetting(StoreStream.getUserSettingsSystem().theme)
     }
 
+    /**
+     * The look whose colors are showing: the picked one, or null while there's no table, or (Android 10 and older) the
+     * table loaded is another look's until the app restarts.
+     */
+    private fun shown(): Look? {
+        val table = loader ?: return null
+        val look = look()
+        return if (table.key == look.key) look else null
+    }
+
     private fun dressScreen(activity: Activity) {
         val loader = loader ?: return
         try {
             val look = look()
             loader.use(Utils.appContext, look)
+            // Android 10 and older: another look is loaded, and Discord's own theme stays until the app restarts.
+            if (loader.key != look.key) return
             loader.attach(activity.resources)
             if (loader.styleId != 0) activity.theme.applyStyle(loader.styleId, true)
             look.nitro?.let { activity.window?.setBackgroundDrawable(NitroBackdrop(it, look.backdropLayer())) }
@@ -174,7 +233,8 @@ internal class NewThemesFix :
 
     /**
      * The screens open when the fix starts. One still in its onCreate (the first screen, at app start) gets the
-     * callback; one past it is themed now, and restarted if its views were already made with the old colors.
+     * callback (or, on Android 10 and older, the hook on setTheme); one past it is themed now, and restarted if its
+     * views were already made with the old colors.
      */
     private fun dressOpenScreens() {
         val open = ArrayList<Activity>()
@@ -203,12 +263,17 @@ internal class NewThemesFix :
             look.nitro != null -> if (look.dark) ModelUserSettings.THEME_DARK else ModelUserSettings.THEME_LIGHT
             else -> look.base.legacy
         }
-        val colorsChanged = loader?.let { it.key != look.key } ?: false
+        val table = loader
         try {
-            loader?.use(Utils.appContext, look)
+            table?.use(Utils.appContext, look)
         } catch (e: Throwable) {
             logger.error("Couldn't load the theme's colors", e)
         }
+        val showing = shown()?.key
+        val colorsChanged = table != null && showing != screensKey
+        screensKey = showing
+        // Android 10 and older keep the table they started with: the new look's colors need a restart.
+        if (table != null && !table.swaps && table.key != look.key) askRestart("Restart to see the new theme's colors.")
         if (StoreStream.getUserSettingsSystem().theme != legacy) {
             storeDiscordTheme(legacy)
         } else if (colorsChanged) {
@@ -246,6 +311,28 @@ internal class NewThemesFix :
             for (screen in OpenActivities.inBackground()) if (!screens.contains(screen)) screens.add(screen)
             for (screen in screens) if (screen is AppActivity && !screen.isFinishing) screen.recreate()
         }
+    }
+
+    /**
+     * A bar with a Restart button, for Android 10 and older, where a loaded table stays until the app restarts. Shown
+     * a moment later, on the screen in front then: a theme change restarts the open screens first.
+     */
+    private fun askRestart(message: String) {
+        Utils.mainThread.postDelayed({
+            val screen = OpenActivities.front()?.takeIf { !it.isFinishing && !it.isDestroyed }
+            val content = screen?.findViewById<View>(android.R.id.content)
+            try {
+                if (content == null) {
+                    Utils.showToast(message)
+                } else {
+                    Snackbar.make(content, message, Snackbar.LENGTH_INDEFINITE)
+                        .setAction("Restart") { Utils.restartAliucord(it.context) }
+                        .show()
+                }
+            } catch (e: Throwable) {
+                logger.error("Couldn't ask to restart", e)
+            }
+        }, RESTART_ASK_DELAY)
     }
 
     // endregion
@@ -455,6 +542,7 @@ internal class NewThemesFix :
         const val PRESET = 2
         const val PRELOADED = 1
         const val LOAD_TRIES = 4
+        const val RESTART_ASK_DELAY = 1_500L
         val OLD_ROWS = listOf(
             "settings_appearance_theme_light_radio",
             "settings_appearance_theme_dark_radio",
@@ -476,6 +564,9 @@ internal class NewThemesFix :
                 Utils.getResId("panel_right", "id"),
             )
         }
+
+        /** The chat panel, which slides over the side panels. */
+        val centerPanelId by lazy { Utils.getResId("panel_center", "id") }
         val tierField by lazy { MeUser::class.java.getDeclaredField("premiumTier").apply { isAccessible = true } }
     }
 }

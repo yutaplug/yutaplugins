@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.calltime
 
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Typeface
 import android.util.TypedValue
 import android.view.View
 import android.widget.LinearLayout
@@ -19,6 +20,7 @@ import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemVoiceChannel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.voice.GatewaySend
+import java.io.File
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -60,6 +62,9 @@ internal class CallTimeFix :
     private val timerId = View.generateViewId()
     private var list: WeakReference<RecyclerView.Adapter<*>>? = null
 
+    /** Discord's monospace font (ggmono, from its current Android app, shipped with Fixes), once loaded. */
+    @Volatile private var mono: Typeface? = null
+
     @Volatile private var running = false
     private var ticking = false
 
@@ -76,6 +81,13 @@ internal class CallTimeFix :
 
     override fun start(context: Context) {
         running = true
+        if (mono == null) {
+            val app = context.applicationContext
+            Utils.threadPool.execute {
+                mono = loadMono(app)
+                if (mono != null) Utils.mainThread.post { redrawList() }
+            }
+        }
         GatewayAPI.onEvent("VOICE_CHANNEL_START_TIME_UPDATE", StartTimeUpdate::class.java) { update ->
             if (!running) return@onEvent
             val start = update.voiceStartTime
@@ -122,6 +134,7 @@ internal class CallTimeFix :
             label.visibility = View.GONE
             return
         }
+        mono?.let { if (label.typeface !== it) label.typeface = it }
         timers[label] = start
         label.text = elapsed(start)
         label.visibility = View.VISIBLE
@@ -203,6 +216,26 @@ internal class CallTimeFix :
     }
 
     private fun two(value: Long): String = if (value < 10) "0$value" else value.toString()
+
+    /**
+     * The call time's font, copied from Fixes' own resources to a file once (Android only makes fonts from files or
+     * assets), or null when it can't be: the row's own font stays then. Off the main thread.
+     */
+    private fun loadMono(context: Context): Typeface? = try {
+        val file = File(context.filesDir, "fixes-fonts/call_time_mono.ttf")
+        if (!file.isFile || file.length() == 0L) {
+            val id = resources?.getIdentifier("call_time_mono", "raw", "com.github.yutaplug.fixes") ?: 0
+            if (id == 0) throw IllegalStateException("The font isn't in Fixes' resources")
+            file.parentFile?.mkdirs()
+            val part = File(file.path + ".part")
+            resources!!.openRawResource(id).use { input -> part.outputStream().use { input.copyTo(it) } }
+            if (!part.renameTo(file)) throw IllegalStateException("Couldn't save the font")
+        }
+        Typeface.createFromFile(file)
+    } catch (e: Throwable) {
+        logger.error("Couldn't load the call time's font", e)
+        null
+    }
 
     override fun stop(context: Context) {
         running = false

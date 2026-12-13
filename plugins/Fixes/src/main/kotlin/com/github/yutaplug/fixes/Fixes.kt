@@ -12,7 +12,12 @@ import com.github.yutaplug.fixes.activities.ActivitiesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
+import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
+import com.github.yutaplug.fixes.chatposition.ChatPositionFix
+import com.github.yutaplug.fixes.chatposition.FirstUnreadFix
 import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
+import com.github.yutaplug.fixes.customstatus.StatusEmojiFix
+import com.github.yutaplug.fixes.dmheader.DmHeaderFix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
@@ -48,6 +53,7 @@ import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
 import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
 import com.github.yutaplug.fixes.layout.FixesShortcutFix
 import com.github.yutaplug.fixes.messageapps.MessageAppsFix
+import com.github.yutaplug.fixes.messagepress.MessagePressFix
 import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
 import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
 import com.github.yutaplug.fixes.layout.HideCallButtonsFix
@@ -175,6 +181,9 @@ class Fixes : Plugin() {
     /** Fixes for what's broken in Discord 126.21. On by default. */
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
+        FirstUnreadFix(),
+        ChatPositionFix(),
+        StatusEmojiFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
         NewBadgesFix(),
@@ -289,6 +298,8 @@ class Fixes : Plugin() {
         ProfileBoardFix(),
         LargerGroupsFix(),
         NewThemesFix(),
+        CallMuteBadgesFix(),
+        DmHeaderFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -350,6 +361,7 @@ class Fixes : Plugin() {
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
         EmptyTextGapFix(),
+        MessagePressFix(),
         SpoilerBlurFix(),
     )
 

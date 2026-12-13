@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.21"
+version = "1.2.22"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,24 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.22
+        * The settings' "Turn on these options?" question scrolls when it lists many plugins, so its buttons stay on screen
+        * New backport, DM header profile: a DM's header shows the person's avatar (or the group's icon, as in the DM list) instead of the @ icon, and their custom status or activity under their name. It replaces the ProfileInHeader plugin
+        * New fix, Custom emojis in your status: a custom status with a server's emoji (Nitro) is saved the way newer Discord saves it, instead of leaving your status empty
+        * New fix, Open at the first unread message: opening a channel with many unread messages starts at the first of them, at the top of the screen, instead of somewhere in the middle of them
+        * New fix, Remember chat position: coming back to a channel returns to where you were in it, also after jumping to an older message, instead of a few messages below it or the newest message
+        * Call time is drawn in Discord's monospace font, from its current Android app
+        * All activities on profiles shows only one game when someone has several running, like newer Discord (the one with details, then the newest), and shows an activity sent more than once (the same song, for example) once
+        * Member since is smaller: tighter card, smaller icons, and the Discord logo in Discord's blurple (or the New theme's color) instead of grey
+        * Instant messages has a "Grey out messages being sent" option (off), which keeps Discord's grey on a message until it's sent
+        * New Layout fix, Whole message presses: pressing a message lights up all of it (its text, attachments and embeds together), like newer Discord, instead of only the part you touched
+        * No gap above attachments: tapping a message without text closes the keyboard and the emoji picker again, like tapping any other message
+        * New backport, Muted and deafened in DM calls: in DM and group DM calls without video, a badge on each person's avatar shows when they're muted or deafened, like newer Discord
+        * New themes recolors the app on Android 5 to 10 too, not only on Android 11 and later. There, a new theme's colors show after restarting the app (a Restart button comes up when you pick one)
+        * New themes: with a Nitro theme, the chat no longer shows the channel or member list through it while it slides open, and in-app notifications have a solid background instead of a see-through one
+        * New themes: the chat box's rounded field and its round buttons have their own color again, like newer Discord (in Onyx they were black on the black chat, so the box seemed gone)
+        * New themes: nameplates in the member list fade into the theme, instead of sitting on a dark box that didn't match it
+
         # 1.2.21
         * New backport, New themes: newer Discord's themes on the Appearance page, in place of its Light and Dark buttons: Light, Ash, Dark and Onyx, and the Nitro themes with their gradients (Blurple Twilight, Sunset, Chroma Glow and the rest). The theme is synced with your account; Nitro themes only with Nitro, and without it they stay on this device. The app's colors change on Android 11 and later. It replaces the NewThemes plugin, and doesn't hide the text of the Debug log's Info rows like that did
         * The startup questions (which backports to turn on, which plugins to replace) come up right away, instead of after a few seconds or not at all when you started using the app first

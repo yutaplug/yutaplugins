@@ -27,7 +27,7 @@ internal enum class BaseTheme(
 
     /**
      * The theme Discord 126.21 itself is given. It only knows light, dark and its own black one, `pureEvil`, which
-     * Onyx gets: on Android 10 and older, where the colors can't change, that keeps Onyx black.
+     * Onyx gets: where the colors can't be changed, that keeps Onyx black.
      */
     val legacy: String
         get() = when (this) {
