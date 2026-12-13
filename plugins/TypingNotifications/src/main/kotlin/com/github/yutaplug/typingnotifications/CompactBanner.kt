@@ -99,7 +99,7 @@ internal class CompactBanner(private val onError: (String, Throwable) -> Unit) {
         typing.minimumHeight = rowHeight
         typing.setPadding(dp(activity, 12), dp(activity, 2), dp(activity, 12), dp(activity, 2))
         typing.background = GradientDrawable().apply {
-            setColor(color(activity, "colorBackgroundTertiary"))
+            setColor(solidBackground(activity))
             cornerRadius = dp(activity, 8).toFloat()
         }
         typing.elevation = dimen(activity, "app_elevation", 6).toFloat()
@@ -148,6 +148,15 @@ internal class CompactBanner(private val onError: (String, Throwable) -> Unit) {
     }
 
     private fun color(activity: Activity, attr: String): Int = ColorCompat.getThemedColor(activity, Utils.getResId(attr, "attr"))
+
+    /**
+     * The banner's background. Themes with a gradient (Fixes' New themes, Nitro themes) make the panel color
+     * see-through, and the banner then showed the screen under it; a floating popup's color is solid there.
+     */
+    private fun solidBackground(activity: Activity): Int {
+        val panel = color(activity, "colorBackgroundTertiary")
+        return if (panel ushr 24 == 0xff) panel else color(activity, "colorBackgroundFloating")
+    }
 
     private fun dp(activity: Activity, value: Int) = (value * activity.resources.displayMetrics.density + 0.5f).toInt()
 

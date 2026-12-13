@@ -23,6 +23,7 @@ import com.discord.stores.StoreStream
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
 import com.discord.widgets.voice.model.CallModel
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
+import com.github.yutaplug.fixes.newthemes.ChatBoxLook
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
@@ -317,6 +318,7 @@ internal class ActivitiesFix :
         val button = template.findViewById<ImageView>(Utils.getResId("gift_btn", "id")) ?: return
         val params = button.layoutParams
         (button.parent as ViewGroup).removeView(button)
+        ChatBoxLook.dress(button)
         button.id = chatButtonId
         val icon = Utils.getResId("ic_compass", "drawable")
         if (icon != 0) button.setImageResource(icon)

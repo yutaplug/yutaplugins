@@ -261,20 +261,28 @@ internal class MemberSinceFix :
 
         val box = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(body.paddingLeft, body.paddingTop, body.paddingRight, body.paddingBottom)
+            // Tighter than an activity's card: two short lines don't need its room.
+            setPadding(
+                body.paddingLeft * 2 / 3,
+                body.paddingTop * 2 / 3,
+                body.paddingRight * 2 / 3,
+                body.paddingBottom * 2 / 3,
+            )
         }
         val row = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val iconSize = dp(ctx, 20)
+        val iconSize = dp(ctx, 16)
+        // Discord's blurple from the theme, which New themes changes with the picked theme.
+        val brand = com.github.yutaplug.fixes.ThemeUi.color(ctx, "color_brand", primary.defaultColor)
         val logo = ImageView(ctx).apply {
             discordLogo(ctx)?.mutate()?.let {
-                it.setColorFilter(primary.defaultColor, PorterDuff.Mode.SRC_IN)
+                it.setColorFilter(brand, PorterDuff.Mode.SRC_IN)
                 setImageDrawable(it)
             }
         }
-        row.addView(logo, LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = dp(ctx, 8) })
+        row.addView(logo, LinearLayout.LayoutParams(iconSize, iconSize).apply { marginEnd = dp(ctx, 6) })
         row.addView(details, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val guildIcon = FrameLayout(ctx)
         LayoutInflater.from(ctx).inflate(Utils.getResId("view_guild", "layout"), guildIcon, true)
@@ -282,7 +290,7 @@ internal class MemberSinceFix :
             guildIcon,
             LinearLayout.LayoutParams(iconSize, iconSize).apply {
                 marginStart = dp(ctx, 10)
-                marginEnd = dp(ctx, 8)
+                marginEnd = dp(ctx, 6)
             },
         )
         row.addView(state, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -290,7 +298,7 @@ internal class MemberSinceFix :
         box.addView(
             time,
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                topMargin = dp(ctx, 8)
+                topMargin = dp(ctx, 4)
             },
         )
         card.addView(box, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))

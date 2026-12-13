@@ -16,6 +16,7 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -24,7 +25,8 @@ import java.util.WeakHashMap
  * - the chat goes to the bottom the moment a message of yours shows up;
  * - when Discord swaps the "sending" copy of a message for the sent one, the chat briefly shows both copies, or
  *   neither. Those chat updates wait (up to [WAIT_MS]) for the swap to finish, so nothing flickers or jumps;
- * - no chat list or keyboard animations, and messages being sent aren't greyed out: they look sent at once.
+ * - no chat list or keyboard animations, and messages being sent aren't greyed out: they look sent at once (unless
+ *   [greyOut] is on, which keeps Discord's grey while a message is sent).
  */
 internal class InstantSend :
     Fix(
@@ -54,6 +56,15 @@ internal class InstantSend :
         }
     }
 
+    private val greyOut = FixOption(
+        "instantMessagesGreyOut",
+        "Grey out messages being sent",
+        "Shows a message you send greyed out until it's sent, like Discord does.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(greyOut)
+
     private val waiting = WeakHashMap<WidgetChatListAdapter, Waiting>()
 
     /** The chat whose waiting update is being applied now, which mustn't wait again. */
@@ -77,7 +88,7 @@ internal class InstantSend :
             },
         )
         patchAnimations()
-        patchGrey()
+        if (!isOptionOn(greyOut)) patchGrey()
     }
 
     override fun stop(context: Context) {

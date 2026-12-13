@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.emptytext
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Rect
+import android.view.GestureDetector
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -11,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.models.message.Message
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
@@ -246,13 +248,39 @@ internal class EmptyTextGapFix :
      * The message row is drawn over the attachment's row where they overlap, so it would take taps meant for the
      * attachment. A touch there that no part of the row took (the avatar takes its own) is refused, and the list gives
      * it to the row below.
+     *
+     * This replaces the row's own touch listener, Discord's, which only closes the keyboard and the emoji tray when the
+     * chat is tapped; that's done here too ([taps]).
      */
     private inner class PassThrough : View.OnTouchListener {
+        /** The row of the touch [taps] is following (touches come one at a time), let go when it ends. */
+        private var tapped: View? = null
+
+        private val taps by lazy {
+            GestureDetector(
+                Utils.appContext,
+                object : GestureDetector.SimpleOnGestureListener() {
+                    override fun onSingleTapUp(event: MotionEvent): Boolean {
+                        val adapter = (tapped?.parent as? RecyclerView)?.adapter as? WidgetChatListAdapter
+                        adapter?.eventHandler?.onListClicked()
+                        return false
+                    }
+                },
+            )
+        }
+
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouch(row: View, event: MotionEvent): Boolean {
+            tapped = row
+            taps.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                tapped = null
+            }
             if (event.actionMasked != MotionEvent.ACTION_DOWN) return false
             val amount = overlaps[row] ?: return false
             if (event.y < row.height - amount) return false
+            // The row below gets this touch, and this row never hears of it again.
+            tapped = null
             // Not clickable for this one touch, so the row turns it down; clickable again right after.
             val click = row.isClickable
             val longClick = row.isLongClickable

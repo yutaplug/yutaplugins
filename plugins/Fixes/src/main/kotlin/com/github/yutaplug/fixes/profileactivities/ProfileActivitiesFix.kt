@@ -31,6 +31,9 @@ import java.lang.reflect.Method
  * own, `ViewHolderUserRichPresence.Companion.setRichPresence`), in a column right under that slot. Each card is drawn
  * from a copy of the presence that holds only its activity, so it shows that one.
  *
+ * Like newer Discord, only one game (Playing activity) is shown, and copies of one activity are shown once; see
+ * [onePlaying].
+ *
  * With "Show all activities" off, the column starts closed behind a "Show N more activities" row.
  */
 internal class ProfileActivitiesFix :
@@ -86,7 +89,7 @@ internal class ProfileActivitiesFix :
         val presence = state.presence
         val activities = presence?.activities.orEmpty().filter { it.p() != ActivityType.CUSTOM_STATUS }
         // The first is already in the sheet's own slot.
-        val others = if (activities.size > 1) activities.subList(1, activities.size) else emptyList()
+        val others = if (activities.size > 1) onePlaying(activities) else emptyList()
 
         var column = parent.findViewWithTag<LinearLayout>(TAG)
         if (others.isEmpty()) {
@@ -139,6 +142,39 @@ internal class ProfileActivitiesFix :
                 draw(sheet, state, false)
             }
         }
+    }
+
+    /**
+     * The activities after the first (which the sheet's own slot shows), with only one game among them, like newer
+     * Discord: it shows every activity but a single Playing one, the one with details if any has them, then the
+     * newest. When the slot already shows a game, no other game is added.
+     */
+    private fun onePlaying(activities: List<Activity>): List<Activity> {
+        val first = activities[0]
+        val game = if (first.p() == ActivityType.PLAYING) {
+            first
+        } else {
+            activities.filter { it.p() == ActivityType.PLAYING }.sortedWith(
+                compareByDescending<Activity> { rich(it) }.thenByDescending { it.d() },
+            ).firstOrNull()
+        }
+        // Copies of one activity (an RPC app connected twice sends the same one again) are shown once.
+        val seen = HashSet<String>()
+        seen.add(sameKey(first))
+        return activities.subList(1, activities.size).filter {
+            (it.p() != ActivityType.PLAYING || it === game) && seen.add(sameKey(it))
+        }
+    }
+
+    /** What makes two activities the same one to the eye: their app, kind and every line of text. */
+    private fun sameKey(activity: Activity): String =
+        listOf(activity.p(), activity.a(), activity.h(), activity.e(), activity.l()).joinToString("\u0000")
+
+    /** Whether newer Discord counts an activity as having details: text, a picture's details, or a party. */
+    private fun rich(activity: Activity): Boolean {
+        val assets = activity.b()
+        return activity.e() != null || activity.l() != null || activity.i() != null ||
+            (assets != null && (assets.a() != null || assets.d() != null))
     }
 
     private fun card(
