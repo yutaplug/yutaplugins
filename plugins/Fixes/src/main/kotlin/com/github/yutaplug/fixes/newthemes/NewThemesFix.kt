@@ -54,6 +54,8 @@ internal class NewThemesFix :
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
             "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device).",
+        warning = "Doesn't work with the Themes and Themer plugins: while this is on, their custom themes don't " +
+            "show. Turn this off to use a custom theme.",
     ) {
     private var loader: LookTable? = null
 
@@ -291,7 +293,7 @@ internal class NewThemesFix :
             if (screen.lifecycle.currentState == Lifecycle.State.INITIALIZED) continue
             dressScreen(screen)
             val content = screen.findViewById<ViewGroup>(android.R.id.content)
-            if (content != null && content.childCount > 0) screen.recreate()
+            if (content != null && content.childCount > 0) restartWhenShown(screen)
         }
     }
 
@@ -348,11 +350,51 @@ internal class NewThemesFix :
 
     private fun restartScreens() {
         Utils.mainThread.post {
-            val screens = ArrayList<Activity>()
-            OpenActivities.front()?.let { screens.add(it) }
-            for (screen in OpenActivities.inBackground()) if (!screens.contains(screen)) screens.add(screen)
-            for (screen in screens) if (screen is AppActivity && !screen.isFinishing) screen.recreate()
+            val front = OpenActivities.front()
+            if (front is AppActivity && !front.isFinishing) front.recreate()
+            for (screen in OpenActivities.inBackground()) if (screen !== front) restartWhenShown(screen)
         }
+    }
+
+    /**
+     * Restarts [screen] now if it's in front, else when it comes back, as Discord does with its own theme change.
+     * Restarting a screen in the background makes Android resume and pause it once more, while another screen is in
+     * front: Discord counts each pause as the start of 2 seconds to "backgrounded", and keeps only the latest one, so
+     * the next pause (leaving settings) left that one running. The app then counted as backgrounded and closed the
+     * gateway ("Connecting...") right after every theme change.
+     */
+    private fun restartWhenShown(screen: Activity) {
+        if (screen !is AppActivity || screen.isFinishing || screen.isDestroyed) return
+        if (screen.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            screen.recreate()
+            return
+        }
+        if (staleScreens.isEmpty()) {
+            (Utils.appContext.applicationContext as Application).registerActivityLifecycleCallbacks(staleWatch)
+        }
+        staleScreens.add(screen)
+    }
+
+    /** Screens to restart when they're shown again (held weakly: a closed one is just forgotten). */
+    private val staleScreens: MutableSet<Activity> = java.util.Collections.newSetFromMap(java.util.WeakHashMap())
+
+    /** Registered only while there are [staleScreens], also after the fix stops (its colors come off the same way). */
+    private val staleWatch = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityResumed(activity: Activity) {
+            if (!staleScreens.remove(activity)) return
+            if (staleScreens.isEmpty()) {
+                (Utils.appContext.applicationContext as Application).unregisterActivityLifecycleCallbacks(this)
+            }
+            // After the resume is done, like Discord's own restart for a new theme.
+            Utils.mainThread.post { if (!activity.isFinishing && !activity.isDestroyed) activity.recreate() }
+        }
+
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {}
+        override fun onActivityStarted(activity: Activity) {}
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {}
     }
 
     /**
