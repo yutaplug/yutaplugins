@@ -1,8 +1,11 @@
-version = "1.0.9"
+version = "1.0.10"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.10
+        * Turning Themes on, or enabling a theme, says what to do when the app isn't themed right (often after switching from the Themer plugin): force stop the app and clear its cache. It has a "Don't ask again" button.
+
         # 1.0.9
         * Discord links now work for backgrounds, fonts, sounds and icons. Expiring attachment links are renewed automatically.
         * Themes with a Discord background are only turned off when the image was deleted from Discord.

@@ -218,7 +218,9 @@ internal object BackportsDialog {
         all.isChecked = allPicked()
         for (choice in asked.choices) {
             val note = if (choice.plugins.isEmpty()) "" else "\nReplaces ${choice.plugins.joinToString(", ")}: turning this on disables it."
-            val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, choice.fix.title, choice.fix.description + note)
+            // A warning (like New themes not working with theme plugins) is said here too, before it's turned on.
+            val warning = choice.fix.warning?.let { "\u26a0 $it\n\n" } ?: ""
+            val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, choice.fix.title, warning + choice.fix.description + note)
             row.isChecked = choice.fix in asked.chosen
             row.setOnCheckedListener { on ->
                 if (syncing) return@setOnCheckedListener

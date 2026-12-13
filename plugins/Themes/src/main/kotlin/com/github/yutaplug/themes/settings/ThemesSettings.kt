@@ -9,6 +9,7 @@ import androidx.core.content.ContextCompat
 import com.aliucord.Constants
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
+import com.github.yutaplug.themes.CacheWarning
 import com.aliucord.fragments.InputDialog
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
@@ -170,6 +171,7 @@ class ThemesSettings(private val plugin: Themes) :
                     plugin.reload { if (view != null) reRender() }
                     // Turns the theme back off with an explanation if its Discord background was deleted.
                     if (checked) plugin.handleDeadThemes(listOf(theme)) { if (it.isNotEmpty() && view != null) reRender() }
+                    if (checked) CacheWarning.show(plugin.settings, parentFragmentManager)
                 }
             }
 

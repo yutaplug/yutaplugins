@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.23"
+version = "1.2.24"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.24
+        * New themes says in the settings, and in the backports question, that it doesn't work with the Themes and Themer plugins (their custom themes don't show while it's on), and asks before turning on
+        * New themes: changing the theme no longer shows "Connecting..." for a few seconds afterwards (the app counted as closed and reconnected)
+
         # 1.2.23
         * Favorite channels: a pinned or favorite channel whose own category is muted and collapsed shows its unread messages again, instead of always looking read
         * New themes: the emoji and sticker pickers' section headers fade into a Nitro theme's gradient, instead of being darker bands across it

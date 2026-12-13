@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
+import androidx.lifecycle.Lifecycle
 import com.aliucord.Utils
 import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.entities.Plugin
@@ -82,7 +83,10 @@ class Themes : Plugin() {
             PreHook {
                 val activity = it.thisObject as AppActivity
                 refresh(activity)
-                Utils.mainThread.post { showDeadNotice() }
+                Utils.mainThread.post {
+                    showDeadNotice()
+                    showCacheWarning(activity)
+                }
             },
         )
 
@@ -103,6 +107,28 @@ class Themes : Plugin() {
         }
         Utils.threadPool.execute { checkUpdates() }
         if (initial.pendingDownloads.isNotEmpty()) reload()
+
+        // Turned on from the Plugins page (a screen is already in front), not started with the app. That screen is
+        // restarted just above to draw the theme, and a popup shown on it now went away with it: the restarted one
+        // shows it as it resumes (or this one, when it isn't restarted).
+        currentActivity()?.takeIf { it.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) }?.let { activity ->
+            cacheWarningPending = true
+            Utils.mainThread.post { showCacheWarning(activity) }
+        }
+    }
+
+    /** Set when Themes was turned on while the app was open, until [CacheWarning] could be shown. */
+    private var cacheWarningPending = false
+
+    /** Screens [refresh] is restarting: nothing is shown on them, it would go away with them. */
+    private val restarting = WeakHashMap<AppActivity, Boolean>()
+
+    private fun showCacheWarning(activity: AppActivity) {
+        if (!cacheWarningPending) return
+        if (activity.isFinishing || activity.isDestroyed || restarting.containsKey(activity)) return
+        if (!activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        cacheWarningPending = false
+        CacheWarning.show(settings, activity.supportFragmentManager)
     }
 
     override fun stop(context: Context) {
@@ -119,6 +145,8 @@ class Themes : Plugin() {
             Utils.mainThread.post { if (!activity.isFinishing) activity.recreate() }
         }
         rendered.clear()
+        restarting.clear()
+        cacheWarningPending = false
     }
 
     private val rendered = WeakHashMap<AppActivity, Int>()
@@ -133,6 +161,7 @@ class Themes : Plugin() {
         rendered[activity] = appliedVersion
         Utils.mainThread.post {
             if (activity.isFinishing || activity.isDestroyed) return@post
+            restarting[activity] = true
             if (activity.intent?.hasExtra("AC_FRAGMENT_ID") == true) reopenPage(activity) else activity.recreate()
         }
     }
