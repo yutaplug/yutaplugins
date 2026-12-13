@@ -274,11 +274,9 @@ internal class MemberSinceFix :
             gravity = Gravity.CENTER_VERTICAL
         }
         val iconSize = dp(ctx, 16)
-        // Discord's blurple from the theme, which New themes changes with the picked theme.
-        val brand = com.github.yutaplug.fixes.ThemeUi.color(ctx, "color_brand", primary.defaultColor)
         val logo = ImageView(ctx).apply {
             discordLogo(ctx)?.mutate()?.let {
-                it.setColorFilter(brand, PorterDuff.Mode.SRC_IN)
+                it.setColorFilter(primary.defaultColor, PorterDuff.Mode.SRC_IN)
                 setImageDrawable(it)
             }
         }

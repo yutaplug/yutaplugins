@@ -18,6 +18,13 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?) {
         return alpha(see) or if (nitro.dark) 0x000000 else 0xffffff
     }
 
+    /** [surface]'s whole layer over the gradient, for something that draws its own backdrop (0 without a Nitro theme). */
+    fun layer(surface: Surface): Int {
+        val nitro = nitro ?: return 0
+        val see = if (nitro.dark) surface.darkLayer else surface.lightLayer
+        return alpha(see) or if (nitro.dark) 0x000000 else 0xffffff
+    }
+
     fun color(surface: Surface): Int {
         val nitro = nitro ?: return OPAQUE or solid(surface)
         val layer = if (nitro.dark) 0x000000 else 0xffffff
@@ -53,9 +60,10 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?) {
  * Where 126.21 draws each kind of background: the theme attributes its layouts use ([attrs]), and the colors some
  * layouts and shapes name directly, in its dark ([darkColors]) and light ([lightColors]) themes. Text colors
  * (`primary_100` to `primary_500` and their `_dark`/`_light` copies, `white`) are never changed, so text stays readable
- * whatever the theme. [darkLayer] and [lightLayer] are how opaque the layer over a Nitro gradient is there: newer
- * Discord's values for its own custom themes at their most colorful setting (desktop's presets are darker, 0.8 to 0.9,
- * but drawn on a phone that left little of the gradient to see).
+ * whatever the theme. [darkLayer] and [lightLayer] are how opaque the layer over a Nitro gradient is there. The light
+ * ones are newer Discord's values for its own custom themes at their most colorful setting; the dark ones let a fifth
+ * less of the gradient through than those (1 - 0.8 × (1 - value)), which keeps how much darker each panel is than the
+ * chat. Desktop's presets are darker still (0.8 to 0.9), but drawn on a phone that left little of the gradient to see.
  */
 internal enum class Surface(
     val attrs: List<String>,
@@ -69,7 +77,7 @@ internal enum class Surface(
         listOf("colorBackgroundPrimary", "colorBackgroundMobilePrimary", "colorPrimary", "primary_600"),
         listOf("primary_600", "primary_dark_600"),
         emptyList(),
-        0.576f, 0.54f,
+        0.661f, 0.54f,
     ),
 
     /** The channel list, toolbars and sheets: `background-base-lower`. */
@@ -77,7 +85,7 @@ internal enum class Surface(
         listOf("colorBackgroundSecondary", "colorBackgroundMobileSecondary", "toolbarColor", "colorTabsBackground", "primary_630"),
         listOf("primary_630", "primary_dark_630"),
         listOf("primary_light_100", "primary_light_130"),
-        0.612f, 0.576f,
+        0.69f, 0.576f,
     ),
 
     /** The server list and the darkest panels: `background-base-lowest`. */
@@ -85,7 +93,7 @@ internal enum class Surface(
         listOf("colorBackgroundSecondaryAlt", "colorBackgroundTertiary", "primary_660", "primary_700"),
         listOf("primary_660", "primary_700", "primary_dark_660", "primary_dark_700", "primary_dark_730", "primary_dark_760"),
         listOf("primary_light_160", "primary_light_200"),
-        0.648f, 0.612f,
+        0.718f, 0.612f,
     ),
 
     /** The chat box and text fields: `chat-background-default`. */
@@ -96,11 +104,11 @@ internal enum class Surface(
         listOf("colorBackgroundFloating", "primary_800", "notice_popup_bg"),
         listOf("primary_800", "primary_dark_800", "primary_dark_830", "primary_dark_860"),
         emptyList(),
-        0.54f, 0.86f,
+        0.632f, 0.86f,
     ),
 
     /** Panels inside popups: `background-surface-higher`. */
-    NESTED(listOf("colorBackgroundNestedFloating"), emptyList(), emptyList(), 0.504f, 0.86f),
+    NESTED(listOf("colorBackgroundNestedFloating"), emptyList(), emptyList(), 0.603f, 0.86f),
 
     /** Material's surface color, which its app bars are filled with (under Discord's toolbars). */
     MATERIAL(listOf("colorSurface"), emptyList(), emptyList(), 0f, 0f),
@@ -109,5 +117,5 @@ internal enum class Surface(
     CARD(emptyList(), listOf("primary_dark_530"), emptyList(), 0f, 0f),
 
     /** The status and navigation bars, and the darkest edge 126.21 tints with them. */
-    BAR(listOf("colorPrimaryDark"), emptyList(), emptyList(), 0.648f, 0.612f),
+    BAR(listOf("colorPrimaryDark"), emptyList(), emptyList(), 0.718f, 0.612f),
 }

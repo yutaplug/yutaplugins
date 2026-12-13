@@ -89,6 +89,13 @@ internal class AllPluginsToggleFix :
                 apply(page, targets, enable)
             }
             .show(page.parentFragmentManager, "FixesAllPlugins")
+        // A long list of names would push the buttons off the screen.
+        try {
+            page.parentFragmentManager.executePendingTransactions()
+            com.github.yutaplug.fixes.ReplacePluginsDialog.makeBodyScroll(dialog)
+        } catch (error: Throwable) {
+            logger.error("Couldn't make the plugin list scroll", error)
+        }
     }
 
     /** The plugins [enable] would change: installed, not built in, not Fixes, and currently the other way. */

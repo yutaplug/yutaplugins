@@ -62,6 +62,19 @@ internal class NitroBackdrop(
         if ((layer ushr 24) != 0) canvas.drawRect(bounds, cover)
     }
 
+    /**
+     * Draws the part of this backdrop that shows at [area] of [canvas], whose origin is at ([dx], [dy]) in the box of
+     * the view this is the background of: for something drawn over that view that must look like the backdrop.
+     */
+    fun drawPart(canvas: Canvas, area: Rect, dx: Float, dy: Float) {
+        if (paint.shader == null) return
+        canvas.save()
+        canvas.clipRect(area)
+        canvas.translate(-dx, -dy)
+        draw(canvas)
+        canvas.restore()
+    }
+
     override fun setAlpha(alpha: Int) {
         paint.alpha = alpha
     }

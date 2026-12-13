@@ -4,7 +4,10 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
+import android.util.AttributeSet
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
@@ -18,6 +21,7 @@ import com.aliucord.utils.SerializedName
 import com.discord.api.premium.PremiumTier
 import com.discord.app.AppActivity
 import com.discord.app.AppBottomSheet
+import com.discord.app.AppDialog
 import com.discord.models.domain.ModelPayload
 import com.discord.models.domain.ModelUserSettings
 import com.discord.models.domain.auth.ModelLoginResult
@@ -25,6 +29,7 @@ import com.discord.models.user.MeUser
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserSettingsSystem
 import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.tabs.TabsHostBottomNavigationView
 import com.discord.widgets.settings.WidgetSettingsAppearance
 import com.google.android.material.snackbar.Snackbar
 import com.github.yutaplug.fixes.Fix
@@ -104,6 +109,40 @@ internal class NewThemesFix :
                 },
             )
 
+            // A dialog whose page is filled with a panel color (Aliucord's SelectDialog, Discord's language picker)
+            // floats over the screen too, but nothing is under it: the chat's color adds nothing over the gradient,
+            // so it was fully see-through. It gets the gradient under its own color. Dialogs with a shape of their own
+            // (rounded cards) aren't touched.
+            patcher.patch(
+                AppDialog::class.java.getDeclaredMethod("onResume"),
+                Hook {
+                    val look = shown() ?: return@Hook
+                    val nitro = look.nitro ?: return@Hook
+                    val page = (it.thisObject as AppDialog).view ?: return@Hook
+                    val own = page.background
+                    if (own !is ColorDrawable || (own.color ushr 24) == 0xff) return@Hook
+                    page.background = LayerDrawable(arrayOf(NitroBackdrop(nitro, look.backdropLayer()), own))
+                },
+            )
+
+            // The bottom tabs (Home, Friends, Search, Mentions, You) float over the home screen's bottom while it's
+            // open, and their panel color is see-through: the chat box showed through them. They get their whole
+            // layer over the window's gradient instead (the same at rest, without what's under them); the two
+            // panels inside them, filled with that color too, are emptied so it isn't laid on twice.
+            patcher.patch(
+                TabsHostBottomNavigationView::class.java.getDeclaredConstructor(Context::class.java, AttributeSet::class.java),
+                Hook {
+                    val look = shown() ?: return@Hook
+                    val nitro = look.nitro ?: return@Hook
+                    val bar = it.thisObject as ViewGroup
+                    bar.background = NitroBackdrop(nitro, look.layer(Surface.SIDE), bar)
+                    val inner = bar.getChildAt(0) ?: return@Hook
+                    if (inner.background is ColorDrawable) inner.background = null
+                    val tabs = inner.findViewById<View>(Utils.getResId("tabs_host_bottom_nav_tabs_container", "id"))
+                    if (tabs?.background is ColorDrawable) tabs.background = null
+                },
+            )
+
             // The home screen's frame and its side panels are painted in the server list's color under the chat,
             // channel list and member list. Solid colors hide that, but see-through layers add up: the chat came out
             // far darker than the backdrop. With a Nitro theme the frames show the backdrop instead (the server list
@@ -138,6 +177,9 @@ internal class NewThemesFix :
 
             // Aliucord's nameplates cover their left part in Discord's own background color: fade them instead.
             NameplateFade.patch(patcher, logger)
+
+            // The emoji and sticker pickers' section headers were darker bands across a Nitro gradient.
+            PickerHeaders.patch(patcher, logger) { shown()?.nitro != null }
 
             // The chat box was drawn in the server list's color: black on black in Onyx.
             ChatBoxLook.color = { shown()?.color(Surface.FIELD) }
