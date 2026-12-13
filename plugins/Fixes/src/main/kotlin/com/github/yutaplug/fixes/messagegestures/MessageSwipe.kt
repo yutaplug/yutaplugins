@@ -156,7 +156,8 @@ internal class MessageSwipe(
             bottom = Math.max(bottom, row.bottom)
         }
         val centerX = (parent.width + shift / 2).toInt()
-        val centerY = (top + Math.min(bottom - top, ThemeUi.dp(context, 48)) / 2)
+        // In the middle of the message's part that's on screen, so a tall message still shows it.
+        val centerY = (Math.max(top, 0) + Math.min(bottom, parent.height)) / 2
         icon.setBounds(centerX - iconSize / 2, centerY - iconSize / 2, centerX + iconSize / 2, centerY + iconSize / 2)
         icon.alpha = (255 * Math.min(1f, -shift / trigger)).toInt()
         icon.draw(c)

@@ -12,6 +12,7 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.api.CommandsAPI
@@ -25,6 +26,7 @@ import com.discord.widgets.voice.model.CallModel
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
 import com.github.yutaplug.fixes.newthemes.ChatBoxLook
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
@@ -61,14 +63,26 @@ internal class ActivitiesFix :
     /** The rows added to the call controls' expanded lists, to update and take out again. */
     private val controlsRows: MutableSet<TextView> = Collections.newSetFromMap(WeakHashMap())
 
-    /** A chat box's button, with the Discord button whose visibility it follows (the gallery button, else gift). */
-    private class ChatButton(val button: View, val leader: View)
+    /**
+     * A chat box's button, with the Discord buttons it follows: [leader], whose visibility it takes (the gallery
+     * button, else gift), and [gift], which it's placed next to. Kept in the button's tag, so it lives as long as the
+     * button does.
+     */
+    private class ChatButton(val button: ImageView, val leader: View, val gift: View)
 
     /**
      * The chat box buttons, held weakly: the views hold each other only, so a closed chat screen is freed. Held
      * strongly, every chat screen Discord ever made stayed in memory, since a dead screen's button keeps its parent.
+     * Only the button is held here; its [ChatButton] is its tag. A weak reference to the [ChatButton] itself, which
+     * nothing else held, was cleared by the next garbage collection, and the button then stopped hiding while typing.
      */
-    private val chatButtons = ArrayList<WeakReference<ChatButton>>()
+    private val chatButtons = ArrayList<WeakReference<ImageView>>()
+
+    private fun chatButtonsAlive(): List<ChatButton> {
+        val alive = ArrayList<ChatButton>(chatButtons.size)
+        for (ref in chatButtons) (ref.get()?.tag as? ChatButton)?.let { alive.add(it) }
+        return alive
+    }
     private val subscriptions = ArrayList<Subscription>()
 
     /** Whether each call controls row would show if not hidden (connected, where activities can be played). */
@@ -96,7 +110,29 @@ internal class ActivitiesFix :
         false,
     )
 
-    override val fixOptions get() = listOf(chatHidden, callHidden, pickerHidden)
+    val chatBeforeGift = FixOption(
+        "activitiesChatButtonBeforeGift",
+        "Chat box button before the gift button",
+        "Puts the chat box button left of the gift button, instead of right of it.",
+        false,
+    )
+
+    val chatIcon = FixChoice(
+        "activitiesChatButtonIcon",
+        "Chat box button icon",
+        "The icon of the chat box button.",
+        listOf("Compass" to ICON_COMPASS, "Controller" to ICON_CONTROLLER, "Apps (as in the + menu)" to ICON_APPS),
+        ICON_COMPASS,
+    )
+
+    override val fixOptions get() = listOf(chatHidden, chatBeforeGift, callHidden, pickerHidden)
+
+    override val fixChoices get() = listOf(chatIcon)
+
+    /** Applied to the chat box buttons at once, like the options. */
+    override fun onChoiceChanged(choice: FixChoice) {
+        for (chat in chatButtonsAlive()) setIcon(chat.button)
+    }
 
     override val alsoReplaces get() = listOf("ActivitiesV2")
 
@@ -105,6 +141,7 @@ internal class ActivitiesFix :
     /** Applied at once (from the settings or the long-press sheet), without restarting: a running activity stays. */
     override fun onOptionChanged(option: FixOption) {
         updateCommand()
+        for (chat in chatButtonsAlive()) place(chat)
         refreshChatButtons()
         val hideCall = isOptionOn(callHidden)
         for (row in controlsRows) {
@@ -115,6 +152,12 @@ internal class ActivitiesFix :
     fun setOption(option: FixOption, on: Boolean) {
         settings.setBool(option.key, on)
         onOptionChanged(option)
+    }
+
+    fun setChoice(choice: FixChoice, value: String) {
+        settings.setString(choice.key, value)
+        onChoiceChanged(choice)
+        refreshOptionsPage()
     }
 
     /** /activities, while the chat box button is hidden. */
@@ -220,7 +263,7 @@ internal class ActivitiesFix :
         LauncherApi.clear()
         for (button in sheetButtons.values) button.get()?.let { (it.parent as? ViewGroup)?.removeView(it) }
         sheetButtons.clear()
-        for (chat in chatButtons.mapNotNull { it.get() }) (chat.button.parent as? ViewGroup)?.removeView(chat.button)
+        for (ref in chatButtons) ref.get()?.let { button -> (button.parent as? ViewGroup)?.removeView(button) }
         chatButtons.clear()
         for (row in controlsRows) (row.parent as? ViewGroup)?.removeView(row)
         controlsRows.clear()
@@ -306,9 +349,10 @@ internal class ActivitiesFix :
     // region chat box
 
     /**
-     * A copy of the chat box's gift button, with a compass (newer Discord's Apps button), right after it. Discord hides
-     * its buttons on the left while you type (the arrow shows instead); this one hides with them. Shown in chats, not
-     * in voice channels (their activities are started from the call).
+     * A copy of the chat box's gift button, with newer Discord's Apps button's icon (a compass, unless another is
+     * picked), next to the gift button. Discord hides its buttons on the left while you type (the arrow shows
+     * instead); this one hides with them. Shown in chats, not in voice channels (their activities are started from
+     * the call).
      */
     private fun addChatButton(root: View) {
         val gift = root.findViewById<View>(Utils.getResId("gift_btn", "id")) ?: return
@@ -320,28 +364,61 @@ internal class ActivitiesFix :
         (button.parent as ViewGroup).removeView(button)
         ChatBoxLook.dress(button)
         button.id = chatButtonId
-        val icon = Utils.getResId("ic_compass", "drawable")
-        if (icon != 0) button.setImageResource(icon)
         // The compass is drawn at 20dp, the chat box's other icons at 24dp: the button gets their size (24dp and its 8dp
-        // padding), and the icon is scaled up to fill it.
+        // padding), and the icon is scaled to fill it.
         button.scaleType = ImageView.ScaleType.FIT_CENTER
         val side = ThemeUi.dp(root.context, 40)
         params.width = side
         params.height = side
+        button.layoutParams = params
+        setIcon(button)
         button.contentDescription = "Apps"
         button.setOnLongClickListener(longPress)
         button.setOnClickListener { view ->
             StoreStream.getChannelsSelected().selectedChannel?.k()?.let { openSheet(view.context, it) }
         }
-        row.addView(button, row.indexOfChild(gift) + 1, params)
-        val chat = ChatButton(button, row.findViewById(Utils.getResId("gallery_btn", "id")) ?: gift)
+        val chat = ChatButton(button, row.findViewById(Utils.getResId("gallery_btn", "id")) ?: gift, gift)
+        button.tag = chat
+        place(chat)
         chatButtons.removeAll { it.get() == null }
-        chatButtons.add(WeakReference(chat))
+        chatButtons.add(WeakReference(button))
         refresh(chat)
     }
 
+    /** Puts the button right of the gift button, or left of it with [chatBeforeGift]. */
+    private fun place(chat: ChatButton) {
+        val row = chat.gift.parent as? ViewGroup ?: return
+        val current = chat.button.parent as? ViewGroup
+        val before = isOptionOn(chatBeforeGift)
+        if (current === row) {
+            val gap = row.indexOfChild(chat.button) - row.indexOfChild(chat.gift)
+            if (gap == (if (before) -1 else 1)) return
+            row.removeView(chat.button)
+        } else {
+            current?.removeView(chat.button)
+        }
+        val giftAt = row.indexOfChild(chat.gift)
+        row.addView(chat.button, if (before) giftAt else giftAt + 1)
+    }
+
+    /** The picked icon: Discord's compass or controller, or the + menu's Apps icon (from Fixes' own resources). */
+    private fun setIcon(button: ImageView) {
+        val picked = choiceOf(chatIcon)
+        if (picked == ICON_APPS) {
+            val own = plugin.resources
+            val apps = own?.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes") ?: 0
+            val drawable = if (apps != 0) ResourcesCompat.getDrawable(own!!, apps, null) else null
+            if (drawable != null) {
+                button.setImageDrawable(drawable)
+                return
+            }
+        }
+        val icon = Utils.getResId(if (picked == ICON_CONTROLLER) "ic_controller_24dp" else "ic_compass", "drawable")
+        if (icon != 0) button.setImageResource(icon)
+    }
+
     private fun refreshChatButtons() {
-        for (ref in chatButtons) ref.get()?.let { refresh(it) }
+        for (ref in chatButtons) (ref.get()?.tag as? ChatButton)?.let { refresh(it) }
     }
 
     private fun refresh(chat: ChatButton) {
@@ -357,5 +434,8 @@ internal class ActivitiesFix :
 
     private companion object {
         const val COMMAND = "apps"
+        const val ICON_COMPASS = "compass"
+        const val ICON_CONTROLLER = "controller"
+        const val ICON_APPS = "apps"
     }
 }

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.22"
+version = "1.2.23"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,17 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.23
+        * Favorite channels: a pinned or favorite channel whose own category is muted and collapsed shows its unread messages again, instead of always looking read
+        * New themes: the emoji and sticker pickers' section headers fade into a Nitro theme's gradient, instead of being darker bands across it
+        * New themes: dark Nitro themes are a bit darker and less bright, so their colors are calmer behind text
+        * Member since: the Discord logo is grey again, in the text's color, instead of blurple
+        * Swipe to reply and edit: the reply and edit icons show in the middle of the message, instead of at its top
+        * Enable or disable all plugins: the question that lists the plugins scrolls when there are many, so its buttons stay on screen
+        * Apps and activities: the chat box button hides while you type again, like the buttons next to it (it stopped hiding after a while)
+        * Apps and activities: new options to put the chat box button before the gift button, and to give it a controller or the + menu's Apps icon instead of the compass (also in the sheet that opens when you hold an Activities button)
+        * New themes: with a Nitro theme, pick-from-a-list dialogs (like the options' choices) and the bottom tabs are no longer see-through
+
         # 1.2.22
         * The settings' "Turn on these options?" question scrolls when it lists many plugins, so its buttons stay on screen
         * New backport, DM header profile: a DM's header shows the person's avatar (or the group's icon, as in the DM list) instead of the @ icon, and their custom status or activity under their name. It replaces the ProfileInHeader plugin

@@ -14,6 +14,7 @@ import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
+import com.aliucord.utils.RxUtils.subscribe
 import com.discord.api.channel.Channel
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelListModel
@@ -33,6 +34,7 @@ import com.discord.widgets.channels.list.items.ChannelListItemVoiceUser
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import org.json.JSONObject
+import rx.Subscription
 
 /**
  * Favorite channels, from the sheet that opens when you hold a server channel. A favorite is moved into a Favorites
@@ -128,6 +130,13 @@ internal class FavoriteChannelsFix :
     }
 
     private var server: FavoritesServer? = null
+
+    /**
+     * The channels with unread messages, for the rows made here: Discord leaves a channel out of its list when its
+     * category is collapsed and muted, even if it has unread messages, so its row can't be taken from there.
+     */
+    @Volatile private var unreadIds: Set<Long> = emptySet()
+    private var unreadWatch: Subscription? = null
 
     fun serverShown() = isOptionOn(serverOption)
 
@@ -236,6 +245,9 @@ internal class FavoriteChannelsFix :
     }
 
     override fun start(context: Context) {
+        // Updated as the change is published, before Discord's channel list model (built from the same set, then
+        // handed to the main thread) is drawn with it.
+        unreadWatch = StoreStream.getReadStates().unreadChannelIds.subscribe { unreadIds = this ?: emptySet() }
         patcher.patch(
             WidgetChannelsListItemChannelActions::class.java.getDeclaredMethod("configureUI", WidgetChannelsListItemChannelActions.Model::class.java),
             Hook { call ->
@@ -328,6 +340,9 @@ internal class FavoriteChannelsFix :
     }
 
     override fun stop(context: Context) {
+        unreadWatch?.unsubscribe()
+        unreadWatch = null
+        unreadIds = emptySet()
         FavoriteList.onChange = null
         FavoriteList.stop()
         FavoriteList.device = null
@@ -401,8 +416,8 @@ internal class FavoriteChannelsFix :
 
     /**
      * Adds a made-up category named [name] with [channels]' rows to [section], in the server's channel order. Text
-     * channels Discord left out of its list (read, in a collapsed category) get a read row of their own; nothing is
-     * added when none of them can be shown.
+     * channels Discord left out of its list (read, or in a muted category, while it's collapsed) get a row of their own;
+     * nothing is added when none of them can be shown.
      */
     private fun addCategory(
         section: MutableList<ChannelListItem>,
@@ -424,7 +439,8 @@ internal class FavoriteChannelsFix :
             }
             if (channel.D() !in TEXT_TYPES || (permissions[channel.k()] ?: 0L) and VIEW_CHANNEL == 0L) continue
             val muted = overrides?.getChannelOverride(channel.k())?.isMuted ?: false
-            groups.add(listOf(ChannelListItemTextChannel(channel, false, 0, false, muted, false, false, false, false)))
+            val unread = !muted && channel.k() in unreadIds
+            groups.add(listOf(ChannelListItemTextChannel(channel, false, 0, unread, muted, false, false, false, false)))
         }
         if (groups.isEmpty()) return
         val collapsed = StoreStream.getStoreChannelCategories().collapsedCategories[guildId]?.contains(id) == true
