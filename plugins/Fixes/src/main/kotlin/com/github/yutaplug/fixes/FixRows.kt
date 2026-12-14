@@ -40,6 +40,7 @@ internal class FixRows(
 
     fun addFix(fix: Fix) {
         val replaced = plugin.enabledReplaced(fix)
+        val conflicts = plugin.enabledConflicts(fix)
         val subtext = SpannableStringBuilder().apply {
             fix.disabledReason?.let { append("⚠ ").append(it).append("\n\n") }
             fix.warning?.let { append("⚠ ").append(it).append("\n\n") }
@@ -57,6 +58,11 @@ internal class FixRows(
                 append("\n\nYour ").append(names(replaced)).append(" $them enabled. Turning this on ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} ")
                 append(if (replaced.size == 1) "it." else "them.")
             }
+            if (conflicts.isNotEmpty()) {
+                val them = if (conflicts.size == 1) "plugin is" else "plugins are"
+                append("\n\nOff while your ").append(names(conflicts)).append(" $them enabled: they can't run together. ")
+                append("Turning this on disables ").append(if (conflicts.size == 1) "it." else "them.")
+            }
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
         }
         val switch = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, fix.title, subtext)
@@ -69,10 +75,10 @@ internal class FixRows(
             var reverting = false
             switch.setOnCheckedListener { checked ->
                 if (reverting) return@setOnCheckedListener
-                val confirm = confirmation(fix, replaced)
+                val confirm = confirmation(fix, replaced, conflicts)
                 if (!checked || confirm == null) {
-                    plugin.setFixEnabled(fix, checked)
-                    if (checked && replaced.isNotEmpty()) changed()
+                    plugin.setFixEnabled(fix, checked, disableConflicts = true)
+                    if (checked && (replaced.isNotEmpty() || conflicts.isNotEmpty())) changed()
                     return@setOnCheckedListener
                 }
                 // Stays off until it's confirmed.
@@ -84,10 +90,10 @@ internal class FixRows(
                 dialog
                     .setTitle("Turn on ${fix.title}?")
                     .setDescription(confirm)
-                    .setIsDangerous(fix.warning != null)
+                    .setIsDangerous(fix.warning != null || conflicts.isNotEmpty())
                     .setOnOkListener {
                         dialog.dismiss()
-                        plugin.setFixEnabled(fix, true)
+                        plugin.setFixEnabled(fix, true, disableConflicts = true)
                         // Redrawn, since the plugin it replaced is now off (and the note about it is gone).
                         changed()
                     }.show(manager, "FixConfirm")
@@ -98,11 +104,15 @@ internal class FixRows(
     }
 
     /** What has to be confirmed before turning [fix] on, or null. */
-    private fun confirmation(fix: Fix, replaced: List<String>): String? {
+    private fun confirmation(fix: Fix, replaced: List<String>, conflicts: List<String>): String? {
         val parts = ArrayList<String>()
         fix.warning?.let { parts.add(it) }
         if (replaced.isNotEmpty()) {
             parts.add("This ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} the ${names(replaced)} plugin, since ${fix.title} replaces it.")
+        }
+        if (conflicts.isNotEmpty()) {
+            val them = if (conflicts.size == 1) "plugin, since it can't" else "plugins, since they can't"
+            parts.add("This disables the ${names(conflicts)} $them run with ${fix.title}. Turning one back on in the Plugins page turns ${fix.title} off again.")
         }
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }

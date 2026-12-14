@@ -1,4 +1,4 @@
-package com.github.yutaplug.fixes.layout
+package com.github.yutaplug.fixes.readonlychatbox
 
 import android.content.Context
 import android.view.View

@@ -166,19 +166,19 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
  * A line break on its own. Block rules only match at the start of a line, which simpleast tells from the text the last
  * rule took; Discord's text rule can take a line break together with what follows (`"\n1"`), which hid lists after text.
  */
-private class LineBreakRule : ChatRule(Pattern.compile("^\\n")) {
+private class LineBreakRule : ChatRule(LINE_BREAK) {
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
         ChatSpec(PlainText<MessageRenderContext>("\n"), state)
 }
 
 /** `\*` and the like: the character itself, never Markdown. */
-private class EscapedRule : ChatRule(Pattern.compile("^\\\\([^0-9A-Za-z\\s])")) {
+private class EscapedRule : ChatRule(ESCAPED) {
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
         ChatSpec(PlainText<MessageRenderContext>(match.group(1)!!), state)
 }
 
 /** Reply previews show a heading's text without its `#` or `-#`, at normal size. */
-private class ReplyMarkerRule : ChatRule(Pattern.compile("^ *(?:#{1,3}|-#) +(?=\\S)")) {
+private class ReplyMarkerRule : ChatRule(REPLY_MARKER) {
     override fun match(source: CharSequence, lastCapture: String?, state: MessageParseState): Matcher? =
         if (lastCapture == null) super.match(source, lastCapture, state) else null
 
@@ -207,7 +207,7 @@ private class FencedCodeRule :
 }
 
 /** `#RRGGBB` and `#RRGGBBAA`, as a whole word. */
-private class ColorCodeRule : ChatRule(Pattern.compile("^#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z])")) {
+private class ColorCodeRule : ChatRule(COLOR_CODE) {
     override fun match(source: CharSequence, lastCapture: String?, state: MessageParseState): Matcher? {
         val before = if (lastCapture.isNullOrEmpty()) ' ' else lastCapture[lastCapture.length - 1]
         return if (Character.isLetterOrDigit(before)) null else super.match(source, lastCapture, state)
@@ -224,25 +224,17 @@ private class ColorCodeRule : ChatRule(Pattern.compile("^#([0-9a-fA-F]{8}|[0-9a-
 
 /**
  * Discord's emoji rule, but with the pattern of the emoji list in use now: plugins that bring newer emoji replace it
- * after Discord's rule saved its own copy.
+ * after Discord's rule saved its own copy, and Discord's copy is made once, possibly while the emoji were still loading.
  */
-private class LiveEmojiRule(private val discordRule: ChatRule) : ChatRule(Pattern.compile("(?!)")) {
-    private var source: Pattern? = null
-    private var anchored: Pattern? = null
-
+private class LiveEmojiRule(private val discordRule: ChatRule) : ChatRule(NEVER_MATCHES) {
     override fun match(source: CharSequence, lastCapture: String?, state: MessageParseState): Matcher? {
         val inUse: Pattern? = Rules.`access$getEmojiDataProvider$p`(Rules.INSTANCE).unicodeEmojisPattern
         val byDiscord = discordRule.match(source, lastCapture, state)
-        when {
-            inUse == null -> return byDiscord
-            // A pattern that never matches stands in while the emoji load.
-            inUse.pattern() == "\$a" -> return null
-            inUse !== this.source -> {
-                this.source = inUse
-                anchored = Pattern.compile("^(?:" + inUse.pattern() + ")", inUse.flags())
-            }
-        }
-        val ours = anchored!!.matcher(source)
+        if (inUse == null) return byDiscord
+        // A pattern that never matches stands in while the emoji load.
+        if (inUse.pattern() == "\$a") return null
+        val anchored = AnchoredEmoji.of(inUse, discordRule.matcher.pattern()) ?: return byDiscord
+        val ours = anchored.matcher(source)
         val longer = ours.find() && (byDiscord == null || ours.end() > byDiscord.end())
         return if (longer) ours else byDiscord
     }
@@ -250,6 +242,33 @@ private class LiveEmojiRule(private val discordRule: ChatRule) : ChatRule(Patter
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
         discordRule.parse(match, parser, state)
 }
+
+/**
+ * The emoji list's pattern anchored to the start, for [LiveEmojiRule], made once per pattern for every parse: it has
+ * thousands of alternatives, and it was compiled again for each message (and each heading, list item and quote in
+ * one) as it was shown. Null while Discord's own rule already matches with the same pattern, so the same long
+ * match isn't run twice.
+ */
+private object AnchoredEmoji {
+    private class Made(val source: Pattern, val anchored: Pattern?)
+
+    @Volatile private var made: Made? = null
+
+    fun of(inUse: Pattern, discords: Pattern): Pattern? {
+        made?.let { if (it.source === inUse) return it.anchored }
+        val same = discords.flags() == inUse.flags() && discords.pattern() == "^(" + inUse.pattern() + ")"
+        val anchored = if (same) null else Pattern.compile("^(?:" + inUse.pattern() + ")", inUse.flags())
+        made = Made(inUse, anchored)
+        return anchored
+    }
+}
+
+/** The small rules' patterns, compiled once rather than for each parse. */
+private val NEVER_MATCHES: Pattern = Pattern.compile("(?!)")
+private val LINE_BREAK: Pattern = Pattern.compile("^\\n")
+private val ESCAPED: Pattern = Pattern.compile("^\\\\([^0-9A-Za-z\\s])")
+private val REPLY_MARKER: Pattern = Pattern.compile("^ *(?:#{1,3}|-#) +(?=\\S)")
+private val COLOR_CODE: Pattern = Pattern.compile("^#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z])")
 
 /**
  * Numbers list items the way Discord does: a list is numbered if its first item is (later `-` items keep counting),

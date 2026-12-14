@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.24"
+version = "1.2.25"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,16 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.25
+        * Joining a server that asks you to agree to its rules first no longer fails with "Oops! Looks like that didn't work"
+        * New themes: with a Nitro theme, search boxes (chat search, member lists, sharing invites and others) are tinted like the chat box instead of plain grey, and the email banner on a server's rules screen is no longer light grey
+        * New themes stays off while the Themes or Themer plugin is enabled, so your custom theme shows instead of being covered. Turning New themes on from its switch asks, then disables them; turning one of them back on turns New themes off again
+        * Hide chat box in read-only channels is now an Essential fix, on by default, instead of a Layout one under Hide elements
+        * Old audio player layout is now the Audio player's "Old layout" option again, instead of its own Layout fix. If you had it on, it stays on
+        * Server discovery: online and member counts have thousand separators (4,614,663 Members)
+        * Markdown: scrolling through chat is lighter. The emoji pattern is no longer compiled again for every message shown, and emoji aren't matched twice
+        * Apps and activities: the activities menu in a call lists the activities again (Promoted and every category), instead of staying empty until you searched
+
         # 1.2.24
         * New themes says in the settings, and in the backports question, that it doesn't work with the Themes and Themer plugins (their custom themes don't show while it's on), and asks before turning on
         * New themes: changing the theme no longer shows "Connecting..." for a few seconds afterwards (the app counted as closed and reconnected)

@@ -23,6 +23,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.updater.UpdaterUi
 import com.lytefast.flexinput.R
+import java.text.NumberFormat
 import b.f.g.e.s as CenterCrop
 
 /**
@@ -144,6 +145,19 @@ internal object DiscoveryViews {
         )
     }
 
+    /**
+     * 126.21's count strings put the bare number in ("4614663 Members"): its digits are grouped the way the phone's
+     * language writes them (4,614,663 or 4.614.663).
+     */
+    private fun groupDigits(count: ServerMemberCount, idName: String, value: Int) {
+        val text = count.findViewById<TextView>(Utils.getResId(idName, "id")) ?: return
+        val shown = text.text?.toString() ?: return
+        val bare = value.toString()
+        val at = shown.indexOf(bare)
+        if (at < 0) return
+        text.text = shown.substring(0, at) + NumberFormat.getIntegerInstance().format(value) + shown.substring(at + bare.length)
+    }
+
     /** A Featured server: its picture across the top, its icon over the picture's edge, then its name and the rest. */
     fun serverCard(context: Context, server: DiscoverableServer, onTap: () -> Unit): View {
         val card = card(context, LinearLayout.VERTICAL, onTap)
@@ -201,6 +215,8 @@ internal object DiscoveryViews {
         }
         parts.count.setOnline(server.online)
         parts.count.setMembers(server.members)
+        groupDigits(parts.count, "item_invite_online_text", server.online)
+        groupDigits(parts.count, "item_invite_total_member_text", server.members)
         card.addView(parts.count, lineParams(context, side, ThemeUi.dp(context, 10)).apply { bottomMargin = side })
         return card
     }

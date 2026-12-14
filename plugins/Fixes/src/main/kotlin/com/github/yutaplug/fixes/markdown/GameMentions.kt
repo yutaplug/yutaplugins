@@ -80,7 +80,7 @@ internal class GameMentions(private val folder: File, private val onChange: () -
         failedAt.clear()
     }
 
-    private inner class MentionRule : ChatRule(Pattern.compile("^<@\\$([0-9]{1,20})>")) {
+    private inner class MentionRule : ChatRule(GAME_MENTION) {
         override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
             ChatSpec(MentionNode(match.group(1)!!), state)
     }
@@ -295,3 +295,6 @@ private class IconInMention(private val icon: Bitmap, private val background: In
         canvas.restoreToCount(saved)
     }
 }
+
+/** `<@$id>`, compiled once rather than for each parse. */
+private val GAME_MENTION: Pattern = Pattern.compile("^<@\\$([0-9]{1,20})>")

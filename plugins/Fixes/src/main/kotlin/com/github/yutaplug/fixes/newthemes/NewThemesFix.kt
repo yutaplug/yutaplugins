@@ -53,10 +53,12 @@ internal class NewThemesFix :
         "NewThemes",
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
-            "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device).",
-        warning = "Doesn't work with the Themes and Themer plugins: while this is on, their custom themes don't " +
-            "show. Turn this off to use a custom theme.",
+            "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device). " +
+            "Stays off while the Themes or Themer plugin is enabled, so your custom theme shows.",
     ) {
+    /** Custom themes recolor the same things: with one of these on, its theme wins and this stays off. */
+    override val conflictsWith get() = listOf("Themes", "Themer")
+
     private var loader: LookTable? = null
 
     /** The look the open screens were last dressed in ([shown]), so a change knows whether they need restarting. */
@@ -186,6 +188,9 @@ internal class NewThemesFix :
             // The chat box was drawn in the server list's color: black on black in Onyx.
             ChatBoxLook.color = { shown()?.color(Surface.FIELD) }
             ChatBoxLook.patch(patcher, logger)
+
+            // Search boxes were plain grey, and the rules screen's banner light grey, over a Nitro gradient.
+            SurfaceFills.patch(patcher, logger) { shown()?.takeIf { it.nitro != null }?.color(Surface.FIELD) }
         }
 
         patchIncomingThemes()
