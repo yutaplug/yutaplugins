@@ -146,7 +146,7 @@ internal class AppLauncherSheet(private val channelId: Long = 0L) : BottomSheet(
 
     private fun load() {
         val directory = try {
-            LauncherApi.sections(inCall)
+            LauncherApi.sections()
         } catch (e: Throwable) {
             logger.warn("Couldn't load the app directory: ${e.message}")
             null

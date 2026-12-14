@@ -49,12 +49,16 @@ internal object LauncherApi {
 
     private class Kept(val at: Long, val sections: List<DirectorySection>)
 
-    /** Sections by surface (in a chat, in a call): at most those two. */
+    /** The sections, by surface. */
     private val kept = HashMap<Int, Kept>()
 
-    /** The launcher's sections: Promoted first, then the categories, in Discord's order. */
-    fun sections(inCall: Boolean): List<DirectorySection> {
-        val surface = if (inCall) SURFACE_CALL else SURFACE_CHAT
+    /**
+     * The launcher's sections: Promoted first, then the categories, in Discord's order. Always the in-text launcher's
+     * (surface 2): the voice one (3) has no collections, which left the launcher empty in calls. Calls show only its
+     * activities, which is all it lists now anyway.
+     */
+    fun sections(): List<DirectorySection> {
+        val surface = SURFACE_CHAT
         synchronized(kept) {
             kept[surface]?.let { if (SystemClock.elapsedRealtime() - it.at < KEEP_MS) return it.sections }
         }
@@ -170,7 +174,6 @@ internal object LauncherApi {
 
     private const val CDN = "https://cdn.discordapp.com"
     private const val SURFACE_CHAT = 2
-    private const val SURFACE_CALL = 3
     private const val ANDROID = 1 shl 1
     private const val PROMOTED = 5
     private const val RESULT_APP = 1

@@ -85,6 +85,13 @@ internal abstract class Fix(
     /** Other standalone plugins (or old fix ids) this fix also replaces. */
     open val alsoReplaces: List<String> get() = emptyList()
 
+    /**
+     * Plugins that can't run with this fix but do something else, so they aren't replaced (New themes and the custom
+     * theme plugins): the fix stays off while one is enabled, whatever its switch says, and only turning it on from
+     * its switch disables them (after a confirmation). Enabling one later stops the fix again.
+     */
+    open val conflictsWith: List<String> get() = emptyList()
+
     /** Every standalone plugin this fix replaces. */
     val replaces: List<String> get() = listOf(id) + alsoReplaces
 

@@ -37,7 +37,6 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
-import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.google.android.exoplayer2.ui.DefaultTimeBar
 import com.google.android.exoplayer2.ui.PlayerControlView
 import com.google.android.exoplayer2.ui.PlayerView
@@ -87,7 +86,19 @@ internal class AudioPlayerFix :
         true,
     )
 
-    override val fixOptions get() = listOf(showBoth, keepPlaying, floatingOption)
+    private val oldLayoutOption = FixOption(
+        OLD_LAYOUT_KEY,
+        "Old layout",
+        "Shows audio files as their file card with a bigger player bar under it (play button, position, seek bar and " +
+            "length), instead of newer Discord's compact player.",
+        false,
+    )
+
+    /** [oldLayoutOption], read once per start and when it changes rather than on every row bound. */
+    @Volatile private var oldLayout = false
+
+
+    override val fixOptions get() = listOf(showBoth, keepPlaying, floatingOption, oldLayoutOption)
 
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
     private val nameId by lazy { Utils.getResId("chat_list_item_attachment_name", "id") }
@@ -207,6 +218,7 @@ internal class AudioPlayerFix :
 
     override fun start(context: Context) {
         running = true
+        oldLayout = isOptionOn(oldLayoutOption)
         voice.start(patcher)
         Utils.appActivity?.takeIf { !it.isFinishing }?.let { onScreen[it] = true }
         (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
@@ -250,8 +262,12 @@ internal class AudioPlayerFix :
         floatingTookOver = false
     }
 
-    /** Both options apply as they are: nothing playing is stopped for them. */
+    /**
+     * The options apply as they are: nothing playing is stopped for them. The layout changes on each row as it's
+     * bound again, which swaps out the other layout's view.
+     */
     override fun onOptionChanged(option: FixOption) {
+        oldLayout = isOptionOn(oldLayoutOption)
         for (view in ArrayList(compactViews.keys)) refresh(view)
         updateFloating()
     }
@@ -261,7 +277,7 @@ internal class AudioPlayerFix :
     private fun bind(row: View, entry: AttachmentEntry) {
         val file = entry.attachment
         val card = row.findViewById<ViewGroup>(cardId) ?: return
-        val newer = !OldAudioLayoutFix.active
+        val newer = !oldLayout
         // The other layout's view, from before the option changed (rows are reused), goes away.
         AttachmentCardSlots.column(card)?.findViewWithTag<View>(if (newer) SLOT_TAG else NEWER_SLOT_TAG)?.let { hide(it) }
         // Discord's own card contents (icon, name, size, download), which the newer layout shows its own way.
@@ -783,6 +799,8 @@ internal class AudioPlayerFix :
     }
 
     private companion object {
+        /** The saved key of [oldLayoutOption] (it was this option before, then the "Old audio player layout" fix). */
+        const val OLD_LAYOUT_KEY = "audioPlayerOldLayout"
         const val SLOT_TAG = "fixes.audioPlayer"
         const val NEWER_SLOT_TAG = "fixes.audioPlayerNewer"
         const val FEATURE_TAG = "FixesAudioPlayer"

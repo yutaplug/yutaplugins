@@ -1,7 +1,9 @@
 package com.github.yutaplug.fixes
 
 import android.content.Context
+import com.aliucord.PluginManager
 import com.aliucord.Utils
+import com.aliucord.patcher.Hook
 import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.api.CommandsAPI
 import com.aliucord.api.SettingsAPI
@@ -66,9 +68,10 @@ import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
 import com.github.yutaplug.fixes.layout.HideNoteFix
 import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
-import com.github.yutaplug.fixes.layout.HideReadOnlyChatBoxFix
+import com.github.yutaplug.fixes.readonlychatbox.HideReadOnlyChatBoxFix
 import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
+import com.github.yutaplug.fixes.serverrules.ServerRulesFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
 import com.github.yutaplug.fixes.securityalerts.SecurityAlertsFix
@@ -77,7 +80,6 @@ import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
-import com.github.yutaplug.fixes.layout.OldAudioLayoutFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.largergroups.LargerGroupsFix
 import com.github.yutaplug.fixes.newthemes.NewThemesFix
@@ -204,6 +206,7 @@ class Fixes : Plugin() {
         ServerSettingsLists(),
         DeleteServerFix(),
         ServerHoldFix(),
+        ServerRulesFix(),
         QrLoginFix(),
         FullWidthRows(),
         GifSaving(),
@@ -220,6 +223,7 @@ class Fixes : Plugin() {
         ScreenRefreshFix(),
         AppActivityFix(),
         ReadOnlyKeyboardFix(),
+        HideReadOnlyChatBoxFix(),
         EditUpdatesFix(),
         CopyRawFix(),
         CopyLinkFix(),
@@ -346,13 +350,11 @@ class Fixes : Plugin() {
         HideNoteFix(),
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
-        HideReadOnlyChatBoxFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
     private val layout: List<Fix> = hiding + listOf(
         ReactionsSheetFix(),
-        OldAudioLayoutFix(),
         FixesShortcutFix(),
         BiggerMediaPickerFix(),
         ChannelSpacingFix(),
@@ -399,10 +401,11 @@ class Fixes : Plugin() {
         importLegacySettings()
         mediaGroupsBackOn()
         turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
-        OldAudioLayoutFix.carryOverOption(settings)
+        oldAudioLayoutMerged()
         copyMediaMerged()
         ImageLoadLog.patch(patcher)
         GuildListDrag.patch(patcher)
+        followConflicts()
 
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
         // only replaced once the fix is on, and after you confirm it from the popup (or the fix's switch).
@@ -413,6 +416,11 @@ class Fixes : Plugin() {
         waiting.clear()
         for (fix in fixes) {
             if (!isFixEnabled(fix)) continue
+            // Off while a plugin it can't run with is on (a custom theme plugin for New themes), without asking.
+            if (enabledConflicts(fix).isNotEmpty()) {
+                logger.info("${fix.title} stays off: ${enabledConflicts(fix).joinToString()} is enabled")
+                continue
+            }
             val plugins = fix.replaces.filter { it in enabled }
             if (plugins.isEmpty()) startFix(fix, context) else waiting[fix] = plugins
         }
@@ -434,7 +442,8 @@ class Fixes : Plugin() {
         fix.disabledReason == null && settings.getBool(enabledKey(fix), fix.enabledByDefault)
 
     /** Whether [fix] is on and running, or about to: on, and not waiting for a plugin to be replaced. */
-    internal fun isFixActive(fix: Fix): Boolean = isFixEnabled(fix) && enabledReplaced(fix).isEmpty()
+    internal fun isFixActive(fix: Fix): Boolean =
+        isFixEnabled(fix) && enabledReplaced(fix).isEmpty() && enabledConflicts(fix).isEmpty()
 
     /** The enabled plugins [fix] replaces, which are disabled when it's turned on. */
     internal fun enabledReplaced(fix: Fix): List<String> {
@@ -442,15 +451,56 @@ class Fixes : Plugin() {
         return fix.replaces.filter { it in enabled }
     }
 
-    /** Turns [fix] on or off. Turning it on disables the plugins it replaces, so confirm that first. */
-    internal fun setFixEnabled(fix: Fix, enabled: Boolean) {
+    /** The enabled plugins [fix] can't run with ([Fix.conflictsWith]): it stays off while there are any. */
+    internal fun enabledConflicts(fix: Fix): List<String> {
+        if (fix.conflictsWith.isEmpty()) return emptyList()
+        val enabled = LegacyPlugins.enabled(fix.conflictsWith)
+        return fix.conflictsWith.filter { it in enabled }
+    }
+
+    /**
+     * A plugin [Fix.conflictsWith] names can be turned on or off while the app runs (the Plugins page, Enable all):
+     * a fix it blocks stops as it starts, and starts again once it's stopped. Aliucord calls these only then (and once
+     * per plugin at startup, already accounted for), so they cost nothing otherwise.
+     */
+    private fun followConflicts() {
+        val conflicting = fixes.flatMap { it.conflictsWith }.map { it.lowercase(Locale.ROOT) }.toSet()
+        if (conflicting.isEmpty()) return
+        patcher.patch(
+            PluginManager::class.java.getDeclaredMethod("startPlugin", String::class.java),
+            Hook { call ->
+                val name = (call.args[0] as? String)?.lowercase(Locale.ROOT) ?: return@Hook
+                if (!running || name !in conflicting) return@Hook
+                for (fix in fixes) {
+                    if (!fix.started || fix.conflictsWith.none { it.lowercase(Locale.ROOT) == name }) continue
+                    logger.info("${fix.title} stops: the ${call.args[0]} plugin was turned on")
+                    stopFix(fix, Utils.appContext)
+                }
+            },
+        )
+        patcher.patch(
+            PluginManager::class.java.getDeclaredMethod("stopPlugin", String::class.java),
+            Hook { call ->
+                val name = (call.args[0] as? String)?.lowercase(Locale.ROOT) ?: return@Hook
+                if (running && name in conflicting) startUnblocked()
+            },
+        )
+    }
+
+    /**
+     * Turns [fix] on or off. Turning it on disables the plugins it replaces, so confirm that first. With
+     * [disableConflicts] (its own switch, after a confirmation) it also disables the plugins it can't run with, never
+     * uninstalling them; otherwise it stays off while they're enabled.
+     */
+    internal fun setFixEnabled(fix: Fix, enabled: Boolean, disableConflicts: Boolean = false) {
         settings.setBool(enabledKey(fix), enabled)
         waiting.remove(fix)
         if (running) {
             if (enabled) {
                 val replaced = enabledReplaced(fix)
                 if (uninstallReplaced) LegacyPlugins.uninstall(replaced, logger) else disable(replaced)
-                startFix(fix, Utils.appContext)
+                if (disableConflicts) disable(enabledConflicts(fix))
+                if (enabledConflicts(fix).isEmpty()) startFix(fix, Utils.appContext)
             } else {
                 stopFix(fix, Utils.appContext)
             }
@@ -651,6 +701,7 @@ class Fixes : Plugin() {
 
     /** Starts the fixes that were on but waiting for a plugin they replace, now that it's out of the way. */
     private fun startUnblocked() {
+        if (!running) return
         val started = ArrayList<Fix>()
         for (fix in fixes) {
             if (fix.started || !isFixActive(fix)) continue
@@ -801,6 +852,16 @@ class Fixes : Plugin() {
         if (!settings.exists("enabled_ImageToClipboard")) return
         if (settings.getBool("enabled_ImageToClipboard", false)) settings.setBool("enabled_MediaCopyLink", true)
         settings.remove("enabled_ImageToClipboard")
+    }
+
+    /**
+     * The "Old audio player layout" fix (`AudioPlayerOldLayout`) became the Audio player's "Old layout" option again,
+     * saved under the option's old key. Whoever had the fix on keeps the old layout, once.
+     */
+    private fun oldAudioLayoutMerged() {
+        if (!settings.exists("enabled_AudioPlayerOldLayout")) return
+        if (settings.getBool("enabled_AudioPlayerOldLayout", false)) settings.setBool("audioPlayerOldLayout", true)
+        settings.remove("enabled_AudioPlayerOldLayout")
     }
 
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"

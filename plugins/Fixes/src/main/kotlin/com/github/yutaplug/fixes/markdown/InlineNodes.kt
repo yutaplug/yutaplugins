@@ -90,7 +90,7 @@ internal object MaskedLinks {
 }
 
 /** `</name:id>` (also `</name sub:id>`): the command in the link color. Tapping it puts it in the message box. */
-internal class CommandMentionRule : ChatRule(Pattern.compile("^</([^\\s:<>][^:<>\\n]{0,99}):([0-9]{1,20})>")) {
+internal class CommandMentionRule : ChatRule(COMMAND_MENTION) {
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
         ChatSpec(CommandMentionNode(match.group(1)!!.trim()), state)
 }
@@ -121,7 +121,7 @@ private fun linkColorOf(context: MessageRenderContext) = ColorCompat.getThemedCo
  * `<t:unix:s>` and `<t:unix:S>`: the short date with the short or medium time, styles newer than 126.21's own
  * timestamp rule. Drawn like Discord's timestamps, and tapping one shows the full date.
  */
-internal class ShortTimestampRule : ChatRule(Pattern.compile("^<t:(-?\\d{1,17}):([sS])>")) {
+internal class ShortTimestampRule : ChatRule(SHORT_TIMESTAMP) {
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec {
         val moment = Date(1000L * match.group(1)!!.toLong())
         val time = if (match.group(2) == "S") DateFormat.MEDIUM else DateFormat.SHORT
@@ -146,3 +146,7 @@ private class TimestampNode(private val shown: String, private val full: String)
         for (look in looks) builder.setSpan(look, at, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
 }
+
+/** These rules' patterns, compiled once rather than for each parse. */
+private val COMMAND_MENTION: Pattern = Pattern.compile("^</([^\\s:<>][^:<>\\n]{0,99}):([0-9]{1,20})>")
+private val SHORT_TIMESTAMP: Pattern = Pattern.compile("^<t:(-?\\d{1,17}):([sS])>")
