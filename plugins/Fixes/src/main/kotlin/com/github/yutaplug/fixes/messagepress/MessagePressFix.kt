@@ -1,13 +1,21 @@
 package com.github.yutaplug.fixes.messagepress
 
 import android.content.Context
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.RippleDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
+import android.view.ViewGroup
+import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
@@ -22,30 +30,51 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.mediagroups.MediaGrid
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
  * 126.21 draws a message as several rows of the chat list (its name and text, then a row per attachment, embed,
- * sticker, button row and the reactions), and each row lights up on its own when pressed; some (embeds, stickers,
- * reactions) never do. Like newer Discord, pressing a message lights up all of it: when a row of a message shows
- * pressed, every row of that message on screen does too, until it's released.
+ * sticker, button row and the reactions), and each row plays its own ripple when pressed; some never do. Like newer
+ * Discord, pressing a message lights up all of it at once: one highlight, drawn by the list behind every row of the
+ * message ([Highlight]), while the touched row's own ripples are held back so nothing plays on top of it. A tap too
+ * short to show as pressed flashes it when it ends, and touching an embed's or attachment's own parts (its title, its
+ * image) counts too; links in text, buttons and reactions keep their own feedback.
  *
  * It only watches the touches the chat list already gets (one [RecyclerView.OnItemTouchListener] per list, which
- * never takes a touch), and does its work on a touch's start and end, never per frame or per row bind.
+ * never takes a touch), and does its work on a touch's start and end. Drawing does nothing while nothing is pressed.
  */
 internal class MessagePressFix :
     Fix(
         "WholeMessagePress",
         "Whole message presses",
-        "Pressing a message lights up all of it (its text, attachments and embeds together), like newer Discord, " +
+        "Pressing a message lights up all of it at once (its text, attachments and embeds together), like newer Discord, " +
             "instead of only the part you touched.",
     ) {
     private val lists = WeakHashMap<RecyclerView, Boolean>()
     private val watcher = Watcher()
     private val handler = Handler(Looper.getMainLooper())
 
+    private val highlight = Highlight()
+
     private val selectableId by lazy { Utils.getResId("chat_list_adapter_item_selectable_background", "id") }
+
+    /** Discord's parts of embed and attachment rows that take presses themselves. */
+    private val partIds by lazy { ids(PARTS) }
+
+    /** Those of them with a ripple of their own. */
+    private val rippleIds by lazy { ids(RIPPLES) }
+
+    private fun ids(names: Array<String>): IntArray {
+        val ids = IntArray(names.size)
+        var i = 0
+        while (i < ids.size) {
+            ids[i] = Utils.getResId(names[i], "id")
+            i++
+        }
+        return ids
+    }
 
     override fun start(context: Context) {
         patcher.patch(
@@ -55,20 +84,27 @@ internal class MessagePressFix :
             Hook { call ->
                 val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
                 val list = row.parent as? RecyclerView
-                if (list != null) watch(list) else row.post { (row.parent as? RecyclerView)?.let { watch(it) } }
+                if (list != null && lists.containsKey(list)) return@Hook
+                // Posted: a list being laid out can't be given a decoration.
+                row.post { (row.parent as? RecyclerView)?.let { watch(it) } }
             },
         )
     }
 
     override fun stop(context: Context) {
-        watcher.release(0)
         handler.removeCallbacksAndMessages(null)
-        for (list in ArrayList(lists.keys)) list.removeOnItemTouchListener(watcher)
+        watcher.reset()
+        for (list in ArrayList(lists.keys)) {
+            list.removeOnItemTouchListener(watcher)
+            list.removeItemDecoration(highlight)
+        }
         lists.clear()
     }
 
     private fun watch(list: RecyclerView) {
-        if (lists.put(list, true) == null) list.addOnItemTouchListener(watcher)
+        if (lists.put(list, true) != null) return
+        list.addOnItemTouchListener(watcher)
+        list.addItemDecoration(highlight)
     }
 
     /** The message a chat list row belongs to, or null for rows that aren't part of one (dividers, the start). */
@@ -89,27 +125,41 @@ internal class MessagePressFix :
         return message.id
     }
 
-    /**
-     * Follows one touch at a time. When it starts on a message's row, it waits for that row to show pressed (lists
-     * delay that a moment, in case the touch turns into a scroll), then presses the message's other rows. They're let
-     * go with the touch, or as soon as the row stops showing pressed (the touch moved off, or the list scrolled).
-     */
+    /** Follows one touch at a time: what it presses decides whether its message lights up, and for how long. */
     private inner class Watcher : RecyclerView.OnItemTouchListener {
-        private var touched: WeakReference<View>? = null
-        private var touchedList: WeakReference<RecyclerView>? = null
+        private var row: WeakReference<View>? = null
+        private var list: WeakReference<RecyclerView>? = null
         private var message = 0L
+        private var lit = false
 
-        /** Rows pressed for the touch, and the drawable given to those that have no highlight of their own. */
-        private val pressed = ArrayList<Pair<WeakReference<View>, Drawable?>>()
+        /** The touched row's own ripples, taken off for the touch, by the view they go back to. */
+        private val ripples = ArrayList<Pair<WeakReference<View>, Drawable>>()
 
-        private val pressRest = Runnable { pressRest() }
+        private val light = Runnable { light() }
+        private val fade = Runnable { highlight.fade() }
+        private val giveBack = Runnable { giveBack() }
+
+        /** After a short tap, once the row has been given the touch's end and shows pressed for a moment. */
+        private val flash = Runnable {
+            if (light()) handler.postDelayed(fade, ViewConfiguration.getPressedStateDuration().toLong())
+            forget()
+        }
 
         override fun onInterceptTouchEvent(list: RecyclerView, event: MotionEvent): Boolean {
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> start(list, event)
-                MotionEvent.ACTION_MOVE -> if (pressed.isNotEmpty() && touched?.get()?.isPressed != true) release(0)
-                MotionEvent.ACTION_UP -> release(ViewConfiguration.getPressedStateDuration().toLong())
-                MotionEvent.ACTION_CANCEL -> release(0)
+                // The touch moved off, or became a scroll.
+                MotionEvent.ACTION_MOVE -> if (lit && row?.get()?.let { isPressed(it) } != true) end()
+                MotionEvent.ACTION_UP -> {
+                    handler.removeCallbacks(light)
+                    if (lit || row == null) {
+                        end()
+                    } else {
+                        handler.post(flash)
+                        handler.postDelayed(giveBack, RIPPLE_MS)
+                    }
+                }
+                MotionEvent.ACTION_CANCEL -> end()
             }
             return false
         }
@@ -118,82 +168,187 @@ internal class MessagePressFix :
 
         override fun onRequestDisallowInterceptTouchEvent(disallow: Boolean) {
             // A row's own scroller (a carousel, a code block) took the touch: the message isn't being pressed.
-            if (disallow) release(0)
+            if (disallow) end()
         }
 
-        private fun start(list: RecyclerView, event: MotionEvent) {
-            release(0)
-            val row = list.findChildViewUnder(event.x, event.y) ?: return
-            message = messageOf(list, row) ?: return
-            touched = WeakReference(row)
-            touchedList = WeakReference(list)
-            handler.postDelayed(pressRest, ViewConfiguration.getTapTimeout().toLong() + PRESS_SLACK)
+        private fun start(on: RecyclerView, event: MotionEvent) {
+            reset()
+            val touched = on.findChildViewUnder(event.x, event.y) ?: return
+            message = messageOf(on, touched) ?: return
+            row = WeakReference(touched)
+            list = WeakReference(on)
+            holdBack(touched)
+            if (selectableId != 0) touched.findViewById<View>(selectableId)?.let { holdBack(it) }
+            for (id in rippleIds) if (id != 0) touched.findViewById<View>(id)?.let { holdBack(it) }
+            // Lists delay showing a press a moment, in case the touch turns into a scroll.
+            handler.postDelayed(light, ViewConfiguration.getTapTimeout().toLong() + PRESS_SLACK)
         }
 
-        private fun pressRest() {
-            val row = touched?.get() ?: return
-            val list = touchedList?.get() ?: return
-            // Not pressed: the touch landed on something of its own (an image, a link, a button), or it's a scroll.
-            if (!row.isPressed) return
+        /** An empty color of the same (no) size and padding, so swapping it asks for no layout. */
+        private fun holdBack(view: View) {
+            val own = view.background as? RippleDrawable ?: return
+            ripples.add(WeakReference(view) to own)
+            view.background = ColorDrawable(Color.TRANSPARENT)
+        }
+
+        private fun giveBack() {
+            for ((ref, own) in ripples) {
+                val view = ref.get() ?: continue
+                // Unless the row was given another background meanwhile.
+                if ((view.background as? ColorDrawable)?.color == Color.TRANSPARENT) view.background = own
+            }
+            ripples.clear()
+        }
+
+        /** Lights the message up if the touch is pressing it, rather than a link or button of its own, or scrolling. */
+        private fun light(): Boolean {
+            val row = row?.get() ?: return false
+            val list = list?.get() ?: return false
+            if (!isPressed(row)) return false
+            lit = true
+            highlight.show(list, message)
+            return true
+        }
+
+        private fun isPressed(row: View): Boolean {
+            if (row.isPressed) return true
+            for (id in partIds) if (id != 0 && row.findViewById<View>(id)?.isPressed == true) return true
+            // Media groups' images.
+            val grid = row.findViewWithTag<View>(MediaGrid.TAG) as? ViewGroup ?: return false
             var i = 0
-            while (i < list.childCount) {
-                val other = list.getChildAt(i++)
-                if (messageOf(list, other) != message) continue
-                pressed.add(WeakReference(other) to highlight(other))
-                if (other !== row) other.isPressed = true
+            while (i < grid.childCount) if (grid.getChildAt(i++).isPressed) return true
+            return false
+        }
+
+        /** The touch is over (or isn't a press): the highlight fades, and the ripples come back once it can't show one. */
+        private fun end() {
+            handler.removeCallbacks(light)
+            if (lit) highlight.fade()
+            forget()
+            if (ripples.isNotEmpty()) {
+                handler.removeCallbacks(giveBack)
+                handler.postDelayed(giveBack, RIPPLE_MS)
             }
         }
 
-        /**
-         * Rows with no highlight of their own (an embed, a sticker, the reactions) get the list's usual pressed look
-         * for the touch. Returns the background to give back, or null when the row was left as it is.
-         */
-        private fun highlight(row: View): Drawable? {
-            if (row.findViewById<View>(selectableId) != null || row.background?.isStateful == true) return null
-            val look = pressedLook(row.context) ?: return null
-            val old = row.background
-            row.background = look
-            return old ?: NONE
+        private fun forget() {
+            row = null
+            list = null
+            lit = false
         }
 
-        fun release(delay: Long) {
-            handler.removeCallbacks(pressRest)
-            touched = null
-            touchedList = null
-            if (pressed.isEmpty()) return
-            val rows = ArrayList(pressed)
-            pressed.clear()
-            val unpress = Runnable {
-                for ((ref, old) in rows) {
-                    val row = ref.get() ?: continue
-                    row.isPressed = false
-                    if (old != null) {
-                        // Given back after the highlight has faded, unless the row was bound again meanwhile.
-                        val look = row.background
-                        row.postDelayed({ if (row.background === look) row.background = if (old === NONE) null else old }, FADE_MS)
-                    }
-                }
-            }
-            if (delay > 0) handler.postDelayed(unpress, delay) else unpress.run()
+        /** Drops everything left of the last touch at once. */
+        fun reset() {
+            handler.removeCallbacks(light)
+            handler.removeCallbacks(flash)
+            handler.removeCallbacks(fade)
+            handler.removeCallbacks(giveBack)
+            forget()
+            giveBack()
+            highlight.clear()
         }
     }
 
-    private fun pressedLook(context: Context): Drawable? {
+    /** The pressed message's highlight: one block behind all of its rows on screen. */
+    private inner class Highlight : RecyclerView.ItemDecoration() {
+        private var list: WeakReference<RecyclerView>? = null
+        private var message = 0L
+        private var color = 0
+        private var fadeStart = 0L
+        private val paint = Paint()
+
+        fun show(on: RecyclerView, id: Long) {
+            list = WeakReference(on)
+            message = id
+            color = pressedColor(on.context)
+            fadeStart = 0L
+            on.invalidate()
+        }
+
+        fun fade() {
+            if (message == 0L || fadeStart != 0L) return
+            fadeStart = SystemClock.uptimeMillis()
+            list?.get()?.invalidate()
+        }
+
+        fun clear() {
+            if (message == 0L) return
+            message = 0L
+            list?.get()?.invalidate()
+            list = null
+        }
+
+        override fun onDraw(canvas: Canvas, parent: RecyclerView, state: RecyclerView.State) {
+            if (message == 0L || list?.get() !== parent) return
+            var left = 1f
+            if (fadeStart != 0L) {
+                left = 1f - (SystemClock.uptimeMillis() - fadeStart) / FADE_MS
+                if (left <= 0f) {
+                    message = 0L
+                    list = null
+                    return
+                }
+            }
+            var top = Float.MAX_VALUE
+            var bottom = -Float.MAX_VALUE
+            var i = 0
+            while (i < parent.childCount) {
+                val row = parent.getChildAt(i++)
+                if (messageOf(parent, row) != message) continue
+                top = Math.min(top, row.top + row.translationY)
+                bottom = Math.max(bottom, row.bottom + row.translationY)
+            }
+            if (bottom > top) {
+                paint.color = color
+                paint.alpha = Math.round((color ushr 24) * left)
+                canvas.drawRect(0f, top, parent.width.toFloat(), bottom, paint)
+            }
+            if (fadeStart != 0L) parent.postInvalidateOnAnimation()
+        }
+    }
+
+    /** The color Android's ripples have in this theme, so the highlight is as strong as the rows' own was. */
+    private fun pressedColor(context: Context): Int {
         val value = TypedValue()
-        val attr = Utils.getResId("selectableItemBackground", "attr").takeIf { it != 0 }
-            ?: android.R.attr.selectableItemBackground
-        if (!context.theme.resolveAttribute(attr, value, true) || value.resourceId == 0) return null
-        return context.resources.getDrawable(value.resourceId, context.theme)
+        if (!context.theme.resolveAttribute(android.R.attr.colorControlHighlight, value, true)) return FALLBACK
+        if (value.type >= TypedValue.TYPE_FIRST_COLOR_INT && value.type <= TypedValue.TYPE_LAST_COLOR_INT) return value.data
+        if (value.resourceId == 0) return FALLBACK
+        return try {
+            ContextCompat.getColor(context, value.resourceId)
+        } catch (_: Throwable) {
+            FALLBACK
+        }
     }
 
     private companion object {
         /** After the list's own delay, so the touched row has had its chance to show pressed. */
         const val PRESS_SLACK = 20L
 
-        /** How long a pressed highlight takes to fade out. */
-        const val FADE_MS = 300L
+        /** How long the highlight takes to fade out. */
+        const val FADE_MS = 200f
 
-        /** Stands for "no background" in [Watcher]'s list of rows to give back. */
-        val NONE: Drawable = android.graphics.drawable.ColorDrawable(0)
+        /** How long after a touch a row can still show pressed and play its ripple. */
+        const val RIPPLE_MS = 300L
+
+        /** Android's own ripple color on dark themes. */
+        const val FALLBACK = 0x33ffffff
+
+        val PARTS = arrayOf(
+            "chat_list_item_attachment_inline_media",
+            "chat_list_item_attachment_card",
+            "chat_list_item_embed_container_card",
+            "chat_list_item_embed_provider",
+            "chat_list_item_embed_author_text",
+            "chat_list_item_embed_title",
+            "chat_list_item_embed_description",
+            "chat_list_item_embed_image_thumbnail",
+            "chat_list_item_embed_image",
+            "embed_inline_media",
+        )
+        val RIPPLES = arrayOf(
+            "chat_list_item_embed_provider",
+            "chat_list_item_embed_title",
+            "chat_list_item_embed_description",
+        )
     }
 }

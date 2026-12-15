@@ -1,23 +1,29 @@
 package com.github.yutaplug.fixes.forms
 
-import android.content.Context
 import android.graphics.Color
+import android.net.Uri
 import android.text.InputFilter
 import android.text.InputType
+import android.text.format.Formatter
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
+import com.aliucord.views.Button
 import com.discord.api.botuikit.ActionRowComponent
 import com.discord.api.botuikit.Component
 import com.discord.api.botuikit.TextComponent
 import com.discord.utilities.color.ColorCompat
 import com.discord.utilities.view.text.SimpleDraweeSpanTextView
 import com.discord.views.CheckedSetting
+import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.componentsv2.V2Component
 import com.github.yutaplug.fixes.componentsv2.V2Views
 import com.google.android.material.textfield.TextInputLayout
@@ -26,10 +32,10 @@ import org.json.JSONObject
 
 /**
  * A form (a bot's modal) in the current format: fields wrapped in labels (type 18), and the field types newer than
- * 126.21 (selects, radio groups, checkboxes, text). Builds the fields with 126.21's own views (its form text field,
+ * 126.21 (selects, radio groups, checkboxes, files, text). Builds the fields with 126.21's own views (its form text field,
  * its settings check and radio rows), checks the answers, and writes them in the shape Discord expects back.
  */
-internal class FormFields(private val context: Context, private val container: LinearLayout) {
+internal class FormFields(private val context: FragmentActivity, private val container: LinearLayout) {
     /** One field: its view, a problem with its answer if any, and its answer as sent. */
     private abstract class Field {
         abstract fun problem(): String?
@@ -40,6 +46,9 @@ internal class FormFields(private val context: Context, private val container: L
     /** What's sent for each top-level component, in order (labels around their field, or an old action row). */
     private val answers = ArrayList<() -> JSONObject>()
     private val fields = ArrayList<Field>()
+
+    /** The files the last [answers] refer to, by their place here. */
+    private val sentFiles = ArrayList<FormFile>()
 
     fun add(component: Component) {
         when (component) {
@@ -58,11 +67,15 @@ internal class FormFields(private val context: Context, private val container: L
         return null
     }
 
+    /** The answers as sent; [files] then has the files they refer to. */
     fun answers(): JSONArray {
+        sentFiles.clear()
         val out = JSONArray()
         for (answer in answers) out.put(answer())
         return out
     }
+
+    fun files(): List<FormFile> = ArrayList(sentFiles)
 
     private fun addNew(json: JSONObject) {
         when (json.optInt("type")) {
@@ -102,6 +115,12 @@ internal class FormFields(private val context: Context, private val container: L
                 choices(label, description, type, customId, json.optJSONArray("options") ?: JSONArray(), multi, min, max, !optional)
             }
             CHECKBOX -> checkbox(label, description, customId, json.optBoolean("default", false))
+            FILE_UPLOAD -> {
+                val max = json.optInt("max_values", MAX_FILES)
+                // A required field needs a file even when its minimum says none.
+                val min = Math.max(json.optInt("min_values", 0), if (required) 1 else 0)
+                upload(label, description, customId, min, max, required)
+            }
             else -> unsupported(label, description, type, customId, required)
         }
     }
@@ -226,12 +245,108 @@ internal class FormFields(private val context: Context, private val container: L
         return field
     }
 
-    /** Picking users, roles or channels, and uploading files: not available here yet; sent empty. */
+    /** Files: a button that opens the phone's picker, and a row for each picked file with an X to take it out. */
+    private fun upload(label: String, description: String?, customId: String, min: Int, max: Int, required: Boolean): Field {
+        container.addView(header(label))
+        description?.let { container.addView(describe(it)) }
+        val files = ArrayList<FormFile>()
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val button = Button(context)
+        button.text = if (max == 1) "Choose a file" else "Choose files"
+        fun refresh() {
+            button.visibility = if (files.size < max) View.VISIBLE else View.GONE
+        }
+
+        fun addRow(file: FormFile) {
+            files.add(file)
+            val row = fileRow(file) { row ->
+                files.remove(file)
+                rows.removeView(row)
+                refresh()
+            }
+            rows.addView(row)
+            refresh()
+        }
+
+        button.setOnClickListener {
+            FormFiles.pick(context, max - files.size > 1) { uris ->
+                if (uris.size > max - files.size) Utils.showToast("$label takes up to $max files")
+                val taken: List<Uri> = uris.take(max - files.size)
+                Utils.threadPool.execute {
+                    val limit = FormFiles.limitMb()
+                    for (uri in taken) {
+                        val file = try {
+                            FormFiles.read(context, uri)
+                        } catch (_: Throwable) {
+                            Utils.showToast("That file can't be read")
+                            continue
+                        }
+                        when {
+                            file.size <= 0L -> Utils.showToast("${file.name} is empty")
+                            file.size > limit * 1024L * 1024L -> Utils.showToast("${file.name} is over the $limit MB limit")
+                            else -> Utils.mainThread.post { if (files.size < max) addRow(file) }
+                        }
+                    }
+                }
+            }
+        }
+        container.addView(rows)
+        container.addView(
+            button,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            },
+        )
+        val field = object : Field() {
+            override fun problem(): String? = when {
+                files.isEmpty() && required -> "$label: choose ${if (min > 1) "at least $min files" else "a file"}."
+                files.isNotEmpty() && files.size < min -> "$label: choose at least $min files."
+                else -> null
+            }
+
+            override fun answer(): JSONObject {
+                val values = JSONArray()
+                for (file in files) {
+                    values.put(sentFiles.size.toString())
+                    sentFiles.add(file)
+                }
+                return JSONObject().put("type", FILE_UPLOAD).put("custom_id", customId).put("values", values)
+            }
+        }
+        fields.add(field)
+        return field
+    }
+
+    /** A picked file, as Discord's own row for a file being uploaded: its name and size, with an X at the end. */
+    private fun fileRow(file: FormFile, onRemove: (View) -> Unit): View {
+        val row = LayoutInflater.from(context).inflate(Utils.getResId("view_chat_upload", "layout"), container, false)
+        val tint = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+        row.findViewById<ImageView>(Utils.getResId("file_image", "id"))?.let { icon ->
+            icon.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_attachment_white_24dp", "drawable")))
+            icon.setColorFilter(tint)
+        }
+        row.findViewById<TextView>(Utils.getResId("display_name", "id"))?.text = file.name
+        row.findViewById<TextView>(Utils.getResId("subtitle_text", "id"))?.text = Formatter.formatShortFileSize(context, file.size)
+        row.findViewById<ImageView>(Utils.getResId("failed_alert_icon", "id"))?.let { remove ->
+            remove.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_clear_white_24dp", "drawable")))
+            remove.setColorFilter(tint)
+            remove.setPadding(dp(6), dp(6), dp(6), dp(6))
+            remove.layoutParams = remove.layoutParams.apply {
+                width = dp(36)
+                height = dp(36)
+            }
+            remove.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            remove.contentDescription = "Remove ${file.name}"
+            remove.setOnClickListener { onRemove(row) }
+        }
+        return row
+    }
+
+    /** Picking users, roles or channels: not available here yet; sent empty. */
     private fun unsupported(label: String, description: String?, type: Int, customId: String, required: Boolean): Field {
         container.addView(header(label))
         description?.let { container.addView(describe(it)) }
-        val what = if (type == FILE_UPLOAD) "Uploading files" else "Picking users, roles or channels"
-        container.addView(describe("$what isn't available in this version of Discord yet."))
+        container.addView(describe("Picking users, roles or channels isn't available in this version of Discord yet."))
         val field = object : Field() {
             override fun problem(): String? = if (required) "$label can't be answered in this version of Discord." else null
 
@@ -296,5 +411,8 @@ internal class FormFields(private val context: Context, private val container: L
         const val RADIO_GROUP = 21
         const val CHECKBOX_GROUP = 22
         const val CHECKBOX = 23
+
+        /** The most files one field takes. */
+        const val MAX_FILES = 10
     }
 }

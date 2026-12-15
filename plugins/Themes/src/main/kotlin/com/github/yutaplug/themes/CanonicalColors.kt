@@ -29,9 +29,11 @@ internal object CanonicalColors {
 
     private fun build(context: Context): Map<Int, String> {
         val table = LinkedHashMap<Int, String>()
-        R.c::class.java.declaredFields.forEach { field ->
-            val color = runCatching { context.getColor(field.getInt(null)) }.getOrNull() ?: return@forEach
-            if (color != 0) table[color] = field.name
+        OriginalColors.read(context) { original ->
+            R.c::class.java.declaredFields.forEach { field ->
+                val color = runCatching { original(field.getInt(null)) }.getOrNull() ?: return@forEach
+                if (color != 0) table[color] = field.name
+            }
         }
         return table
     }
@@ -51,6 +53,7 @@ internal object CanonicalColors {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val dir = File(context.cacheDir, "Themes-Cache").apply { mkdirs() }
-        return File(dir, "colors-$version-${info.lastUpdateTime}.tsv")
+        // "original": earlier tables could hold the colors of Fixes' New themes.
+        return File(dir, "colors-original-$version-${info.lastUpdateTime}.tsv")
     }
 }

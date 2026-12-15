@@ -119,7 +119,10 @@ internal class LargerGroupsFix :
                 val header = call.args[0] as ChannelMembersListAdapter.Item.Header
                 val holder = call.thisObject as ChannelMembersListViewHolderHeader
                 val text = holder.itemView.findViewById<TextView>(headerText) ?: return@Hook
-                val wanted = header.headerType == ChannelMembersListAdapter.Item.Header.Type.GROUP_DM && hasNitro()
+                // Discord uses this header type for a DM with one person too.
+                val wanted = header.headerType == ChannelMembersListAdapter.Item.Header.Type.GROUP_DM &&
+                    StoreStream.getChannelsSelected().selectedChannel?.D() == GROUP_DM &&
+                    hasNitro()
                 markHeader(text, wanted)
             },
         )
@@ -171,6 +174,7 @@ internal class LargerGroupsFix :
     private companion object {
         const val NITRO_CAP = 25
         const val FULL_PAGE = 2
+        const val GROUP_DM = 3
         val INT: Class<Int> = Int::class.javaPrimitiveType!!
     }
 }

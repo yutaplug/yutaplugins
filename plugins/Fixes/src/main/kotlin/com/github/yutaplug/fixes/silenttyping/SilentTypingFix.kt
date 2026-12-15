@@ -23,6 +23,7 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.stores.StoreUserTyping
+import com.github.yutaplug.fixes.ChatBoxScroll
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
@@ -212,6 +213,7 @@ internal class SilentTypingFix :
             view.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)
         }
         showState(button)
+        ChatBoxScroll.keepRight(input)
         input.addView(
             button,
             if (emoji == null) input.childCount else input.indexOfChild(emoji),

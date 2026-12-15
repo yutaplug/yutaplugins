@@ -30,6 +30,7 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.channel.Channel
 import com.discord.stores.StoreStream
+import com.github.yutaplug.fixes.ChatBoxScroll
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.lytefast.flexinput.fragment.FlexInputFragment
@@ -217,6 +218,7 @@ internal class VoiceMessagesFix :
         inside.minimumWidth = 0
         inside.minimumHeight = 0
         inside.setPaddingRelative(0, ThemeUi.dp(context, 8), ThemeUi.dp(context, 4), ThemeUi.dp(context, 8))
+        ChatBoxScroll.keepRight(inputRow)
         inputRow.addView(
             inside,
             if (emoji != null) inputRow.indexOfChild(emoji) + 1 else inputRow.childCount,

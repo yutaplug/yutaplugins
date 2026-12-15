@@ -117,8 +117,8 @@ internal object VoiceSender {
         }
     }
 
-    /** A JSON POST to Discord's API; Discord's own error message is thrown on failure. */
-    private fun discord(path: String, body: JSONObject): JSONObject {
+    /** A JSON POST to Discord's API; Discord's own error message is thrown on failure. Forms' uploads use it too. */
+    fun discord(path: String, body: JSONObject): JSONObject {
         Http.Request.newDiscordRNRequest(path, "POST").use { request ->
             request.setRequestTimeout(30_000)
             val response = request.setHeader("Content-Type", "application/json").executeWithBody(body.toString())
