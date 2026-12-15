@@ -57,6 +57,7 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?, private val cus
     private fun solid(surface: Surface): Int = when (surface) {
         Surface.CHAT -> base.low
         Surface.SIDE -> base.lower
+        Surface.TABS -> if (base.dark) base.lowest else base.lower
         Surface.DEEP, Surface.BAR -> base.lowest
         Surface.FIELD -> base.field
         Surface.FLOAT, Surface.MATERIAL -> base.high
@@ -91,11 +92,17 @@ internal enum class Surface(
 
     /** The channel list, toolbars and sheets: `background-base-lower`. */
     SIDE(
-        listOf("colorBackgroundSecondary", "colorBackgroundMobileSecondary", "toolbarColor", "colorTabsBackground", "primary_630"),
+        listOf("colorBackgroundSecondary", "colorBackgroundMobileSecondary", "toolbarColor", "primary_630"),
         listOf("primary_630", "primary_dark_630"),
         listOf("primary_light_100", "primary_light_130"),
         0.69f, 0.576f,
     ),
+
+    /**
+     * The bottom tabs, under the channel list. Like in 126.21's own themes: darker than it in the dark ones, and the
+     * same in the light one, where a line divides them.
+     */
+    TABS(listOf("colorTabsBackground"), emptyList(), emptyList(), 0.718f, 0.576f),
 
     /** The server list and the darkest panels: `background-base-lowest`. */
     DEEP(
@@ -105,7 +112,7 @@ internal enum class Surface(
         0.718f, 0.612f,
     ),
 
-    /** The chat box and text fields: `chat-background-default`. */
+    /** The chat box and text fields ([BaseTheme.field]). */
     FIELD(listOf("primary_560"), listOf("primary_560", "primary_dark_560"), emptyList(), 0f, 0f),
 
     /** Popups and floating panels: `background-surface-high`. */

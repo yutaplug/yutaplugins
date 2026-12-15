@@ -47,14 +47,16 @@ import com.github.yutaplug.fixes.RestartBar
  * 126.21 only knows "light", "dark" and its black "pureEvil", and restarts every screen whose theme name differs from
  * the saved one, so it's always given "light" or "dark" ([BaseTheme.legacy]); the real choice is kept here, and the
  * account's newer names arriving in its settings are turned into those as they come in. The colors come from a
- * [LookTable]: [LookLoader] on Android 11 and later, [LegacyLookTable] before (where a new look needs a restart).
+ * [LookTable] ([LookLoader] on Android 11 and later, [LegacyLookTable] before, where a new look needs a restart).
+ * With "Old dark theme" on ([classic]) there's no look: Discord is in its own dark theme, and nothing is recolored.
  */
 internal class NewThemesFix :
     Fix(
         "NewThemes",
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
-            "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device). " +
+            "gradients, and a switch for the old dark theme. Synced with your account (Nitro themes only with Nitro; " +
+            "without it they stay on this device). " +
             "Works with the Themes plugin (1.0.11 or later): your custom theme's colors and background win, and this " +
             "colors the rest. Stays off while the Themer plugin or an older Themes is enabled.",
     ) {
@@ -161,7 +163,7 @@ internal class NewThemesFix :
                     val nitro = look.nitro ?: return@Hook
                     if (look.leavesAttr("colorTabsBackground")) return@Hook
                     val bar = it.thisObject as ViewGroup
-                    bar.background = NitroBackdrop(nitro, look.layer(Surface.SIDE), bar)
+                    bar.background = NitroBackdrop(nitro, look.layer(Surface.TABS), bar)
                     val inner = bar.getChildAt(0) ?: return@Hook
                     if (inner.background is ColorDrawable) inner.background = null
                     val tabs = inner.findViewById<View>(Utils.getResId("tabs_host_bottom_nav_tabs_container", "id"))
@@ -266,11 +268,15 @@ internal class NewThemesFix :
     /** The theme picked: the Nitro theme if there is one, else the base theme. */
     private fun picked(): Look = Look(savedBase(), NitroTheme.byId(settings.getInt(NITRO_KEY, -1)))
 
+    /** Whether 126.21's own dark theme is used instead of the picked one, on this device only. */
+    private fun classic(): Boolean = settings.getBool(CLASSIC_KEY, false)
+
     /**
-     * The theme to show: the picked one, around what a custom theme sets. Over a custom theme's background picture
+     * The theme to show: the picked one, around what a custom theme sets, or null for 126.21's own ([classic]). Over a custom theme's background picture
      * there's no gradient: a Nitro theme then shows as the base theme it comes in.
      */
-    private fun look(): Look {
+    private fun look(): Look? {
+        if (classic()) return null
         val picked = picked()
         val custom = custom ?: return picked
         val nitro = picked.nitro
@@ -294,7 +300,7 @@ internal class NewThemesFix :
             logger.error("Couldn't load the theme's colors", e)
         }
         screensKey = shown()?.key
-        if (!table.swaps && table.key != look.key) askRestart("Restart to see the new theme's colors.")
+        if (!table.swaps && table.key != look?.key) askRestart("Restart to see the new theme's colors.")
     }
 
     private fun savedBase(): BaseTheme {
@@ -310,7 +316,7 @@ internal class NewThemesFix :
      */
     private fun shown(): Look? {
         val table = loader ?: return null
-        val look = look()
+        val look = look() ?: return null
         return if (table.key == look.key) look else null
     }
 
@@ -319,6 +325,7 @@ internal class NewThemesFix :
         try {
             val look = look()
             loader.use(Utils.appContext, look)
+            if (look == null) return
             // Android 10 and older: another look is loaded, and Discord's own theme stays until the app restarts.
             if (loader.key != look.key) return
             loader.attach(activity.resources)
@@ -376,12 +383,15 @@ internal class NewThemesFix :
     private fun refresh() {
         val look = look()
         val legacy = when {
+            look == null -> ModelUserSettings.THEME_DARK
             look.nitro != null -> if (look.dark) ModelUserSettings.THEME_DARK else ModelUserSettings.THEME_LIGHT
             else -> look.base.legacy
         }
         val table = loader
         try {
             table?.use(Utils.appContext, look)
+            // Started with the old dark theme on, there was no table to add to the app's own resources yet.
+            if (table != null && !table.swaps && look != null) table.attach(Utils.appContext.resources)
         } catch (e: Throwable) {
             logger.error("Couldn't load the theme's colors", e)
         }
@@ -389,7 +399,7 @@ internal class NewThemesFix :
         val colorsChanged = table != null && showing != screensKey
         screensKey = showing
         // Android 10 and older keep the table they started with: the new look's colors need a restart.
-        if (table != null && !table.swaps && table.key != look.key) askRestart("Restart to see the new theme's colors.")
+        if (table != null && !table.swaps && table.key != look?.key) askRestart("Restart to see the new theme's colors.")
         if (StoreStream.getUserSettingsSystem().theme != legacy) {
             storeDiscordTheme(legacy)
         } else if (colorsChanged) {
@@ -512,15 +522,35 @@ internal class NewThemesFix :
         val light = root.findViewById<View>(Utils.getResId("settings_appearance_theme_light_radio", "id")) ?: return
         val parent = light.parent as? ViewGroup ?: return
         val look = picked()
-        val picker = ThemePicker(root.context, if (look.nitro == null) look.base else null, look.nitro, loader != null) { base, nitro ->
-            pick(base, nitro, page)
-        }.build()
+        val picker = ThemePicker(
+            root.context,
+            if (look.nitro == null) look.base else null,
+            look.nitro,
+            classic(),
+            loader != null,
+            { on -> setClassic(on, page) },
+        ) { base, nitro -> pick(base, nitro, page) }.build()
         parent.addView(picker, parent.indexOfChild(light))
         for (name in OLD_ROWS) root.findViewById<View>(Utils.getResId(name, "id"))?.let { parent.removeView(it) }
     }
 
+    /** Goes to 126.21's own dark theme, or back to the theme picked before. The account's theme stays as it is. */
+    private fun setClassic(on: Boolean, page: WidgetSettingsAppearance) {
+        // A theme never picked here is read from Discord's own, which becomes dark now: noted first, to go back to it.
+        if (on) settings.setString(BASE_KEY, savedBase().name)
+        settings.setBool(CLASSIC_KEY, on)
+        refresh()
+        showUpdated(page)
+    }
+
+    private fun showUpdated(page: WidgetSettingsAppearance) {
+        page.context?.let { Utils.showToast(it.getString(Utils.getResId("theme_updated", "string"))) }
+    }
+
     private fun pick(base: BaseTheme?, nitro: NitroTheme?, page: WidgetSettingsAppearance) {
         val before = picked().key
+        val wasClassic = classic()
+        if (wasClassic) settings.setBool(CLASSIC_KEY, false)
         if (nitro != null) {
             settings.setInt(NITRO_KEY, nitro.id)
         } else if (base != null) {
@@ -528,9 +558,10 @@ internal class NewThemesFix :
             settings.setString(BASE_KEY, base.name)
         }
         val look = picked()
-        if (look.key == before) return
+        if (look.key == before && !wasClassic) return
         refresh()
-        page.context?.let { Utils.showToast(it.getString(Utils.getResId("theme_updated", "string"))) }
+        showUpdated(page)
+        if (look.key == before) return
 
         if (!StoreStream.getUserSettingsSystem().getIsThemeSyncEnabled()) return
         val nitroSync = hasNitro()
@@ -598,7 +629,7 @@ internal class NewThemesFix :
                 "darker", "midnight" -> BaseTheme.fromSetting(name)
                 else -> if (saved.dark) saved else BaseTheme.ASH
             }
-            holder.set(model, base.legacy)
+            holder.set(model, if (classic()) ModelUserSettings.THEME_DARK else base.legacy)
             accountChanged(base, null, false)
         } catch (e: Throwable) {
             logger.error("Couldn't read the theme from your settings", e)
@@ -689,6 +720,7 @@ internal class NewThemesFix :
     private companion object {
         const val BASE_KEY = "newThemesBase"
         const val NITRO_KEY = "newThemesNitro"
+        const val CLASSIC_KEY = "newThemesClassic"
         const val APPEARANCE = 13
         const val THEME = 1
         const val CLIENT_THEME = 3

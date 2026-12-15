@@ -12,8 +12,8 @@ import com.lytefast.flexinput.fragment.FlexInputFragment
 /**
  * 126.21 fills the chat box's rounded field and its round buttons (attach, gift) with the server list's color
  * (`colorBackgroundSecondaryAlt`), which the new themes make `background-base-lowest`: in Onyx that's black on the
- * black chat, so the box disappeared. Newer Discord gives them `chat-background-default` ([Surface.FIELD]), set here
- * as a tint over Discord's own shapes. Fixes' own buttons copied from the gift button (the voice message and Apps
+ * black chat, so the box disappeared. They get the look's chat box color ([Surface.FIELD]) instead, set here as a tint
+ * over Discord's own shapes. Fixes' own buttons copied from the gift button (the voice message and Apps
  * buttons) call [dress] as they're made.
  */
 internal object ChatBoxLook {
