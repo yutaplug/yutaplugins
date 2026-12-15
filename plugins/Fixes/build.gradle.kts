@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.28"
+version = "1.2.29"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,13 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.29
+        * New Essential fix, Copy token: a Copy Token button in My Account, under Delete Account. It warns you before copying, since anyone with your token has full access to your account
+        * Archived threads: tapping a search result in an archived thread opens the thread instead of the server's first channel
+        * Archived threads: inactive threads leave the channel list once the time in their archive settings passes, like newer Discord, instead of staying for days. Unread threads, ones that mention you and the one you have open stay. The archive settings now say when a thread hides from the list, not that it archives then
+        * New themes: an "Old dark theme" switch on the Appearance page goes back to Discord 126.21's own dark colors without turning New themes off. Picking a theme turns it off again
+        * New themes: the chat box stands out from the chat in Light, Ash and Dark instead of almost blending in, and in dark themes the bottom tabs are darker than the channel list above them
+
         # 1.2.28
         * New Essential fix, Policy updates screen: the screen about Discord's updated terms and policies closes with one tap on Got it. Before, it kept coming back until you tapped the button many times
         * Reply previews: tapping a reply to someone you blocked tells you to unblock them first, like newer Discord, instead of jumping to a wrong message, channel or server. Replies to deleted messages no longer jump to a wrong one either

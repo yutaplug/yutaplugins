@@ -12,24 +12,46 @@ import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aliucord.Utils
+import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.ThemeUi
 import com.lytefast.flexinput.R
 
 /**
  * The themes on Discord's Appearance page, in place of its Light and Dark buttons: a circle for each base theme, then
  * the Nitro themes in a row that scrolls sideways, as newer Discord shows them. [picked] is called with the base
- * theme, or with the Nitro theme (and a null base). [selected] marks the theme in use.
+ * theme, or with the Nitro theme (and a null base). [selectedBase] or [selectedNitro] is the theme in use. Between them
+ * is a switch for 126.21's own dark theme ([classic]): while it's on, no circle is marked, and picking one turns it off.
  */
 internal class ThemePicker(
     private val context: Context,
     private val selectedBase: BaseTheme?,
     private val selectedNitro: NitroTheme?,
+    private var classic: Boolean,
     private val recolors: Boolean,
+    private val classicChanged: (Boolean) -> Unit,
     private val picked: (BaseTheme?, NitroTheme?) -> Unit,
 ) {
     private val ring = ThemeUi.color(context, "colorControlBrandForeground", 0xff5865f2.toInt())
     private val edge = ThemeUi.color(context, "colorBackgroundModifierAccent", 0x7a4f545c)
+    private var current: Any? = selectedNitro ?: selectedBase
     private val swatches = ArrayList<Pair<Any, FrameLayout>>()
+
+    private val classicSwitch = Utils.createCheckedSetting(
+        context,
+        CheckedSetting.ViewType.SWITCH,
+        "Old dark theme",
+        "Discord 126.21's own dark colors, instead of the themes here. Only on this device.",
+    ).apply {
+        isChecked = classic
+        setOnCheckedListener { on ->
+            // Also called when picking a theme turns it off.
+            if (on == classic) return@setOnCheckedListener
+            classic = on
+            mark()
+            classicChanged(on)
+        }
+    }
 
     fun build(): View {
         val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -43,6 +65,7 @@ internal class ThemePicker(
             bases.addView(choice(base, base.label, solid(base)), LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         column.addView(bases)
+        column.addView(classicSwitch)
 
         column.addView(TextView(context, null, 0, R.i.UiKit_Settings_Item_Header).apply { text = "Nitro themes" })
         column.addView(
@@ -72,7 +95,7 @@ internal class ThemePicker(
                 addView(row)
             },
         )
-        mark(selectedNitro ?: selectedBase)
+        mark()
         return column
     }
 
@@ -109,7 +132,10 @@ internal class ThemePicker(
             isFocusable = true
             contentDescription = label
             setOnClickListener {
-                mark(key)
+                current = key
+                classic = false
+                classicSwitch.isChecked = false
+                mark()
                 if (key is NitroTheme) picked(null, key) else picked(key as BaseTheme, null)
             }
         }
@@ -122,7 +148,8 @@ internal class ThemePicker(
         setStroke(ThemeUi.dp(context, 1), edge)
     }
 
-    private fun mark(key: Any?) {
+    private fun mark() {
+        val key = if (classic) null else current
         for ((owner, holder) in swatches) {
             holder.background = if (owner === key) {
                 GradientDrawable().apply {

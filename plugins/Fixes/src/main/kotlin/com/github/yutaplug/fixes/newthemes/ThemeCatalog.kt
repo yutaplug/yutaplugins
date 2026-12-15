@@ -3,8 +3,11 @@ package com.github.yutaplug.fixes.newthemes
 /**
  * Newer Discord's four base themes. [setting] is their name in the account's legacy settings (`theme`), [proto] their
  * value in `PreloadedUserSettings.appearance.theme`. The colors are the web client's tokens for each theme:
- * `background-base-low` (the chat), `-lower` (the channel list), `-lowest` (the server list), `chat-background-default`
- * (the chat box) and `background-surface-high`, `-higher` and `-highest` (popups and cards).
+ * `background-base-low` (the chat), `-lower` (the channel list), `-lowest` (the server list) and
+ * `background-surface-high`, `-higher` and `-highest` (popups and cards). [field] is the chat box. Its own token,
+ * `chat-background-default`, is made for a chat in `-lower`: on the chat's color here it was 2 or 3 steps away and
+ * hardly showed. Ash and Dark take the surface that's as far from their chat as newer Discord's box is from its own
+ * (8 or 9 steps), and Light a box darker than the chat, like 126.21's.
  */
 internal enum class BaseTheme(
     val label: String,
@@ -19,9 +22,9 @@ internal enum class BaseTheme(
     val higher: Int,
     val highest: Int,
 ) {
-    LIGHT("Light", "light", 2, false, 0xfbfbfb, 0xfbfbfb, 0xf3f3f4, 0xffffff, 0xffffff, 0xffffff, 0xffffff),
-    ASH("Ash", "dark", 1, true, 0x36373e, 0x323339, 0x2c2d32, 0x393a41, 0x393a41, 0x3d3d45, 0x3f4048),
-    DARK("Dark", "darker", 3, true, 0x202024, 0x1a1a1e, 0x121214, 0x222327, 0x242429, 0x28282d, 0x2c2d32),
+    LIGHT("Light", "light", 2, false, 0xfbfbfb, 0xfbfbfb, 0xf3f3f4, 0xf3f3f4, 0xffffff, 0xffffff, 0xffffff),
+    ASH("Ash", "dark", 1, true, 0x36373e, 0x323339, 0x2c2d32, 0x3f4048, 0x393a41, 0x3d3d45, 0x3f4048),
+    DARK("Dark", "darker", 3, true, 0x202024, 0x1a1a1e, 0x121214, 0x28282d, 0x242429, 0x28282d, 0x2c2d32),
     ONYX("Onyx", "midnight", 4, true, 0x000000, 0x000000, 0x000000, 0x101013, 0x0a0a0c, 0x121214, 0x17181b),
     ;
 
