@@ -86,8 +86,8 @@ internal abstract class Fix(
     open val alsoReplaces: List<String> get() = emptyList()
 
     /**
-     * Plugins that can't run with this fix but do something else, so they aren't replaced (New themes and the custom
-     * theme plugins): the fix stays off while one is enabled, whatever its switch says, and only turning it on from
+     * Plugins that can't run with this fix but do something else, so they aren't replaced (New themes and the
+     * Themer plugin): the fix stays off while one is enabled, whatever its switch says, and only turning it on from
      * its switch disables them (after a confirmation). Enabling one later stops the fix again.
      */
     open val conflictsWith: List<String> get() = emptyList()
@@ -119,7 +119,7 @@ internal abstract class Fix(
             "ServerSheetFix", "SettingsFix", "StickerPaste", "SuperReactions", "SwipeToReplyAndEdit", "TapTap", "Time",
             "ValidUser", "VoiceChannelMenu", "VoiceMessages", "ReverseImageSearch", "ReadAll", "RecentProfilePictures",
             "PluginDownloaderEverywhere", "SquareServers", "ViewRaw", "ProfileEffects", "BetterStatusIndicators",
-            "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes",
+            "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
         )
     }
 

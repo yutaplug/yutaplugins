@@ -29,13 +29,14 @@ import com.discord.models.user.MeUser
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserSettingsSystem
 import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.user.search.WidgetGlobalSearchDialog
 import com.discord.widgets.tabs.TabsHostBottomNavigationView
 import com.discord.widgets.settings.WidgetSettingsAppearance
-import com.google.android.material.snackbar.Snackbar
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.PreloadedSettings
 import com.github.yutaplug.fixes.ProtoMessage
+import com.github.yutaplug.fixes.RestartBar
 
 /**
  * Newer Discord's themes: Light, Ash, Dark and Onyx, and the Nitro themes (gradients), picked on Discord's Appearance
@@ -54,12 +55,20 @@ internal class NewThemesFix :
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
             "gradients. Synced with your account (Nitro themes only with Nitro; without it they stay on this device). " +
-            "Stays off while the Themes or Themer plugin is enabled, so your custom theme shows.",
+            "Works with the Themes plugin (1.0.11 or later): your custom theme's colors and background win, and this " +
+            "colors the rest. Stays off while the Themer plugin or an older Themes is enabled.",
     ) {
-    /** Custom themes recolor the same things: with one of these on, its theme wins and this stays off. */
-    override val conflictsWith get() = listOf("Themes", "Themer")
+    /**
+     * Custom themes recolor the same things. Themes says which, and those are left to it ([CustomTheme]); Themer and
+     * older versions of Themes can't, so with one of them on this stays off.
+     */
+    override val conflictsWith: List<String>
+        get() = if (CustomTheme.supported()) listOf("Themer") else listOf(CustomTheme.PLUGIN, "Themer")
 
     private var loader: LookTable? = null
+
+    /** What the Themes plugin's custom theme sets, or null: asked at start and when it changes. */
+    @Volatile private var custom: CustomTheme? = null
 
     /** The look the open screens were last dressed in ([shown]), so a change knows whether they need restarting. */
     private var screensKey: String? = null
@@ -69,6 +78,8 @@ internal class NewThemesFix :
     override fun start(context: Context) {
         running = true
         active = this
+        // Before the table is made: on Android 10 and older the first one stays until the app restarts.
+        custom = CustomTheme.read(logger)
         val table: LookTable = if (Build.VERSION.SDK_INT >= 30) LookLoader(logger) else LegacyLookTable
         loader = try {
             table.use(Utils.appContext, look())
@@ -107,6 +118,8 @@ internal class NewThemesFix :
                     val nitro = look.nitro ?: return@Hook
                     val sheet = (it.thisObject as AppBottomSheet).dialog?.findViewById<View>(sheetId) ?: return@Hook
                     if (sheet.background is NitroBackdrop) return@Hook
+                    // With both of the pages' colors from a custom theme, the sheet is all in its colors.
+                    if (look.leavesAttr("colorBackgroundPrimary") && look.leavesAttr("colorBackgroundSecondary")) return@Hook
                     sheet.background = NitroBackdrop(nitro, look.backdropLayer())
                     // Material's sheet tints its background with a solid color, which would cover the gradient.
                     sheet.backgroundTintList = null
@@ -117,12 +130,20 @@ internal class NewThemesFix :
             // floats over the screen too, but nothing is under it: the chat's color adds nothing over the gradient,
             // so it was fully see-through. It gets the gradient under its own color. Dialogs with a shape of their own
             // (rounded cards) aren't touched.
+            // The quick switcher ("Where would you like to go?") fills the screen but has no color of its own, only
+            // its parts have, and its window is see-through: the home screen showed through all of it. Its window gets
+            // the gradient, like a screen's.
             patcher.patch(
                 AppDialog::class.java.getDeclaredMethod("onResume"),
                 Hook {
                     val look = shown() ?: return@Hook
                     val nitro = look.nitro ?: return@Hook
-                    val page = (it.thisObject as AppDialog).view ?: return@Hook
+                    val dialog = it.thisObject as AppDialog
+                    if (dialog is WidgetGlobalSearchDialog) {
+                        dialog.dialog?.window?.setBackgroundDrawable(NitroBackdrop(nitro, look.backdropLayer()))
+                        return@Hook
+                    }
+                    val page = dialog.view ?: return@Hook
                     val own = page.background
                     if (own !is ColorDrawable || (own.color ushr 24) == 0xff) return@Hook
                     page.background = LayerDrawable(arrayOf(NitroBackdrop(nitro, look.backdropLayer()), own))
@@ -138,6 +159,7 @@ internal class NewThemesFix :
                 Hook {
                     val look = shown() ?: return@Hook
                     val nitro = look.nitro ?: return@Hook
+                    if (look.leavesAttr("colorTabsBackground")) return@Hook
                     val bar = it.thisObject as ViewGroup
                     bar.background = NitroBackdrop(nitro, look.layer(Surface.SIDE), bar)
                     val inner = bar.getChildAt(0) ?: return@Hook
@@ -160,8 +182,10 @@ internal class NewThemesFix :
                     val look = shown() ?: return@Hook
                     val nitro = look.nitro ?: return@Hook
                     val root = it.args[0] as View
-                    for (id in homeFrames) if (id != 0) root.findViewById<View>(id)?.background = null
-                    if (centerPanelId != 0) {
+                    // A custom theme's own colors stay: the frames' when nothing see-through is over them, the chat's.
+                    val framesStay = look.leavesAttr("colorBackgroundTertiary") && look.leavesAttr("colorBackgroundSecondary")
+                    if (!framesStay) for (id in homeFrames) if (id != 0) root.findViewById<View>(id)?.background = null
+                    if (centerPanelId != 0 && !look.leavesAttr("colorBackgroundPrimary")) {
                         root.findViewById<View>(centerPanelId)?.let { panel ->
                             panel.background = NitroBackdrop(nitro, look.backdropLayer(), panel)
                         }
@@ -175,7 +199,10 @@ internal class NewThemesFix :
                 b.p.a.b::class.java.getDeclaredMethod("setAlertBackgroundColor", Int::class.javaPrimitiveType),
                 PreHook {
                     val look = shown() ?: return@PreHook
-                    if (look.nitro != null) it.args[0] = look.color(Surface.FLOAT)
+                    // Discord fills it with this attribute.
+                    if (look.nitro != null && !look.leavesAttr("colorBackgroundTertiary")) {
+                        it.args[0] = look.color(Surface.FLOAT)
+                    }
                 },
             )
 
@@ -183,14 +210,21 @@ internal class NewThemesFix :
             NameplateFade.patch(patcher, logger)
 
             // The emoji and sticker pickers' section headers were darker bands across a Nitro gradient.
-            PickerHeaders.patch(patcher, logger) { shown()?.nitro != null }
+            PickerHeaders.patch(patcher, logger) {
+                shown()?.let { it.nitro != null && !it.leavesAttr("colorBackgroundSecondary") } == true
+            }
 
             // The chat box was drawn in the server list's color: black on black in Onyx.
-            ChatBoxLook.color = { shown()?.color(Surface.FIELD) }
+            ChatBoxLook.color = {
+                // Discord's own color for it (see [ChatBoxLook]) is the custom theme's: it shows as it is.
+                shown()?.takeIf { !it.leavesAttr("colorBackgroundSecondaryAlt") }?.color(Surface.FIELD)
+            }
             ChatBoxLook.patch(patcher, logger)
 
             // Search boxes were plain grey, and the rules screen's banner light grey, over a Nitro gradient.
-            SurfaceFills.patch(patcher, logger) { shown()?.takeIf { it.nitro != null }?.color(Surface.FIELD) }
+            SurfaceFills.patch(patcher, logger) {
+                shown()?.takeIf { it.nitro != null && !it.leavesAttr("colorInteractiveMuted") }?.color(Surface.FIELD)
+            }
         }
 
         patchIncomingThemes()
@@ -222,16 +256,45 @@ internal class NewThemesFix :
             }
         }
         loader = null
+        custom = null
         screensKey = null
         restartScreens()
     }
 
     // region the look
 
-    /** The theme in use: the Nitro theme if one is picked, else the base theme. */
+    /** The theme picked: the Nitro theme if there is one, else the base theme. */
+    private fun picked(): Look = Look(savedBase(), NitroTheme.byId(settings.getInt(NITRO_KEY, -1)))
+
+    /**
+     * The theme to show: the picked one, around what a custom theme sets. Over a custom theme's background picture
+     * there's no gradient: a Nitro theme then shows as the base theme it comes in.
+     */
     private fun look(): Look {
-        val base = savedBase()
-        return Look(base, NitroTheme.byId(settings.getInt(NITRO_KEY, -1)))
+        val picked = picked()
+        val custom = custom ?: return picked
+        val nitro = picked.nitro
+        if (nitro == null || !custom.wallpaper) return Look(picked.base, nitro, custom)
+        return Look(if (nitro.dark) BaseTheme.ASH else BaseTheme.LIGHT, null, custom)
+    }
+
+    /**
+     * The Themes plugin's custom theme changed (or it was turned on or off): makes the table fit it. Themes restarts
+     * the screens itself, right after this, and knows how to keep its own settings page open.
+     */
+    fun customThemeChanged() {
+        val now = CustomTheme.read(logger)
+        if (now?.key == custom?.key) return
+        custom = now
+        val table = loader ?: return
+        val look = look()
+        try {
+            table.use(Utils.appContext, look)
+        } catch (e: Throwable) {
+            logger.error("Couldn't load the theme's colors", e)
+        }
+        screensKey = shown()?.key
+        if (!table.swaps && table.key != look.key) askRestart("Restart to see the new theme's colors.")
     }
 
     private fun savedBase(): BaseTheme {
@@ -409,14 +472,11 @@ internal class NewThemesFix :
     private fun askRestart(message: String) {
         Utils.mainThread.postDelayed({
             val screen = OpenActivities.front()?.takeIf { !it.isFinishing && !it.isDestroyed }
-            val content = screen?.findViewById<View>(android.R.id.content)
             try {
-                if (content == null) {
+                if (screen == null) {
                     Utils.showToast(message)
                 } else {
-                    Snackbar.make(content, message, Snackbar.LENGTH_INDEFINITE)
-                        .setAction("Restart") { Utils.restartAliucord(it.context) }
-                        .show()
+                    RestartBar.show(screen, message)
                 }
             } catch (e: Throwable) {
                 logger.error("Couldn't ask to restart", e)
@@ -447,7 +507,7 @@ internal class NewThemesFix :
     private fun addPicker(page: WidgetSettingsAppearance, root: View) {
         val light = root.findViewById<View>(Utils.getResId("settings_appearance_theme_light_radio", "id")) ?: return
         val parent = light.parent as? ViewGroup ?: return
-        val look = look()
+        val look = picked()
         val picker = ThemePicker(root.context, if (look.nitro == null) look.base else null, look.nitro, loader != null) { base, nitro ->
             pick(base, nitro, page)
         }.build()
@@ -456,14 +516,14 @@ internal class NewThemesFix :
     }
 
     private fun pick(base: BaseTheme?, nitro: NitroTheme?, page: WidgetSettingsAppearance) {
-        val before = look().key
+        val before = picked().key
         if (nitro != null) {
             settings.setInt(NITRO_KEY, nitro.id)
         } else if (base != null) {
             settings.setInt(NITRO_KEY, -1)
             settings.setString(BASE_KEY, base.name)
         }
-        val look = look()
+        val look = picked()
         if (look.key == before) return
         refresh()
         page.context?.let { Utils.showToast(it.getString(Utils.getResId("theme_updated", "string"))) }
@@ -546,10 +606,10 @@ internal class NewThemesFix :
      * with Nitro: without it, the one picked on this device stays).
      */
     private fun accountChanged(base: BaseTheme, nitro: NitroTheme?, hasPreset: Boolean) {
-        val before = look().key
+        val before = picked().key
         settings.setString(BASE_KEY, base.name)
         if (hasPreset && hasNitro()) settings.setInt(NITRO_KEY, nitro?.id ?: -1)
-        if (look().key != before) Utils.mainThread.post { if (running) refresh() }
+        if (picked().key != before) Utils.mainThread.post { if (running) refresh() }
     }
 
     /**

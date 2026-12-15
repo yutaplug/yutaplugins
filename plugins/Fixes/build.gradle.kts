@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.25"
+version = "1.2.26"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,21 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.26
+        * New backport, Unread pins: a blue dot on the Pins button, above the member list, when a channel has pinned messages you haven't seen yet, like newer Discord. Opening the pins clears it, on your other devices too
+        * New backport, New member badge: a green flower next to the name, in chat, of people who joined the server in the last 7 days, like newer Discord. Tap it to see what it means. Replaces the NewMemberBadge plugin
+        * New themes works together with the Themes plugin (1.0.11 or later) instead of staying off: your custom theme's colors and background win, and New themes colors the rest, so an accent, icon or font theme can be used with Ash, Onyx or a Nitro gradient. With a custom background picture, the Nitro gradient isn't shown. It still stays off while the Themer plugin or an older Themes is enabled
+        * Forms: bots' forms that ask for files work now. Choose files from your phone, up to the number the bot allows, and take one out with its X
+        * New themes: with a Nitro theme, the quick switcher ("Where would you like to go?") has a background again instead of showing the screen behind it
+        * Friend nicknames: they show in the member list of DMs and group DMs too
+        * Larger group DMs: the Nitro icon next to the member count no longer shows in a DM with one person, only in groups
+        * Member since: the Discord logo is a muted grey like newer Discord, instead of white like the dates
+        * Every "Restart now?" bar (from Fixes, its GitHub updater, other plugins and Aliucord itself) shows above the bottom tabs instead of covering them
+        * Whole message presses: the message lights up as one piece, instead of each part playing its own animation. Short taps light it up too, and so does touching an embed's title, text or image, or an attached image or video
+        * New Essential fix, Emoji and sticker server icons: scrolling the row of server icons at the bottom of the emoji and sticker pickers no longer closes the picker when your swipe is a bit slanted
+        * New Essential fix, Reply previews: replies to a GIF, an image or video link, or a forward of one say "Tap to see attachment" above them instead of nothing
+        * Silent typing and Voice messages: with the button set to hide while typing, or the microphone inside the chat box, the empty chat box no longer stays scrolled, with its hint cut off or out of sight, after sending a message longer than 5 lines
+
         # 1.2.25
         * Joining a server that asks you to agree to its rules first no longer fails with "Oops! Looks like that didn't work"
         * New themes: with a Nitro theme, search boxes (chat search, member lists, sharing invites and others) are tinted like the chat box instead of plain grey, and the email banner on a server's rules screen is no longer light grey

@@ -35,7 +35,8 @@ internal interface LookTable {
 
 internal object LookTables {
     /**
-     * [look]'s table: Discord's background colors (the dark or light ones) and the attributes' style as [style]. With
+     * [look]'s table: Discord's background colors (the dark or light ones) and the attributes' style as [style], but
+     * for those a custom theme sets: they stay Discord's, which is what the Themes plugin looks for. With
      * an [sdkVersion], every entry is in that configuration only.
      */
     fun build(look: Look, style: Int, sdkVersion: Int, logger: Logger): ByteArray {
@@ -51,10 +52,12 @@ internal object LookTables {
         for (surface in Surface.values()) {
             val value = table.color(look.color(surface))
             for (name in if (look.dark) surface.darkColors else surface.lightColors) {
+                if (look.leavesColor(name)) continue
                 val id = Utils.getResId(name, "color")
                 if (id != 0) table.put(id, name, value) else logger.warn("No color $name")
             }
             for (name in surface.attrs) {
+                if (look.leavesAttr(name)) continue
                 val id = Utils.getResId(name, "attr")
                 if (id != 0) items.add(id to value) else logger.warn("No attribute $name")
             }

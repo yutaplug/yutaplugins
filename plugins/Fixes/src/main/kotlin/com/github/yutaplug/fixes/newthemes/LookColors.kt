@@ -1,11 +1,20 @@
 package com.github.yutaplug.fixes.newthemes
 
-/** What the app is drawn in: a base theme, or a Nitro theme ([nitro]) drawn over the base it comes in. */
-internal class Look(val base: BaseTheme, val nitro: NitroTheme?) {
+/**
+ * What the app is drawn in: a base theme, or a Nitro theme ([nitro]) drawn over the base it comes in. What the Themes
+ * plugin's custom theme sets ([custom]) is left to it.
+ */
+internal class Look(val base: BaseTheme, val nitro: NitroTheme?, private val custom: CustomTheme? = null) {
     /** Whether Discord's dark theme (rather than its light one) is under it. */
     val dark: Boolean get() = nitro?.dark ?: base.dark
 
-    val key: String get() = base.name + "/" + (nitro?.id ?: -1)
+    val key: String = base.name + "/" + (nitro?.id ?: -1) + (custom?.let { "/" + it.key } ?: "")
+
+    /** Whether the custom theme recolors the color resource [name]. */
+    fun leavesColor(name: String): Boolean = custom?.setsColor(name) == true
+
+    /** Whether the theme attribute [name] shows the custom theme's color. */
+    fun leavesAttr(name: String): Boolean = custom?.setsAttr(name, this) == true
 
     /**
      * The layer drawn over a Nitro theme's gradient behind every window and sheet: the chat's (newer Discord's

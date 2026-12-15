@@ -1,8 +1,11 @@
-version = "1.0.10"
+version = "1.0.11"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.11
+        * Works together with the New themes option of the Fixes plugin (1.2.26 or later): your theme's colors and background win, and New themes colors the rest, so an accent, icon or font theme can be used with Ash, Onyx or a Nitro gradient.
+
         # 1.0.10
         * Turning Themes on, or enabling a theme, says what to do when the app isn't themed right (often after switching from the Themer plugin): force stop the app and clear its cache. It has a "Don't ask again" button.
 

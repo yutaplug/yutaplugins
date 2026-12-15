@@ -21,6 +21,7 @@ import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.ThemeUi
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import java.text.DateFormat
@@ -276,7 +277,8 @@ internal class MemberSinceFix :
         val iconSize = dp(ctx, 16)
         val logo = ImageView(ctx).apply {
             discordLogo(ctx)?.mutate()?.let {
-                it.setColorFilter(primary.defaultColor, PorterDuff.Mode.SRC_IN)
+                // Dimmer than the dates, like newer Discord: the dates' color is white in the dark themes.
+                it.setColorFilter(ThemeUi.color(ctx, "colorTextMuted", primary.defaultColor), PorterDuff.Mode.SRC_IN)
                 setImageDrawable(it)
             }
         }

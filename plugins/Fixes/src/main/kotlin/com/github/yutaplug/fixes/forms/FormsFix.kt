@@ -21,22 +21,26 @@ import java.util.IdentityHashMap
 
 /**
  * Forms (the modals bots open, e.g. after a button): 126.21 only knows forms made of text boxes in action rows. Current
- * forms wrap each field in a label, with a description, and add selects, radio buttons, checkboxes and text, so
+ * forms wrap each field in a label, with a description, and add selects, radio buttons, checkboxes, files and text, so
  * 126.21 showed an empty form, or none of the new fields.
  * - The new parts are kept when the form arrives ([RawComponents]).
  * - The form screen is filled with [FormFields] instead (126.21's own form field and settings rows).
  * - The answers are sent in the current shape (each field inside its label), through Discord's own sending step,
- *   so the form still closes when the bot answers and shows Discord's error when it doesn't.
+ *   so the form still closes when the bot answers and shows Discord's error when it doesn't. Files are uploaded
+ *   right before ([FormFiles]).
  */
 internal class FormsFix :
     Fix(
         "Forms",
         "Forms",
         "Shows the forms bots open in the current format: fields with labels and descriptions, choices, " +
-            "radio buttons, checkboxes and text, like newer Discord.",
+            "radio buttons, checkboxes, file uploads and text, like newer Discord.",
     ) {
+    /** A form's answers, and the files they refer to by their place in the list. */
+    private class Submission(val answers: JSONArray, val files: List<FormFile>)
+
     /** The answers of forms being sent, by form, for the sending step to pick up. */
-    private val pending: MutableMap<InteractionModalCreate, JSONArray> = Collections.synchronizedMap(IdentityHashMap())
+    private val pending: MutableMap<InteractionModalCreate, Submission> = Collections.synchronizedMap(IdentityHashMap())
 
     override fun start(context: Context) {
         RawComponents.use(this)
@@ -72,7 +76,7 @@ internal class FormsFix :
         val binding = ModalComponent.`access$getBinding$p`(screen)
         val container = binding.c
         container.removeAllViews()
-        val form = FormFields(screen.requireContext(), container)
+        val form = FormFields(screen.requireActivity(), container)
         for (component in components) form.add(component)
 
         binding.f.setOnClickListener {
@@ -81,7 +85,8 @@ internal class FormsFix :
                 Utils.showToast(problem)
                 return@setOnClickListener
             }
-            pending[modal] = form.answers()
+            val answers = form.answers()
+            pending[modal] = Submission(answers, form.files())
             binding.d.visibility = View.GONE
             binding.f.isEnabled = false
             StoreStream.getInteractions().sendModalInteraction(
@@ -117,7 +122,7 @@ internal class FormsFix :
             invoke,
             InsteadHook { call ->
                 val modal = modalField.get(call.thisObject) as InteractionModalCreate
-                val answers = pending.remove(modal)
+                val submission = pending.remove(modal)
                     ?: return@InsteadHook XposedBridge.invokeOriginalMethod(call.method, call.thisObject, call.args)
                 val sent = sentField.get(call.thisObject) as StoreApplicationInteractions.SentInteraction
                 val nonce = nonceField.getLong(call.thisObject)
@@ -130,19 +135,32 @@ internal class FormsFix :
                     .put("nonce", nonce.toString())
                     .put(
                         "data",
-                        JSONObject().put("id", modal.id.toString()).put("custom_id", modal.c()).put("components", answers),
+                        JSONObject()
+                            .put("id", modal.id.toString())
+                            .put("custom_id", modal.c())
+                            .put("components", submission.answers),
                     )
                 sent.guildId?.let { body.put("guild_id", it.toString()) }
                 val onNext = nextField.get(call.thisObject)
                 val onError = errorField.get(call.thisObject)
-                Utils.threadPool.execute { send(body, nonce, onNext, onError) }
+                val channelId = sent.channelId
+                Utils.threadPool.execute { send(body, channelId, submission.files, nonce, onNext, onError) }
                 null
             },
         )
     }
 
-    private fun send(body: JSONObject, nonce: Long, onNext: Any, onError: Any) {
+    private fun send(body: JSONObject, channelId: Long, files: List<FormFile>, nonce: Long, onNext: Any, onError: Any) {
         val ok = try {
+            if (files.isNotEmpty()) {
+                try {
+                    body.getJSONObject("data").put("attachments", FormFiles.upload(Utils.appContext, channelId, files))
+                } catch (e: Throwable) {
+                    // Discord's error box in the form only says that it wasn't sent.
+                    Utils.showToast("Files not uploaded: ${e.message}", true)
+                    throw e
+                }
+            }
             val request = Http.Request.newDiscordRNRequest("/interactions", "POST")
             try {
                 request.setRequestTimeout(15_000)

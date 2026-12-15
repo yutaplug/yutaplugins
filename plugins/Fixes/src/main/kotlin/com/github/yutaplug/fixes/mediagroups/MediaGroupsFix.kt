@@ -60,7 +60,7 @@ internal class MediaGroupsFix :
                 } catch (e: Throwable) {
                     logger.error("Couldn't draw a media group", e)
                     // The row is reused for other messages: a grid left showing would cover their media.
-                    row.itemView.findViewWithTag<View>(GRID_TAG)?.visibility = View.GONE
+                    row.itemView.findViewWithTag<View>(MediaGrid.TAG)?.visibility = View.GONE
                 }
             },
         )
@@ -87,7 +87,7 @@ internal class MediaGroupsFix :
         Utils.mainThread.post {
             val lists = HashSet<RecyclerView>()
             for (row in rows) {
-                val grid = row.findViewWithTag<View>(GRID_TAG) ?: continue
+                val grid = row.findViewWithTag<View>(MediaGrid.TAG) ?: continue
                 row.removeView(grid)
                 (row.parent as? RecyclerView)?.let { lists.add(it) }
             }
@@ -122,7 +122,7 @@ internal class MediaGroupsFix :
     private fun configureRow(root: View, entry: AttachmentEntry) {
         val layout = root as? ConstraintLayout ?: return
         val inline = layout.findViewById<InlineMediaView>(Utils.getResId("chat_list_item_attachment_inline_media", "id")) ?: return
-        var grid = layout.findViewWithTag<FrameLayout>(GRID_TAG)
+        var grid = layout.findViewWithTag<FrameLayout>(MediaGrid.TAG)
         val media = if (inlineMedia()) MediaGrid.mediaOf(entry.message) else emptyList()
         if (media.size < 2 || media[0].attachment.f() != entry.attachment.f()) {
             grid?.visibility = View.GONE
@@ -140,7 +140,7 @@ internal class MediaGroupsFix :
 
         if (grid == null) {
             grid = FrameLayout(layout.context).apply {
-                tag = GRID_TAG
+                tag = MediaGrid.TAG
                 id = View.generateViewId()
             }
             // Placed where Discord's inline media goes, with its margins. The copy keeps the media's own layout widget
@@ -182,6 +182,5 @@ internal class MediaGroupsFix :
     }
 
     private companion object {
-        const val GRID_TAG = "fixes.mediaGroup"
     }
 }

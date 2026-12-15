@@ -3,7 +3,6 @@ package com.github.yutaplug.fixes.updater
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.view.View
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import com.aliucord.Logger
@@ -13,7 +12,7 @@ import com.aliucord.api.SettingsAPI
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.utils.ChangelogUtils
 import com.github.yutaplug.fixes.OpenActivities
-import com.google.android.material.snackbar.Snackbar
+import com.github.yutaplug.fixes.RestartBar
 import com.lytefast.flexinput.R
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
@@ -264,15 +263,12 @@ internal object Updater {
         var c = context
         while (c is ContextWrapper && c !is Activity) c = c.baseContext
         val activity = (c as? Activity)?.takeIf { !it.isFinishing && !it.isDestroyed } ?: OpenActivities.front()
-        val view = activity?.findViewById<View>(android.R.id.content)
-        if (view == null) {
+        if (activity == null) {
             Utils.showToast("Updates installed. Restart to start using them.")
             return
         }
         try {
-            Snackbar.make(view, "Updates installed. Restart now?", Snackbar.LENGTH_INDEFINITE)
-                .setAction("Restart") { Utils.restartAliucord(it.context) }
-                .show()
+            RestartBar.show(activity, "Updates installed. Restart now?")
         } catch (e: Throwable) {
             logger.error("Could not show the restart bar", e)
             Utils.showToast("Updates installed. Restart to start using them.")

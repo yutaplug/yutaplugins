@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import androidx.lifecycle.Lifecycle
+import com.aliucord.PluginManager
 import com.aliucord.Utils
 import com.aliucord.annotations.AliucordPlugin
 import com.aliucord.entities.Plugin
@@ -34,6 +35,11 @@ class Themes : Plugin() {
     @Volatile
     private var generation = 0
 
+    /** The first build of the theme, until [start] applies it: Fixes starts earlier and can ask for it ([themedParts]). */
+    private var initial: ThemeState? = null
+    private var started = false
+    private var stopped = false
+
     init {
         settingsTab = SettingsTab(ThemesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
@@ -41,9 +47,8 @@ class Themes : Plugin() {
     override fun start(context: Context) {
         ColorEngine.skippedHooks.clear()
         ColorEngine.fallbackHooks.clear()
-        ThemeStore.settings = settings
-        ThemeStore.loadThemes()
-        ThemeStore.importThemer()
+        stopped = false
+        val first = loadInitial()
         if (isThemerActive()) {
             Utils.showToast("Themes: disable the old Themer plugin, both can't run at once", true)
         }
@@ -59,7 +64,6 @@ class Themes : Plugin() {
         patchColorPicker()
 
         val system = StoreStream.getUserSettingsSystem()
-        currentTheme = system.theme
         // Discord recreates the activity itself on a theme change; only the mappings must follow.
         subscription = system.observeSettings(false).subscribe {
             val theme = this.theme
@@ -90,11 +94,16 @@ class Themes : Plugin() {
             },
         )
 
-        if (ThemeStore.randomizeOnStart) {
-            ThemeStore.pickRandom { !DeadThemes.uses(it) }?.let { Utils.showToast("Random theme: ${it.name}") }
-        }
         handleDeadThemes(ThemeStore.enabledThemes())
-        val initial = resolve(download = false)
+        // Discord's theme can have changed since Fixes asked for the first build.
+        val initial = if (currentTheme == system.theme) {
+            first
+        } else {
+            currentTheme = system.theme
+            resolve(download = false)
+        }
+        this.initial = null
+        started = true
         apply(initial, recreate = false)
         // Plugins usually start before Discord inflates its views. When enabled later, the open
         // screen was drawn without the theme and must be rebuilt. Only peek at the window: building
@@ -117,6 +126,51 @@ class Themes : Plugin() {
         }
     }
 
+    /** Loads the themes and builds the first state, once per start. */
+    private fun loadInitial(): ThemeState {
+        initial?.let { return it }
+        ThemeStore.settings = settings
+        ThemeStore.loadThemes()
+        ThemeStore.importThemer()
+        currentTheme = StoreStream.getUserSettingsSystem().theme
+        if (ThemeStore.randomizeOnStart) {
+            ThemeStore.pickRandom { !DeadThemes.uses(it) }?.let { Utils.showToast("Random theme: ${it.name}") }
+        }
+        return resolve(download = false).also { initial = it }
+    }
+
+    /**
+     * For Fixes' New themes (called by name, on the main thread): which of these color resources are swapped by value
+     * ("colors"), which of these theme attributes are set ("attrs"), and whether a background is shown ("wallpaper").
+     * New themes leaves those alone. Null when Themes is off. Fixes starts first, so this can come before [start].
+     */
+    @Suppress("unused")
+    fun themedParts(colorIds: IntArray, attrIds: IntArray): Bundle? {
+        if (stopped) return null
+        val state = if (started) ColorEngine.state else loadInitial()
+        val answer = Bundle()
+        if (state.valueMap.size() != 0) {
+            val originals = OriginalColors.valuesOf(Utils.appContext, colorIds)
+            answer.putBooleanArray("colors", BooleanArray(colorIds.size) { i -> originals[i]?.let { state.mapValue(it) } != null })
+        }
+        answer.putBooleanArray("attrs", BooleanArray(attrIds.size) { i -> state.attr(attrIds[i]) != null })
+        answer.putBoolean("wallpaper", state.hasBackground && ThemeStore.transparencyMode != TransparencyMode.NONE)
+        return answer
+    }
+
+    /** Tells Fixes' New themes (1.2.26 and later) to ask [themedParts] again. */
+    private fun tellFixes() {
+        val fixes = PluginManager.plugins["Fixes"] ?: return
+        if (!PluginManager.isPluginEnabled("Fixes")) return
+        try {
+            fixes.javaClass.getMethod("customThemeChanged").invoke(fixes)
+        } catch (_: NoSuchMethodException) {
+            // An older Fixes: its New themes stays off while Themes is on.
+        } catch (error: Throwable) {
+            logger.error("Couldn't tell Fixes about the theme", error)
+        }
+    }
+
     /** Set when Themes was turned on while the app was open, until [CacheWarning] could be shown. */
     private var cacheWarningPending = false
 
@@ -133,12 +187,16 @@ class Themes : Plugin() {
 
     override fun stop(context: Context) {
         generation++
+        started = false
+        stopped = true
+        initial = null
         subscription?.unsubscribe()
         subscription = null
         patcher.unpatchAll()
         colorsInstalled = false
         iconsInstalled = false
         ColorEngine.state = ThemeState.EMPTY
+        tellFixes()
         ColorEngine.clearCaches(context.resources)
         currentActivity()?.let { activity ->
             ColorEngine.clearCaches(activity.resources)
@@ -203,6 +261,7 @@ class Themes : Plugin() {
             iconsInstalled = true
         }
         ColorEngine.state = state
+        tellFixes()
         appliedVersion++
         ColorEngine.clearCaches(Utils.appContext.resources)
         val activity = currentActivity() ?: return

@@ -13,6 +13,7 @@ import com.aliucord.Utils
 import com.aliucord.api.GatewayAPI
 import com.aliucord.fragments.InputDialog
 import com.aliucord.patcher.Hook
+import com.aliucord.patcher.PreHook
 import com.aliucord.utils.SerializedName
 import com.discord.api.channel.Channel
 import com.discord.api.channel.ChannelUtils
@@ -23,6 +24,8 @@ import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemPrivate
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListAdapter
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHolderMember
 import com.discord.widgets.friends.FriendsListViewModel
 import com.discord.widgets.friends.WidgetFriendsListAdapter
 import com.github.yutaplug.fixes.Fix
@@ -35,8 +38,8 @@ import com.discord.models.user.User as ModelUser
 
 /**
  * Friend nicknames, like newer Discord: a name only you see for a friend, saved to your account (the relationship's
- * `nickname`), so it matches the official apps. It's shown instead of their name in DMs, group DMs, the DM list and
- * the friends list (servers keep showing server nicknames and names), and set from "Edit Friend Nickname" in the
+ * `nickname`), so it matches the official apps. It's shown instead of their name in DMs, group DMs, their member lists,
+ * the DM list and the friends list (servers keep showing server nicknames and names), and set from "Edit Friend Nickname" in the
  * ⋮ menu of a friend's profile.
  */
 internal class FriendNicknamesFix :
@@ -329,6 +332,25 @@ internal class FriendNicknamesFix :
                 val nickname = nicknameOf(friend.user.id) ?: return@Hook
                 (call.thisObject as WidgetFriendsListAdapter.ItemUser).itemView
                     .findViewById<TextView>(Utils.getResId("friends_list_item_name", "id"))?.text = nickname
+            },
+        )
+        // The member list of a DM or group DM (its members have no server). The row is given a copy with the nickname
+        // before it's drawn, so Profile effects styles the nickname like any name.
+        patcher.patch(
+            ChannelMembersListViewHolderMember::class.java.getDeclaredMethod(
+                "bind",
+                ChannelMembersListAdapter.Item.Member::class.java,
+                Function0::class.java,
+            ),
+            PreHook { call ->
+                val member = call.args[0] as ChannelMembersListAdapter.Item.Member
+                if (member.guildId != null) return@PreHook
+                val nickname = nicknameOf(member.userId) ?: return@PreHook
+                call.args[0] = ChannelMembersListAdapter.Item.Member(
+                    member.userId, null, nickname, member.isBot, member.tagText, member.tagVerified, member.presence,
+                    member.color, member.avatarUrl, member.showOwnerIndicator, member.premiumSince,
+                    member.isApplicationStreaming, member.canDisplayStatusEmoji, member.userFlags,
+                )
             },
         )
     }

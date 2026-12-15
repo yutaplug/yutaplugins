@@ -170,6 +170,10 @@ import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
+import com.github.yutaplug.fixes.newmember.NewMemberBadgeFix
+import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
+import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
+import com.github.yutaplug.fixes.unreadpins.UnreadPinsFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
@@ -200,6 +204,7 @@ class Fixes : Plugin() {
         ArchivedThreadsFix(),
         ThreadPermissionsFix(),
         MentionedUsersFix(),
+        ReplyPreviewFix(),
         ClearedSearchHistory(),
         ServerSheetLayout(),
         NicknameWithoutNitro(),
@@ -216,6 +221,7 @@ class Fixes : Plugin() {
         GifTileStatesFix(),
         KlipySearchLabelFix(),
         StickerPickerAnimationFix(),
+        PickerIconBarFix(),
         MediaPermissionFix(),
         AttachmentPreviewFix(),
         VideoDecoderFix(),
@@ -299,6 +305,8 @@ class Fixes : Plugin() {
         ProfileStylesFix(),
         EnhancedRoleColorsFix(),
         MemberSinceFix(),
+        NewMemberBadgeFix(),
+        UnreadPinsFix(),
         ProfileBoardFix(),
         LargerGroupsFix(),
         NewThemesFix(),
@@ -405,6 +413,7 @@ class Fixes : Plugin() {
         copyMediaMerged()
         ImageLoadLog.patch(patcher)
         GuildListDrag.patch(patcher)
+        RestartBar.patch(patcher)
         followConflicts()
 
         // A fix never runs next to the plugin it replaces, so the two don't patch the same things. A plugin is
@@ -456,6 +465,13 @@ class Fixes : Plugin() {
         if (fix.conflictsWith.isEmpty()) return emptyList()
         val enabled = LegacyPlugins.enabled(fix.conflictsWith)
         return fix.conflictsWith.filter { it in enabled }
+    }
+
+    /** Called by the Themes plugin (by name) when what its custom themes set changed, before it restarts the screens. */
+    @Suppress("unused")
+    fun customThemeChanged() {
+        if (!running) return
+        for (fix in fixes) if (fix is NewThemesFix && fix.started) fix.customThemeChanged()
     }
 
     /**
