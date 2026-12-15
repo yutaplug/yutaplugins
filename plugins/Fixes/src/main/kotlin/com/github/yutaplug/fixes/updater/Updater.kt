@@ -311,7 +311,8 @@ internal object Updater {
             var media: String? = null
             for (update in updates) {
                 val text = if (update.isCore) {
-                    CoreBuilds.changelog(update.from.takeIf { it.isNotEmpty() }, update.to, logger)
+                    // On its own, the whole changelog; among other updates, only what this one changed.
+                    CoreBuilds.changelog(update.from.takeIf { !single && it.isNotEmpty() }, update.to, logger)
                 } else {
                     update.changelog ?: "* No changelog was published for this version."
                 }
@@ -320,7 +321,8 @@ internal object Updater {
                     media = update.media
                 } else {
                     body.append("# ").append(update.name).append(' ').append(update.to)
-                    if (!update.isCore) ReleaseDates.dateOf(update.name, update.to)?.let { body.append(" · ").append(it) }
+                    val date = if (update.isCore) CoreBuilds.dateIn(text, update.to) else ReleaseDates.dateOf(update.name, update.to)
+                    date?.let { body.append(" · ").append(it) }
                     body.append('\n')
                     body.append(bulletsOnly(text)).append("\n\n")
                 }

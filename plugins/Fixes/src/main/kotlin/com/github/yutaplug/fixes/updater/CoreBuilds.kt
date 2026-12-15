@@ -1,6 +1,9 @@
 package com.github.yutaplug.fixes.updater
 
 import com.aliucord.Logger
+import java.text.ParseException
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.regex.Pattern
 
 /** Aliucord's own builds, from the `builds` branch of Aliucord/Aliucord on GitHub. */
@@ -16,6 +19,9 @@ internal object CoreBuilds {
     private val NEWLINE = Pattern.compile("\\r?\\n")
     private val VERSION_HEADER = Pattern.compile("^#{2,4}\\s*v?(\\d+(?:\\.\\d+){1,2})\\b.*$")
 
+    /** The date that ends a version's header, like `- December 15, 2026`. */
+    private val HEADER_DATE = Pattern.compile("-\\s*(\\p{L}+ \\d{1,2}, \\d{4})$")
+
     /** Whether Aliucord is loading a custom core pushed by a developer, which must not be replaced. */
     fun isCustomCoreLoaded(): Boolean = try {
         val updater = Class.forName("com.aliucord.updater.CoreUpdater")
@@ -25,7 +31,7 @@ internal object CoreBuilds {
     }
 
     /**
-     * Aliucord's changes after [from] up to [to] (only [to]'s own if [from] is null), from the
+     * Aliucord's changes after [from] up to [to] (every version up to [to] if [from] is null), from the
      * `# Changelog` section of the documentation site, with a warning if [to] isn't listed there yet.
      */
     fun changelog(from: String?, to: String, logger: Logger): String = try {
@@ -35,7 +41,12 @@ internal object CoreBuilds {
         "# Aliucord $to\n* Couldn't load the changelog. Tap the icon below to open it in your browser."
     }
 
+    /** The date next to [version] in a [changelog] made here, or null if it has none. */
+    fun dateIn(changelog: String, version: String): String? = NEWLINE.split(changelog)
+        .firstOrNull { it.startsWith("# $version · ") }?.substringAfter(" · ")
+
     private fun buildChangelog(from: String?, to: String, page: String): String {
+        val dates = HashMap<String, String>()
         // version -> its bullet points, newest first, as listed on the page.
         val versions = LinkedHashMap<String, MutableList<String>>()
         var inChangelog = false
@@ -50,7 +61,10 @@ internal object CoreBuilds {
             if (!inChangelog) continue
             val m = VERSION_HEADER.matcher(line)
             if (m.matches()) {
-                current = versions.getOrPut(m.group(1)!!) { ArrayList() }
+                val version = m.group(1)!!
+                current = versions.getOrPut(version) { ArrayList() }
+                val date = HEADER_DATE.matcher(line)
+                if (date.find()) dates[version] = localDate(date.group(1)!!)
                 continue
             }
             if (current != null && (line.startsWith("- ") || line.startsWith("* "))) {
@@ -61,11 +75,7 @@ internal object CoreBuilds {
 
         val newestListed = versions.keys.firstOrNull { Versions.parse(it) != null }
         val included = versions.filterKeys { version ->
-            if (from == null) {
-                Versions.parse(version) == Versions.parse(to)
-            } else {
-                Versions.newer(version, from) && !Versions.newer(version, to)
-            }
+            (from == null || Versions.newer(version, from)) && !Versions.newer(version, to)
         }
         return buildString {
             if (Versions.newer(to, newestListed)) {
@@ -74,11 +84,21 @@ internal object CoreBuilds {
                 append(if (included.isEmpty()) ", so its changes aren't listed.\n\n" else ". Only older changes are listed below.\n\n")
             }
             for ((version, lines) in included) {
-                append("# ").append(version).append('\n')
+                append("# ").append(version)
+                dates[version]?.let { append(" · ").append(it) }
+                append('\n')
                 if (lines.isEmpty()) append("* No user-facing changes.\n")
                 for (line in lines) append("* ").append(line).append('\n')
                 append('\n')
             }
         }.trim()
+    }
+
+    /** The page's [date] written the way plugins' release dates are, or as it is if it can't be read. */
+    private fun localDate(date: String): String = try {
+        // Read in the phone's time zone, which it is also shown in, so the day stays the same.
+        ReleaseDates.format(SimpleDateFormat("MMMM d, yyyy", Locale.US).parse(date)!!.time)
+    } catch (_: ParseException) {
+        date
     }
 }

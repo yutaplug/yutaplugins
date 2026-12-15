@@ -238,8 +238,7 @@ class UpdaterPage : SettingsPage() {
         val latest = core?.latestVersion ?: result?.latestCore ?: Versions.core
         buttons.add(
             UpdaterUi.button(context, "What's new", Kind.SECONDARY) {
-                val from = if (core != null) core.currentVersion else null
-                Updater.showChangelog(it.context, listOf(Installed(true, Installed.CORE_NAME, from ?: "", latest, null, null, null)))
+                Updater.showChangelog(it.context, listOf(Installed(true, Installed.CORE_NAME, core?.currentVersion ?: "", latest, null, null, null)))
             },
         )
         when {

@@ -166,7 +166,7 @@ internal object ReleaseDates {
         settings.setString(KEY, all.toString())
     }
 
-    private fun format(time: Long): String = DateUtils.formatDateTime(
+    fun format(time: Long): String = DateUtils.formatDateTime(
         Utils.appContext,
         time,
         DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_SHOW_YEAR or DateUtils.FORMAT_ABBREV_MONTH,
