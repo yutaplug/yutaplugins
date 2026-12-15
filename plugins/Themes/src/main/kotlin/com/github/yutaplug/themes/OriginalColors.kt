@@ -31,7 +31,12 @@ internal object OriginalColors {
         val resources = runCatching { untouched(context) }
             .onFailure { logger.warn("Themes: couldn't open Discord's own colors (${it.message})") }
             .getOrNull() ?: context.resources
-        val theme = resources.newTheme().apply { applyStyle(context.applicationInfo.theme, true) }
+        // Not Discord's theme: an application context has Android's default one, so selectors made of Discord's theme
+        // attributes never had a value in Themer's table. With one, they take the names of the colors they point to
+        // (switch_thumb_color that of primary_dark_300), and a theme setting those colors no longer changes them.
+        val theme = resources.newTheme().apply {
+            applyStyle(android.R.style.Theme_DeviceDefault_Light_DarkActionBar, true)
+        }
         return block { id ->
             runCatching {
                 @Suppress("DEPRECATION")

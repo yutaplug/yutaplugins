@@ -53,7 +53,7 @@ internal object CanonicalColors {
         val info = context.packageManager.getPackageInfo(context.packageName, 0)
         val version = if (Build.VERSION.SDK_INT >= 28) info.longVersionCode else info.versionCode.toLong()
         val dir = File(context.cacheDir, "Themes-Cache").apply { mkdirs() }
-        // "original": earlier tables could hold the colors of Fixes' New themes.
-        return File(dir, "colors-original-$version-${info.lastUpdateTime}.tsv")
+        // "names": earlier tables could hold the colors of Fixes' New themes, or the wrong names (1.0.11).
+        return File(dir, "colors-names-$version-${info.lastUpdateTime}.tsv")
     }
 }

@@ -1,8 +1,11 @@
-version = "1.0.11"
+version = "1.0.12"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.12
+        * Fix accent colors and icon colors from themes not being applied in many places, like the settings icons, since 1.0.11.
+
         # 1.0.11
         * Works together with the New themes option of the Fixes plugin (1.2.26 or later): your theme's colors and background win, and New themes colors the rest, so an accent, icon or font theme can be used with Ash, Onyx or a Nitro gradient.
 
