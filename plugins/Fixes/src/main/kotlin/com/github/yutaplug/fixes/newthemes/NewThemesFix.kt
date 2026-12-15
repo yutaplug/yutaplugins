@@ -322,6 +322,10 @@ internal class NewThemesFix :
             // Android 10 and older: another look is loaded, and Discord's own theme stays until the app restarts.
             if (loader.key != look.key) return
             loader.attach(activity.resources)
+            // Adding a loader makes Android build the screen's resources again, in the phone's language instead of the
+            // one Discord just gave them in onCreate. With a right-to-left phone language and Discord in a
+            // left-to-right one, the home screen's panels were then made mirrored, and swiped the wrong way.
+            (activity as? AppActivity)?.b(StoreStream.getUserSettingsSystem().locale, false)
             if (loader.styleId != 0) activity.theme.applyStyle(loader.styleId, true)
             look.nitro?.let { activity.window?.setBackgroundDrawable(NitroBackdrop(it, look.backdropLayer())) }
         } catch (e: Throwable) {

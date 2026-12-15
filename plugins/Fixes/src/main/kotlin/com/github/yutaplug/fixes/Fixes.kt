@@ -59,6 +59,7 @@ import com.github.yutaplug.fixes.messagepress.MessagePressFix
 import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
 import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
 import com.github.yutaplug.fixes.layout.HideCallButtonsFix
+import com.github.yutaplug.fixes.layout.HideCallLogsFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideChannelBannerFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
@@ -354,6 +355,7 @@ class Fixes : Plugin() {
         HideDmSearchFix(),
         HideChannelBannerFix(),
         HideCallButtonsFix(),
+        HideCallLogsFix(),
         HideModActionsFix(),
         HideNoteFix(),
         HideOwnerCrownFix(),

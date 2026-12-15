@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.26"
+version = "1.2.27"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.27
+        * Swiping left opens the member list again, and swiping right the channels, when your phone is in a right-to-left language (Arabic, Hebrew, Persian...) and Discord in a left-to-right one. With New themes on, the swipes could be the wrong way around
+        * New themes: screens no longer open in your phone's language when Discord is set to another one
+        * New Layout option, Hide call logs (under Hide elements): hides the messages about ended and missed calls in DMs and group DMs. A call that's still going keeps its message, so you can join it
+
         # 1.2.26
         * New backport, Unread pins: a blue dot on the Pins button, above the member list, when a channel has pinned messages you haven't seen yet, like newer Discord. Opening the pins clears it, on your other devices too
         * New backport, New member badge: a green flower next to the name, in chat, of people who joined the server in the last 7 days, like newer Discord. Tap it to see what it means. Replaces the NewMemberBadge plugin
