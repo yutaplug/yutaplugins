@@ -153,7 +153,8 @@ internal class TypingMarkdownFix :
                 TypedMarkdown.Style.UNDERLINE -> arrayOf(Underline())
                 TypedMarkdown.Style.STRIKE -> arrayOf(Strike())
                 TypedMarkdown.Style.SPOILER -> arrayOf(Shade(spoilerBox, box))
-                TypedMarkdown.Style.CODE -> arrayOf(Mono(), Shade(codeBox, box))
+                // The size Discord gives code in sent messages, inline and in blocks.
+                TypedMarkdown.Style.CODE -> arrayOf(Mono(), Size(0.85f), Shade(codeBox, box))
                 TypedMarkdown.Style.SYNTAX -> arrayOf(Tint(faded))
                 TypedMarkdown.Style.HEADING_1 -> arrayOf(Bold(), Size(1.25f))
                 TypedMarkdown.Style.HEADING_2 -> arrayOf(Bold(), Size(1.15f))

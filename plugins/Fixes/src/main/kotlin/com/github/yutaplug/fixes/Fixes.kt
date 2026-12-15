@@ -134,6 +134,7 @@ import com.github.yutaplug.fixes.audioplayer.AudioPlayerFix
 import com.github.yutaplug.fixes.time.TimeMention
 import com.github.yutaplug.fixes.typingmarkdown.TypingMarkdownFix
 import com.github.yutaplug.fixes.inapppopups.InAppPopupsFix
+import com.github.yutaplug.fixes.policyupdates.PolicyUpdatesFix
 import com.github.yutaplug.fixes.voicemessages.VoiceMessagesFix
 import com.github.yutaplug.fixes.expandedsheets.ExpandedSheetsFix
 import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
@@ -242,6 +243,7 @@ class Fixes : Plugin() {
         FullBioFix(),
         ForumPostSwipe(),
         InAppPopupsFix(),
+        PolicyUpdatesFix(),
         PluginsFilterFix(),
         AllPluginsToggleFix(),
         TapTargetsFix(),
