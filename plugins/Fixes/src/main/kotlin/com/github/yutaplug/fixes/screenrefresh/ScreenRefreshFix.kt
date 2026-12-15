@@ -201,6 +201,13 @@ internal class ScreenRefreshFix :
                 decor.layoutDirection = direction
                 decor.requestLayout()
             }
+            try {
+                if (HomePanels.turn(decor, direction)) {
+                    note("${name(activity)}: side panels turned ${describeDirection(direction)}")
+                }
+            } catch (error: Throwable) {
+                logger.error("Could not turn the side panels", error)
+            }
         }
         apply.run()
         // Android may apply its configuration (and direction) to the window again right after.
