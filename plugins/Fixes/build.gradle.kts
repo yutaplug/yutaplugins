@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.27"
+version = "1.2.28"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.28
+        * New Essential fix, Policy updates screen: the screen about Discord's updated terms and policies closes with one tap on Got it. Before, it kept coming back until you tapped the button many times
+        * Reply previews: tapping a reply to someone you blocked tells you to unblock them first, like newer Discord, instead of jumping to a wrong message, channel or server. Replies to deleted messages no longer jump to a wrong one either
+        * Markdown while typing: code in the chat box is the same size as in sent messages, instead of too big
+
         # 1.2.27
         * Swiping left opens the member list again, and swiping right the channels, when your phone is in a right-to-left language (Arabic, Hebrew, Persian...) and Discord in a left-to-right one. With New themes on, the swipes could be the wrong way around
         * New themes: screens no longer open in your phone's language when Discord is set to another one

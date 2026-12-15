@@ -19,6 +19,8 @@ import com.github.yutaplug.fixes.Fix
  * - a message that's only components (a Components v2 layout, a Checkpoint card, buttons with no text): on some
  *   versions of the app the line kept the text it had, empty or, in a reused row, another message's.
  *
+ * The same hook fixes what tapping that line does ([ReplyTaps]).
+ *
  * Hooked on the public `onConfigure`, after Discord's own preview (its method is private, so ART can inline it).
  */
 internal class ReplyPreviewFix :
@@ -26,7 +28,8 @@ internal class ReplyPreviewFix :
         "ReplyPreviews",
         "Reply previews",
         "Replies to a GIF, an image or video link, or a forward of one say \"Tap to see attachment\" above them, like " +
-            "replies to other attachments, instead of nothing.",
+            "replies to other attachments, instead of nothing. Tapping a reply to someone you blocked says so instead of " +
+            "jumping to a wrong message.",
     ) {
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
     private val noTextId by lazy { Utils.getResId("reply_quote_no_text_content_mobile", "string") }
@@ -43,8 +46,14 @@ internal class ReplyPreviewFix :
             WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
-                val reply = entry.replyData ?: return@Hook
-                if (entry.message.type != REPLY || entry.message.isInteraction) return@Hook
+                val isReply = entry.message.type == REPLY && !entry.message.isInteraction
+                val reply = if (isReply) entry.replyData else null
+                try {
+                    ReplyTaps.fix((call.thisObject as WidgetChatListAdapterItemMessage).itemView, reply)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't fix a reply's tap", e)
+                }
+                if (reply == null) return@Hook
                 if (reply.isRepliedUserBlocked || reply.messageState !is StoreMessageReplies.MessageState.Loaded) return@Hook
                 val replied = reply.messageEntry?.message ?: return@Hook
                 try {

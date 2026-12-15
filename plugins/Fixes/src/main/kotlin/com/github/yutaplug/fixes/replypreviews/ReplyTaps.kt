@@ -1,0 +1,63 @@
+package com.github.yutaplug.fixes.replypreviews
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.view.View
+import androidx.fragment.app.FragmentActivity
+import com.aliucord.Utils
+import com.aliucord.fragments.ConfirmDialog
+import com.discord.models.user.CoreUser
+import com.discord.stores.StoreMessageReplies
+import com.discord.widgets.chat.list.entries.MessageEntry
+import com.github.yutaplug.fixes.OpenActivities
+
+/**
+ * Tapping the line above a reply. Discord only sets what a tap does when the message replied to is loaded and its
+ * author isn't blocked, and never clears it. Chat rows are reused, so on any other such line ("Blocked message.", a
+ * deleted or not loaded message, the line above a command's answer) a tap jumped to the message of whichever reply the
+ * row showed before: another message, channel or server.
+ */
+internal object ReplyTaps {
+    private val lineId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
+
+    /** After Discord filled the row in. [reply] is null for a line that isn't above a reply. */
+    fun fix(row: View, reply: MessageEntry.ReplyData?) {
+        val blocked = reply != null && reply.isRepliedUserBlocked
+        val loaded = reply?.messageState is StoreMessageReplies.MessageState.Loaded && reply.messageEntry != null
+        if (!blocked && loaded) return
+        val line = row.findViewById<View>(lineId) ?: return
+        if (blocked) {
+            val name = nameOf(reply!!)
+            line.setOnClickListener { explain(it.context, name) }
+        } else if (line.hasOnClickListeners()) {
+            line.setOnClickListener(null)
+            // Taps go to the message itself again.
+            line.isClickable = false
+        }
+    }
+
+    /** The blocked author's name as the chat shows it, or their username. */
+    private fun nameOf(reply: MessageEntry.ReplyData): String? {
+        val message = (reply.messageState as? StoreMessageReplies.MessageState.Loaded)?.message ?: return null
+        val author = CoreUser(message.author ?: return null)
+        return reply.messageEntry?.nickOrUsernames?.get(author.id) ?: author.username
+    }
+
+    /** Newer Discord's answer to the same tap. */
+    private fun explain(context: Context, name: String?) {
+        var current: Context? = context
+        while (current !is FragmentActivity && current is ContextWrapper) current = current.baseContext
+        val activity = current as? FragmentActivity ?: OpenActivities.front() as? FragmentActivity ?: return
+        val dialog = ConfirmDialog()
+            .setTitle("Soo... you blocked this person")
+            .setDescription("You'll need to unblock ${name ?: "them"} before you can jump to their message.")
+        dialog.show(activity.supportFragmentManager, "FixesBlockedReply")
+        try {
+            activity.supportFragmentManager.executePendingTransactions()
+            dialog.okButton.setText("Okay")
+            dialog.cancelButton.visibility = View.GONE
+        } catch (_: Throwable) {
+            // Only its looks: it still says the same, with OK and Cancel.
+        }
+    }
+}
