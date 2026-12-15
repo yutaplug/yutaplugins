@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.29"
+version = "1.2.30"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.30
+        * GitHub updater: Aliucord's changelog shows every version instead of only the newest, each with its release date
+
         # 1.2.29
         * New Essential fix, Copy token: a Copy Token button in My Account, under Delete Account. It warns you before copying, since anyone with your token has full access to your account
         * Archived threads: tapping a search result in an archived thread opens the thread instead of the server's first channel
