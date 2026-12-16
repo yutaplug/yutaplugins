@@ -9,6 +9,7 @@ import com.aliucord.Utils
 import com.discord.utilities.colors.ColorPickerUtils
 import com.github.yutaplug.themes.BLOCKED_COLOR_DARK
 import com.github.yutaplug.themes.ColorEngine
+import com.github.yutaplug.themes.FixesIcons
 
 /** What each `simple_colors` key changes, shown in the name picker. */
 internal val SIMPLE_DESCRIPTIONS = mapOf(
@@ -56,7 +57,7 @@ private fun resourceColor(context: Context, name: String): Int? {
 /** The drawable as Discord ships it, with the theme turned off, or null. */
 internal fun originalDrawable(context: Context, name: String): Drawable? {
     val id = Utils.getResId(name, "drawable")
-    if (id == 0) return null
+    if (id == 0) return FixesIcons.original(name)
     return runCatching { ColorEngine.bypass { ContextCompat.getDrawable(context, id) } }.getOrNull()?.mutate()
 }
 

@@ -16,6 +16,8 @@ import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
 import com.aliucord.utils.RxUtils.subscribe
 import com.discord.api.channel.Channel
+import com.discord.models.domain.ModelPayload
+import com.discord.stores.StoreCollapsedChannelCategories
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelListUnreads
@@ -245,6 +247,7 @@ internal class FavoriteChannelsFix :
     }
 
     override fun start(context: Context) {
+        keepCollapsed()
         // Updated as the change is published, before Discord's channel list model (built from the same set, then
         // handed to the main thread) is drawn with it.
         unreadWatch = StoreStream.getReadStates().unreadChannelIds.subscribe { unreadIds = this ?: emptySet() }
@@ -495,6 +498,46 @@ internal class FavoriteChannelsFix :
             .put("name", name)
             .put("position", -1)
         GsonUtils.gsonRestApi.fromJson(json.toString(), Channel::class.java)
+    }
+
+    /**
+     * At every connection (so after each restart) Discord forgets collapsed categories that aren't channels of their
+     * server, which the made-up ones never are. Those are collapsed again right after, in servers you're still in.
+     */
+    private fun keepCollapsed() {
+        val store = StoreCollapsedChannelCategories::class.java
+        val collapsedField = store.getDeclaredField("collapsedCategories").apply { isAccessible = true }
+        val setCollapsed = store.getDeclaredMethod(
+            "setCollapsedState",
+            java.lang.Long.TYPE,
+            java.lang.Long.TYPE,
+            java.lang.Boolean.TYPE,
+        ).apply { isAccessible = true }
+        // Both hooks run in the same call, on Discord's store thread.
+        val kept = ArrayList<Pair<Long, Long>>()
+        val connected = store.getDeclaredMethod("handleConnectionOpen", ModelPayload::class.java)
+        patcher.patch(
+            connected,
+            PreHook { call ->
+                kept.clear()
+                val collapsed = collapsedField.get(call.thisObject) as? Map<*, *> ?: return@PreHook
+                for ((guildId, ids) in collapsed) {
+                    if (guildId !is Long || ids !is Set<*>) continue
+                    if (PINNED_ID in ids) kept.add(guildId to PINNED_ID)
+                    if (FAVORITES_ID in ids) kept.add(guildId to FAVORITES_ID)
+                }
+            },
+        )
+        patcher.patch(
+            connected,
+            Hook { call ->
+                if (kept.isEmpty()) return@Hook
+                val joined = HashSet<Long>()
+                for (guild in (call.args[0] as ModelPayload).guilds) joined.add(guild.r())
+                for ((guildId, id) in kept) if (guildId in joined) setCollapsed.invoke(call.thisObject, guildId, id, true)
+                kept.clear()
+            },
+        )
     }
 
     private companion object {

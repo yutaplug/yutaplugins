@@ -21,6 +21,7 @@ import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.DimenUtils
 import com.discord.utilities.color.ColorCompat
 import com.github.yutaplug.themes.ALLOWED_RESOURCE_DOMAINS
+import com.github.yutaplug.themes.FixesIcons
 import com.github.yutaplug.themes.SIMPLE_KEYS
 import com.github.yutaplug.themes.SIMPLE_SOUND_NAMES
 import com.github.yutaplug.themes.THEME_KEYS
@@ -100,7 +101,9 @@ internal class ThemeEditor(
             }
         }
         entry("Icons", "ic_flex_input_image_24dp_dark") {
-            IconListPage(json.getJSONObject("icons")) { R.e::class.java.declaredFields.map { it.name }.sorted() }
+            IconListPage(json.getJSONObject("icons")) {
+                (R.e::class.java.declaredFields.map { it.name } + FixesIcons.NAMES).sorted()
+            }
         }
         divider()
         action("Save", "Write the theme file and apply it if enabled") { save() }

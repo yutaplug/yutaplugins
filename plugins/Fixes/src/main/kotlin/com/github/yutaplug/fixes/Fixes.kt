@@ -157,6 +157,7 @@ import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
 import com.github.yutaplug.fixes.copytoken.CopyTokenFix
+import com.github.yutaplug.fixes.lockthread.LockThreadFix
 import com.github.yutaplug.fixes.mainprofile.MainProfileFix
 import com.github.yutaplug.fixes.mediacopylink.MediaCopyLinkFix
 import com.github.yutaplug.fixes.serverbanners.HideServerBannersFix
@@ -174,8 +175,14 @@ import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
 import com.github.yutaplug.fixes.newmember.NewMemberBadgeFix
+import com.github.yutaplug.fixes.onboarding.OnboardingFix
 import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
 import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
+import com.github.yutaplug.fixes.rulesicon.RulesIconFix
+import com.github.yutaplug.fixes.modernlist.ModernListFix
+import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
+import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
+import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
 import com.github.yutaplug.fixes.unreadpins.UnreadPinsFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
@@ -206,6 +213,7 @@ class Fixes : Plugin() {
         SavedSettings(),
         InAppLinks(),
         ArchivedThreadsFix(),
+        LockThreadFix(),
         ThreadPermissionsFix(),
         MentionedUsersFix(),
         ReplyPreviewFix(),
@@ -317,6 +325,11 @@ class Fixes : Plugin() {
         NewThemesFix(),
         CallMuteBadgesFix(),
         DmHeaderFix(),
+        OnboardingFix(),
+        RulesIconFix(),
+        ModernListFix(),
+        DiscoverableLabelFix(),
+        CloneChannelFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -330,6 +343,7 @@ class Fixes : Plugin() {
         VideoZoomFix(),
         // Was Essential; made optional and off for everyone.
         GifPickerCacheFix(),
+        EmojiCacheFix(),
         PasteGifsFix(),
         SilentTypingFix(),
         NoDeleteConfirmFix(),

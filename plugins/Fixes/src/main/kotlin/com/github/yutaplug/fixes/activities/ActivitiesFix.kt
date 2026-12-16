@@ -2,6 +2,8 @@ package com.github.yutaplug.fixes.activities
 
 import android.content.Context
 import android.os.Bundle
+import android.graphics.drawable.Drawable
+import android.graphics.drawable.LayerDrawable
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -125,12 +127,26 @@ internal class ActivitiesFix :
         ICON_COMPASS,
     )
 
+    val callIcon = FixChoice(
+        "activitiesCallButtonIcon",
+        "Call button icon",
+        "The icon of the Activities row in the call controls' list, and of the Activities button at the top of a voice " +
+            "channel's sheet.",
+        listOf("Controller" to ICON_CONTROLLER, "Compass" to ICON_COMPASS, "Apps (as in the + menu)" to ICON_APPS),
+        ICON_CONTROLLER,
+    )
+
     override val fixOptions get() = listOf(chatHidden, chatBeforeGift, callHidden, pickerHidden)
 
-    override val fixChoices get() = listOf(chatIcon)
+    override val fixChoices get() = listOf(chatIcon, callIcon)
 
-    /** Applied to the chat box buttons at once, like the options. */
+    /** Applied to the buttons at once, like the options. */
     override fun onChoiceChanged(choice: FixChoice) {
+        if (choice === callIcon) {
+            for (row in ArrayList(controlsRows)) setCallIcon(row)
+            for (button in ArrayList(sheetButtons.values)) button.get()?.let { setCallIcon(it) }
+            return
+        }
         for (chat in chatButtonsAlive()) setIcon(chat.button)
     }
 
@@ -280,7 +296,7 @@ internal class ActivitiesFix :
 
     // region voice sheet
 
-    /** A copy of the header's Invite button, with a controller, left of Deafen. */
+    /** A copy of the header's Invite button, with [callIcon], left of Deafen. */
     private fun addSheetButton(sheet: WidgetVoiceBottomSheet, root: View) {
         val deafen = root.findViewById<View>(Utils.getResId("voice_bottom_sheet_header_deafen", "id")) ?: return
         val header = deafen.parent as? ConstraintLayout ?: return
@@ -296,8 +312,7 @@ internal class ActivitiesFix :
         params.rightMargin = (deafen.layoutParams as? ViewGroup.MarginLayoutParams)?.rightMargin ?: params.rightMargin
         params.marginEnd = params.rightMargin
         button.id = sheetButtonId
-        val icon = Utils.getResId("ic_controller_24dp", "drawable")
-        if (icon != 0) button.setImageResource(icon)
+        setCallIcon(button)
         button.contentDescription = "Activities"
         button.setOnClickListener { view -> openSheet(view.context, WidgetVoiceBottomSheet.`access$getChannelId$p`(sheet)) }
         button.setOnLongClickListener(longPress)
@@ -328,11 +343,7 @@ internal class ActivitiesFix :
             (row.parent as ViewGroup).removeView(row)
             row.id = controlsRowId
             row.text = "Activities"
-            val icon = Utils.getResId("ic_controller_24dp", "drawable")
-            // The row's layout tints its icon white, and AppCompat reapplies that tint to a drawable set later.
-            if (icon != 0) {
-                row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
-            }
+            setCallIcon(row)
             list.addView(row, list.indexOfChild(invite) + 1)
             controlsRows.add(row)
         }
@@ -342,6 +353,34 @@ internal class ActivitiesFix :
         row.visibility = if (usable && !isOptionOn(callHidden)) View.VISIBLE else View.GONE
         row.setOnClickListener { v -> openSheet(v.context, channelId) }
         row.setOnLongClickListener(longPress)
+    }
+
+    /** The picked [callIcon] on the sheet's button or the controls' row (whose layout tints its icon white). */
+    private fun setCallIcon(view: View) {
+        val icon = iconFor(choiceOf(callIcon), view.context) ?: return
+        if (view is ImageView) {
+            view.setImageDrawable(icon)
+        } else if (view is TextView) {
+            view.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
+        }
+    }
+
+    private fun iconFor(picked: String, context: Context): Drawable? {
+        val own = plugin.resources
+        if (picked == ICON_APPS && own != null) {
+            val apps = own.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes")
+            if (apps != 0) return ResourcesCompat.getDrawable(own, apps, null)
+        }
+        val id = Utils.getResId(if (picked == ICON_COMPASS) "ic_compass" else "ic_controller_24dp", "drawable")
+        val icon = (if (id == 0) null else ContextCompat.getDrawable(context, id)) ?: return null
+        // The compass is drawn at 20dp, the call's other icons at 24dp.
+        return if (picked == ICON_COMPASS) SizedIcon(icon, ThemeUi.dp(context, 24)) else icon
+    }
+
+    private class SizedIcon(icon: Drawable, private val size: Int) : LayerDrawable(arrayOf(icon)) {
+        override fun getIntrinsicWidth() = size
+
+        override fun getIntrinsicHeight() = size
     }
 
     // endregion
