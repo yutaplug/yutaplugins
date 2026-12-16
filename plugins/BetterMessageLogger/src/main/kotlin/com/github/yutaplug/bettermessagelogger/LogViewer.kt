@@ -210,7 +210,8 @@ class LogViewer private constructor(
         val context = ui.context
         val card = ui.column()
         card.setPadding(ui.dp(16), ui.dp(10), ui.dp(16), ui.dp(10))
-        ui.clickable(card) { options(entry) }
+        val message = if (record.content.isEmpty()) null else MessageText(ui, record)
+        ui.clickable(card) { options(entry, message) }
         val who = SpannableStringBuilder(StoreStream.getUsers().users[record.authorId]?.username ?: record.authorName)
         who.setSpan(StyleSpan(Typeface.BOLD), 0, who.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         who.setSpan(ForegroundColorSpan(ui.headerColor), 0, who.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
@@ -219,19 +220,9 @@ class LogViewer private constructor(
             ui.text(who, R.i.UiKit_TextView_Subtext_SingleLine).apply { ellipsize = TextUtils.TruncateAt.END },
             ui.matchWidth(),
         )
-        val text = when {
-            record.content.isNotEmpty() -> record.content
-            entry.hasMedia -> "Media only"
-            else -> "No text"
-        }
-        card.addView(
-            ui.text(text, R.i.UiKit_TextView, if (record.content.isEmpty()) ui.mutedColor else ui.textColor).apply {
-                maxLines = 6
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(0, ui.dp(2), 0, ui.dp(2))
-            },
-            ui.matchWidth(),
-        )
+        val text = message?.build() ?: ui.text(if (entry.hasMedia) "Media only" else "No text", color = ui.mutedColor)
+        text.setPadding(0, ui.dp(2), 0, ui.dp(2))
+        card.addView(text, ui.matchWidth())
         val status = SpannableStringBuilder("Sent ").append(Dates.format(context, record.timestamp))
         if (record.deleted) {
             val start = status.length
@@ -245,7 +236,7 @@ class LogViewer private constructor(
         return card
     }
 
-    private fun options(entry: LogEntry) {
+    private fun options(entry: LogEntry, message: MessageText?) {
         val record = entry.record
         val choices = ArrayList<Pair<String, () -> Unit>>()
         choices.add(
@@ -256,6 +247,7 @@ class LogViewer private constructor(
             },
         )
         if (entry.editCount > 0) choices.add("Edit history" to { HistoryPage.open(requireContext(), record.id) })
+        if (message?.hasSpoilers == true) choices.add("Show spoilers" to { message.show(spoilers = true) })
         if (record.content.isNotEmpty()) {
             choices.add(
                 "Copy text" to {

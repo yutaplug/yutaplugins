@@ -7,23 +7,45 @@ import com.aliucord.Utils
 import java.io.File
 
 /**
- * Removes plugins BetterMessageLogger replaces. HideMessagesLocally hides a message by "deleting" it locally, which
+ * Turns off the other message loggers, which would log the same messages again, also in places blocked here. They stay
+ * in the plugin list.
+ *
+ * HideMessagesLocally is uninstalled. It hides a message by "deleting" it locally, which
  * the logger can mistake for a real deletion; "Hide Message" in the message menu does the same job without that.
  */
 internal object ReplacedPlugins {
     private val NAMES = listOf("HideMessagesLocally")
+    private val OTHER_LOGGERS = listOf("MessageLogger", "SimpleMessageLogger")
 
     /** Run after every plugin has started: unloading during Aliucord's start loop changes the map it iterates. */
     fun removeLater(logger: Logger) {
         Utils.mainThread.post {
+            val disabled = OTHER_LOGGERS.filter { disable(it, logger) }
+            if (disabled.isNotEmpty()) {
+                Utils.showToast("BetterMessageLogger disabled ${disabled.joinToString()}, which it replaces.", true)
+            }
             val removed = NAMES.filter { remove(it, logger) }
             if (removed.isNotEmpty()) {
                 Utils.showToast(
-                    "BetterMessageLogger uninstalled ${removed.joinToString()}. Use Hide Message in the message menu instead.",
+                    "BetterMessageLogger uninstalled ${removed.joinToString()}. Turn on Hide Message in its settings instead.",
                     true,
                 )
             }
         }
+    }
+
+    /** True when the plugin was on and is off now. */
+    private fun disable(name: String, logger: Logger): Boolean = try {
+        val loaded = PluginManager.plugins.keys.toList().firstOrNull { it.equals(name, ignoreCase = true) }
+        if (loaded != null && PluginManager.isPluginEnabled(loaded)) {
+            PluginManager.disablePlugin(loaded)
+            !PluginManager.isPluginEnabled(loaded)
+        } else {
+            false
+        }
+    } catch (error: Throwable) {
+        logger.error("Could not disable $name", error)
+        false
     }
 
     /** Stops, unloads and deletes one plugin. True when its file was deleted. */

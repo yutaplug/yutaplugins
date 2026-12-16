@@ -106,7 +106,7 @@ internal class ChatDecorations(
 
     private fun decorate(row: WidgetChatListAdapterItemMessage, entry: MessageEntry, saved: MessageRecord) {
         val view = row.itemView.findViewById<View>(textId) as? SimpleDraweeSpanTextView ?: return
-        val history = saved.edits.isNotEmpty()
+        val history = saved.edits.isNotEmpty() && Prefs.editHistory(settings) != Prefs.HISTORY_MENU
         if (!history && !saved.deleted) return
         val text = textField.get(view) as? DraweeSpanStringBuilder ?: DraweeSpanStringBuilder()
         val ui = Ui(view.context)

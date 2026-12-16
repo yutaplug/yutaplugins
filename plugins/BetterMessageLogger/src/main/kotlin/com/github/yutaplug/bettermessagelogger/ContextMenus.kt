@@ -10,11 +10,12 @@ import com.aliucord.patcher.Hook
 import com.discord.api.channel.ChannelUtils
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelsListItemChannelActions
+import com.discord.widgets.channels.list.WidgetChannelsListItemThreadActions
 import com.discord.widgets.guilds.contextmenu.GuildContextMenuViewModel
 import com.discord.widgets.guilds.contextmenu.WidgetGuildContextMenu
 
 /**
- * A "Message Logger" entry in the long-press menus of servers, channels and DMs, and in the menu behind the three
+ * A "Message Logger" entry in the long-press menus of servers, categories, channels, threads and DMs, and in the menu behind the three
  * dots of a profile.
  */
 internal class ContextMenus(private val reportError: (String, Throwable) -> Unit) {
@@ -53,8 +54,8 @@ internal class ContextMenus(private val reportError: (String, Throwable) -> Unit
                         ?.findViewById<View>(Utils.getResId("text_action_mark_as_read", "id"))
                         ?.parent as? ViewGroup ?: return@guarded
                     list.findViewWithTag<View>(TAG)?.let(list::removeView)
-                    // Text, DM, group DM, announcement and forum channels can have messages.
-                    if (channel.D() !in setOf(0, 1, 3, 5, 15)) return@guarded
+                    // Text, DM, group DM, announcement and forum channels can have messages. A category (4) has channels.
+                    if (channel.D() !in setOf(0, 1, 3, 4, 5, 15)) return@guarded
                     val row = NativeRows.take(list.context, "widget_channels_list_item_actions", listOf("text_action_mark_as_read"))
                         .firstOrNull() ?: return@guarded
                     NativeRows.dress(row, TAG, "Message Logger", "ic_history_white_24dp") {
@@ -66,6 +67,34 @@ internal class ContextMenus(private val reportError: (String, Throwable) -> Unit
                     // Above the developer section (Copy ID), like Discord's own channel entries.
                     val developer = list.findViewById<View>(Utils.getResId("developer_divider", "id"))
                     list.addView(row, developer?.let(list::indexOfChild)?.takeIf { it >= 0 } ?: list.childCount)
+                }
+            },
+        )
+        patcher.patch(
+            WidgetChannelsListItemThreadActions::class.java.getDeclaredMethod(
+                "configureUI",
+                WidgetChannelsListItemThreadActions.Model::class.java,
+            ),
+            Hook { frame ->
+                val sheet = frame.thisObject as WidgetChannelsListItemThreadActions
+                val thread = (frame.args[0] as? WidgetChannelsListItemThreadActions.Model)?.channel ?: return@Hook
+                guarded {
+                    val developer = sheet.view
+                        ?.findViewById<View>(Utils.getResId("channels_list_item_thread_actions_developer_divider", "id"))
+                        ?: return@guarded
+                    val list = developer.parent as? ViewGroup ?: return@guarded
+                    list.findViewWithTag<View>(TAG)?.let(list::removeView)
+                    val row = NativeRows.take(
+                        list.context,
+                        "widget_channels_list_item_thread_actions",
+                        listOf("channels_list_item_thread_actions_mark_as_read"),
+                    ).firstOrNull() ?: return@guarded
+                    NativeRows.dress(row, TAG, "Message Logger", "ic_history_white_24dp") {
+                        val context = sheet.requireActivity()
+                        sheet.dismiss()
+                        PlacePage.open(context, ChannelUtils.d(thread, context, true), thread.k(), thread.i().takeIf { it != 0L }, false)
+                    }
+                    list.addView(row, list.indexOfChild(developer))
                 }
             },
         )
@@ -110,7 +139,7 @@ internal class ContextMenus(private val reportError: (String, Throwable) -> Unit
     }
 }
 
-/** Logging and pre-download choices for one server, channel, DM or person, and a shortcut to what was logged. */
+/** Logging and pre-download choices for one server, category, channel, thread, DM or person, and a shortcut to what was logged. */
 class PlacePage(
     private val title: String?,
     private val channelId: Long?,
@@ -132,17 +161,22 @@ class PlacePage(
         }
         val settings = BetterMessageLogger.instance?.settings ?: return
         val log = BetterMessageLogger.instance?.log
-        ui.action(linearLayout, "View logged messages", "ic_history_white_24dp") {
-            val query = when {
-                userId != null -> LogQuery(authorId = userId)
-                channelId != null -> LogQuery(channelId = channelId)
-                else -> LogQuery(guildId = guildId)
+        val channel = if (dm) null else channelId?.let { StoreStream.getChannels().getChannel(it) }
+        val isCategory = channel != null && ChannelUtils.k(channel)
+        // The log knows each message's channel, not its category.
+        if (!isCategory) {
+            ui.action(linearLayout, "View logged messages", "ic_history_white_24dp") {
+                val query = when {
+                    userId != null -> LogQuery(authorId = userId)
+                    channelId != null -> LogQuery(channelId = channelId)
+                    else -> LogQuery(guildId = guildId)
+                }
+                LogViewer.openPlace(requireContext(), query, title)
             }
-            LogViewer.openPlace(requireContext(), query, title)
         }
 
-        fun section(heading: String, id: Long, logging: Pair<IdList, IdList>, prefetch: Pair<IdList, IdList>) {
-            ui.divider(linearLayout)
+        fun section(heading: String, id: Long, logging: Pair<IdList, IdList>, prefetch: Pair<IdList, IdList>? = null) {
+            if (linearLayout.childCount > 0) ui.divider(linearLayout)
             ui.header(linearLayout, heading)
             fun toggle(list: IdList, name: String, detail: String) =
                 ui.switch(linearLayout, name, detail, list.contains(settings, id)) {
@@ -151,6 +185,7 @@ class PlacePage(
                 }
             toggle(logging.first, "Don't log", "Nothing from here is logged.")
             toggle(logging.second, "Allow list", "When allow lists have entries, only they are logged.")
+            if (prefetch == null) return
             toggle(prefetch.first, "Always pre-download media", "Used when pre-downloading is set to selected only.")
             toggle(prefetch.second, "Never pre-download media", "Wins over every other pre-download option.")
         }
@@ -170,12 +205,20 @@ class PlacePage(
             )
 
             channelId != null -> {
-                section(
-                    "This channel",
-                    channelId,
-                    IdList.BLOCKED_CHANNELS to IdList.ALLOWED_CHANNELS,
-                    IdList.PREFETCH_CHANNELS to IdList.SKIP_CHANNELS,
-                )
+                val channelLists = IdList.BLOCKED_CHANNELS to IdList.ALLOWED_CHANNELS
+                val channelPrefetch = IdList.PREFETCH_CHANNELS to IdList.SKIP_CHANNELS
+                val categoryLists = IdList.BLOCKED_CATEGORIES to IdList.ALLOWED_CATEGORIES
+                fun named(kind: String, id: Long) =
+                    "$kind: ${IdList.describe(ui.context, IdKind.CHANNEL, id, withServer = false) ?: id}"
+                if (isCategory) {
+                    section("This category", channelId, categoryLists)
+                } else {
+                    val place = Place.of(channelId)
+                    val parent = place?.parentId
+                    section(if (parent == null) "This channel" else "This thread", channelId, channelLists, channelPrefetch)
+                    if (parent != null) section(named("Channel", parent), parent, channelLists, channelPrefetch)
+                    place?.categoryId?.let { section(named("Category", it), it, categoryLists) }
+                }
                 guildId?.let {
                     val server = StoreStream.getGuilds().getGuild(it)?.name
                     section(

@@ -75,7 +75,7 @@ internal class MessageActions(private val log: MessageLog, private val reportErr
             listOf("dialog_chat_actions_edit", "dialog_chat_actions_copy", "dialog_chat_actions_delete"),
         ).let { if (it.size == 3) Triple(it[0], it[1], it[2]) else return }
         val rows = ArrayList<View>()
-        if (saved != null && saved.edits.isNotEmpty()) {
+        if (saved != null && saved.edits.isNotEmpty() && log.historyInMenu) {
             NativeRows.dress(history, "${TAG}history", "View Edit History", "ic_history_white_24dp") {
                 sheet.dismiss()
                 HistoryPage.open(sheet.requireContext(), id)

@@ -34,12 +34,20 @@ class BetterMessageLogger : Plugin() {
 
     @Volatile private var running = false
 
+    internal var backup: SettingsBackup? = null
+        private set
+
     internal lateinit var log: MessageLog
         private set
 
     override fun start(context: Context) {
         val report: (String, Throwable) -> Unit = { action, error -> logger.error("Could not $action", error) }
-        log = MessageLog(settings, File(Constants.BASE_PATH, DATABASE_NAME), report, ::logChanged)
+        // Before anything reads the settings, which Aliucord loads once.
+        backup = SettingsBackup(context.applicationContext ?: context, report).also {
+            if (it.restore()) logger.warn("The settings file was damaged, restored the last backup")
+            it.saveLater()
+        }
+        log = MessageLog(settings, File(Constants.BASE_PATH, DATABASE_NAME), report, { backup?.saveLater() }, ::logChanged)
         running = true
         instance = this
         settingsTab = SettingsTab(BetterMessageLoggerSettings::class.java, SettingsTab.Type.PAGE).withArgs(settings)
