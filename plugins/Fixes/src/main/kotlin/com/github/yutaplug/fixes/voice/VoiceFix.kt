@@ -32,11 +32,12 @@ internal class VoiceFix :
     private var channelStatus: ChannelStatus? = null
     private var soundboard: Soundboard? = null
     private var screenShare: ScreenShareQuality? = null
+    private var callSwipe: CallSwipe? = null
 
-    override val fixOptions get() = listOf(ScreenShareQuality.ASK)
+    override val fixOptions get() = listOf(ScreenShareQuality.ASK, CameraQuestion.ASK, CallSwipe.OPEN)
     override val fixChoices get() = listOf(ScreenShareQuality.RESOLUTION, ScreenShareQuality.FRAME_RATE)
 
-    // The screen share options are read each time they're used: restarting would drop a call for nothing.
+    // The options are read each time they're used: restarting would drop a call for nothing.
     override fun onOptionChanged(option: FixOption) {}
     override fun onChoiceChanged(choice: FixChoice) {}
 
@@ -119,6 +120,8 @@ internal class VoiceFix :
         channelStatus = ChannelStatus(patcher, logger).also { it.start() }
         soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
         screenShare = ScreenShareQuality(patcher, logger, settings).also { it.start() }
+        CameraQuestion(patcher, settings).start()
+        callSwipe = CallSwipe(patcher, settings).also { it.start() }
     }
 
     override fun stop(context: Context) {
@@ -128,6 +131,8 @@ internal class VoiceFix :
         soundboard = null
         screenShare?.stop()
         screenShare = null
+        callSwipe?.stop()
+        callSwipe = null
         plugin.commandsApi.unregisterCommand(COMMAND)
         val list = synchronized(gateways) { ArrayList(gateways.values).also { gateways.clear() } }
         for (g in list) g.close()

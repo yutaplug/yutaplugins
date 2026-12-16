@@ -65,6 +65,12 @@ internal class FixRows(
             }
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
         }
+        if (fix.onlyOptions) {
+            fix.addOptionRow(linkRow(fix.title) { Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix)) })
+            subtext(subtext)
+            target.addView(Divider(context))
+            return
+        }
         val switch = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, fix.title, subtext)
         switch.isChecked = fix.disabledReason == null && plugin.isFixActive(fix)
         val reason = fix.disabledReason
@@ -74,7 +80,7 @@ internal class FixRows(
         } else {
             var reverting = false
             switch.setOnCheckedListener { checked ->
-                if (reverting) return@setOnCheckedListener
+                if (reverting || fix.syncingSwitches) return@setOnCheckedListener
                 val confirm = confirmation(fix, replaced, conflicts)
                 if (!checked || confirm == null) {
                     plugin.setFixEnabled(fix, checked, disableConflicts = true)
@@ -99,6 +105,7 @@ internal class FixRows(
                     }.show(manager, "FixConfirm")
             }
         }
+        if (reason == null) fix.addSwitch(switch)
         target.addView(switch)
         addExtraRows(fix)
     }
@@ -151,21 +158,26 @@ internal class FixRows(
      * opening the group's page, then the group's description under it.
      */
     fun addGroup(group: FixGroup, fixes: List<Fix>) {
-        val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), target, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = group.title
         var on = 0
         for (fix in fixes) if (fix.disabledReason == null && plugin.isFixActive(fix)) on++
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id")).text = "$on of ${fixes.size} on"
-        row.setOnClickListener { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }
-        target.addView(row)
+        linkRow(group.title) { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }.text = "$on of ${fixes.size} on"
         subtext("${group.description} Search finds these too.")
         target.addView(Divider(context))
     }
 
+    /** A row of Discord's Account settings: [title], a value (returned, to fill in) and an arrow. */
+    private fun linkRow(title: String, action: () -> Unit): TextView {
+        val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), target, false)
+        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
+        (row.parent as ViewGroup).removeView(row)
+        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
+        row.setOnClickListener { action() }
+        target.addView(row)
+        return row.findViewById(Utils.getResId("settings_account_tag_text", "id"))
+    }
+
     /** Text in the style of Discord's settings descriptions. */
-    fun subtext(text: String) {
+    fun subtext(text: CharSequence) {
         target.addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text },
             LinearLayout.LayoutParams(-1, -2),

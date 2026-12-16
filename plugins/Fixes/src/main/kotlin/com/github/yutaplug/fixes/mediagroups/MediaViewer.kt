@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Outline
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
@@ -29,6 +30,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.WeakHashMap
 import b.f.g.e.s as CenterCrop
+import b.f.l.b.c as ZoomController
 
 /**
  * Opening media from a group: Discord's own media screen (WidgetMedia, which handles zoom, video and saving) for the
@@ -39,7 +41,7 @@ import b.f.g.e.s as CenterCrop
 internal object MediaViewer {
     private const val EXTRA_GROUP = "com.github.yutaplug.fixes.MEDIA_GROUP"
     private const val EXTRA_POSITION = "com.github.yutaplug.fixes.MEDIA_POSITION"
-    private const val STRIP_TAG = "fixes.mediaStrip"
+    const val STRIP_TAG = "fixes.mediaStrip"
 
     /** [revealed]: spoilers' indexes seen so far (in the chat when it was opened, or in the viewer since). */
     private class Group(val messageId: Long, val items: List<MediaItem>, val revealed: MutableSet<Int>)
@@ -89,17 +91,18 @@ internal object MediaViewer {
         }
     }
 
-    /** Called when a media screen is shown: adds the strip and swiping if it was opened from a group. */
-    fun attach(fragment: WidgetMedia, root: View) {
+    /**
+     * Called when a media screen is shown: adds the strip and sideways swiping if it was opened from a group, and
+     * closing with a swipe up or down on any of them when [swipeCloses].
+     */
+    fun attach(fragment: WidgetMedia, root: View, swipeCloses: Boolean) {
         val activity = fragment.activity ?: return
-        val messageId = activity.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
-        if (messageId == 0L) return
-        val group = synchronized(groups) { groups[messageId] } ?: return
-        val position = activity.intent.getIntExtra(EXTRA_POSITION, 0)
-        if (position < 0 || position >= group.items.size) return
         val container = root as? FrameLayout ?: return
-        addStrip(activity, container, group, position)
-        addSwiping(activity, container, group, position)
+        val messageId = activity.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
+        val position = activity.intent?.getIntExtra(EXTRA_POSITION, 0) ?: 0
+        val group = synchronized(groups) { groups[messageId] }?.takeIf { position >= 0 && position < it.items.size }
+        if (group != null) addStrip(activity, container, group, position)
+        if (group != null || swipeCloses) addSwiping(activity, container, group, position, swipeCloses)
     }
 
     private fun go(activity: Activity, group: Group, position: Int) {
@@ -214,16 +217,17 @@ internal object MediaViewer {
     // region swiping
 
     /**
-     * A sideways fling anywhere goes to the next or previous item. It's watched at the window (it sees every touch but
-     * takes none), so zooming, panning and the video controls work as before; a fling while zoomed in is ignored.
+     * A sideways fling anywhere goes to the next or previous item, and an up or down drag closes the screen
+     * ([CloseDrag]). They're watched at the window, which only takes touches once such a drag has begun, so zooming,
+     * panning and the video controls work as before; swipes while zoomed in are ignored.
      */
-    private fun addSwiping(activity: Activity, container: FrameLayout, group: Group, position: Int) {
+    private fun addSwiping(activity: Activity, container: FrameLayout, group: Group?, position: Int, swipeCloses: Boolean) {
         if (swipers.containsKey(activity)) return
         swipers[activity] = true
         val window = activity.window ?: return
         val base = window.callback ?: return
         val distance = ThemeUi.dp(activity, 80)
-        val detector = GestureDetector(
+        val detector = if (group == null) null else GestureDetector(
             activity,
             object : GestureDetector.SimpleOnGestureListener() {
                 override fun onFling(down: MotionEvent?, up: MotionEvent, velocityX: Float, velocityY: Float): Boolean {
@@ -237,24 +241,31 @@ internal object MediaViewer {
                 }
             },
         )
-        window.callback = SwipeWatcher(base, detector)
+        window.callback = SwipeWatcher(base, detector, if (swipeCloses) CloseDrag(activity, container) else null)
     }
 
-    private fun isZoomed(container: View): Boolean {
+    fun isZoomed(container: View): Boolean {
         // A video zoomed with the "Zoom into videos" fix (its frame is scaled up).
         val video = container.findViewById<View>(Utils.getResId("exo_content_frame", "id"))
         if (video != null && video.isShown && video.scaleX > 1.01f) return true
         val image = container.findViewById<View>(Utils.getResId("media_image", "id")) ?: return false
         if (image.visibility != View.VISIBLE) return false
         return try {
-            val zoomable = image as com.facebook.samples.zoomable.ZoomableDraweeView
-            zoomable.computeHorizontalScrollRange() > zoomable.computeHorizontalScrollExtent() * 1.02f
+            // The zoom itself: a tall picture can be zoomed in and still be narrower than the screen.
+            val controller = (image as com.facebook.samples.zoomable.ZoomableDraweeView).zoomableController as ZoomController
+            val values = FloatArray(9)
+            controller.h.getValues(values)
+            values[Matrix.MSCALE_X] > 1.02f
         } catch (_: Throwable) {
             false
         }
     }
 
-    private class SwipeWatcher(private val base: Window.Callback, private val detector: GestureDetector) : Window.Callback by base {
+    private class SwipeWatcher(
+        private val base: Window.Callback,
+        private val detector: GestureDetector?,
+        private val closeDrag: CloseDrag?,
+    ) : Window.Callback by base {
         /** A second finger made this gesture a pinch: it isn't a swipe, even when the last finger flicks off. */
         private var pinched = false
 
@@ -262,12 +273,26 @@ internal object MediaViewer {
             if (event.actionMasked == MotionEvent.ACTION_DOWN) pinched = false
             if (!pinched && event.pointerCount > 1) {
                 pinched = true
-                val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
-                detector.onTouchEvent(cancel)
-                cancel.recycle()
+                cancelled(event) { detector?.onTouchEvent(it) }
             }
-            if (!pinched) detector.onTouchEvent(event)
+            if (closeDrag != null && closeDrag.handle(event)) {
+                if (closeDrag.justBegan) {
+                    // The media had the touch until now: without this, letting go would count as a tap on it.
+                    cancelled(event) {
+                        detector?.onTouchEvent(it)
+                        base.dispatchTouchEvent(it)
+                    }
+                }
+                return true
+            }
+            if (!pinched) detector?.onTouchEvent(event)
             return base.dispatchTouchEvent(event)
+        }
+
+        private inline fun cancelled(event: MotionEvent, send: (MotionEvent) -> Unit) {
+            val cancel = MotionEvent.obtain(event).apply { action = MotionEvent.ACTION_CANCEL }
+            send(cancel)
+            cancel.recycle()
         }
     }
 

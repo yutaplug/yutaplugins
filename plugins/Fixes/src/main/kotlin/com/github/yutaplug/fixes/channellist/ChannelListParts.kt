@@ -14,8 +14,10 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.rest.RestAPI
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
+import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.WidgetChannelsListItemChannelActions
 import com.discord.widgets.channels.list.items.ChannelListItem
+import com.github.yutaplug.fixes.ThemeUi
 import java.util.concurrent.ConcurrentHashMap
 
 /** What the close DM, pinned DMs and favorite channels fixes share. */
@@ -197,6 +199,24 @@ internal object ChannelListParts {
             },
         )
     }
+
+    /**
+     * Colors the line Discord has under its Events row like the theme ([ThemeUi.faint]). Runs when a line's view is
+     * made. Each fix that adds the line registers it; coloring it twice is harmless.
+     */
+    fun themeLines(patcher: com.github.yutaplug.fixes.FixPatcher) {
+        patcher.patch(
+            WidgetChannelsListAdapter::class.java.getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Integer.TYPE),
+            com.aliucord.patcher.Hook { call ->
+                if (call.args[1] != LINE_TYPE) return@Hook
+                val line = (call.result as? androidx.recyclerview.widget.RecyclerView.ViewHolder)?.itemView ?: return@Hook
+                line.setBackgroundColor(ThemeUi.faint(line.context))
+            },
+        )
+    }
+
+    /** The row type of `ChannelListItemEventsSeparator`. */
+    const val LINE_TYPE = 14
 
     /** The model being shown again by [refreshList] (not a new one from Discord). */
     @Volatile private var refreshing: WidgetChannelListModel? = null

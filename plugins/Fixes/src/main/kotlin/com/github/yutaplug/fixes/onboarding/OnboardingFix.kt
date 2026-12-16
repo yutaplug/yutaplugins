@@ -71,6 +71,7 @@ internal class OnboardingFix :
         gate = ChatGate(logger).also { it.start(patcher) }
         patchRowHolder()
         ChannelListParts.watchList(patcher)
+        ChannelListParts.themeLines(patcher)
 
         // Before Favorite channels (default priority), which then puts favorites on top of what's left.
         patcher.patch(

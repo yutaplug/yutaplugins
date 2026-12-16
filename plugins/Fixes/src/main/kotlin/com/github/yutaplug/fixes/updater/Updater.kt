@@ -11,6 +11,7 @@ import com.aliucord.Utils
 import com.aliucord.api.SettingsAPI
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.utils.ChangelogUtils
+import com.github.yutaplug.fixes.AppRestart
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.RestartBar
 import com.lytefast.flexinput.R
@@ -250,7 +251,7 @@ internal object Updater {
         val dialog = ConfirmDialog()
         dialog.setTitle("Restart to finish updating")
             .setDescription(description)
-            .setOnOkListener { Utils.restartAliucord(it.context) }
+            .setOnOkListener { AppRestart.now(it.context) }
             .show(manager, "UpdaterRestart")
         relabel(dialog, 0)
     }

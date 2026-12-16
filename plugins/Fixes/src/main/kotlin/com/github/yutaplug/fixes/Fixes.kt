@@ -70,6 +70,7 @@ import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
 import com.github.yutaplug.fixes.layout.HideNoteFix
 import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
 import com.github.yutaplug.fixes.readonlychatbox.HideReadOnlyChatBoxFix
+import com.github.yutaplug.fixes.layout.HideTopBarItemsFix
 import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.serverrules.ServerRulesFix
@@ -119,12 +120,14 @@ import com.github.yutaplug.fixes.reportraid.RaidReportRow
 import com.github.yutaplug.fixes.savedmessages.BookmarksFix
 import com.github.yutaplug.fixes.savedmessages.RemindersFix
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
+import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
 import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
 import com.github.yutaplug.fixes.servernickname.NicknameWithoutNitro
 import com.github.yutaplug.fixes.serversettings.ServerSettingsLists
 import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
+import com.github.yutaplug.fixes.showspoilers.ShowSpoilersFix
 import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
@@ -153,6 +156,7 @@ import com.github.yutaplug.fixes.frecents.FrecentsFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
+import com.github.yutaplug.fixes.messagegrouping.MessageGroupingFix
 import com.github.yutaplug.fixes.messagegestures.TapTapFix
 import com.github.yutaplug.fixes.blockcalls.HideIncomingCallsFix
 import com.github.yutaplug.fixes.copyuserinfo.CopyUserInfoFix
@@ -166,6 +170,7 @@ import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
 import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
+import com.github.yutaplug.fixes.layout.UncappedTimestampsFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
 import com.github.yutaplug.fixes.layout.CollapsibleSettingsFix
 import com.github.yutaplug.fixes.layout.ServerIconShapeFix
@@ -186,11 +191,13 @@ import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
 import com.github.yutaplug.fixes.unreadpins.UnreadPinsFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
+import com.github.yutaplug.fixes.videoawake.VideoAwakeFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
 import com.github.yutaplug.fixes.viewraw.ViewRawFix
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
 import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
+import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 
 @AliucordPlugin(requiresRestart = true)
 class Fixes : Plugin() {
@@ -214,6 +221,8 @@ class Fixes : Plugin() {
         InAppLinks(),
         ArchivedThreadsFix(),
         LockThreadFix(),
+        WelcomeRepliesFix(),
+        VideoAwakeFix(),
         ThreadPermissionsFix(),
         MentionedUsersFix(),
         ReplyPreviewFix(),
@@ -330,6 +339,8 @@ class Fixes : Plugin() {
         ModernListFix(),
         DiscoverableLabelFix(),
         CloneChannelFix(),
+        SearchFiltersFix(),
+        MessageGroupingFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -349,6 +360,7 @@ class Fixes : Plugin() {
         NoDeleteConfirmFix(),
         HideBlockedMessagesFix(),
         NoNumberLinksFix(),
+        ShowSpoilersFix(),
         NoCopyEmbedsFix(),
         TapTapFix(),
         SwipeToReplyFix(),
@@ -378,6 +390,7 @@ class Fixes : Plugin() {
         HideNoteFix(),
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
+        HideTopBarItemsFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -390,6 +403,7 @@ class Fixes : Plugin() {
         CollapsibleSettingsFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
+        UncappedTimestampsFix(),
         EmptyTextGapFix(),
         MessagePressFix(),
         SpoilerBlurFix(),
@@ -546,8 +560,64 @@ class Fixes : Plugin() {
                 logger.error("Could not apply ${fix.title}", error)
             }
         }
+        fix.refreshSwitches()
+        refreshOptionRows()
         // Aliucord's own "A restart is required. Restart now?" snackbar.
         if (fix.requiresRestart) Utils.promptRestart()
+    }
+
+    /**
+     * Saves an option of a fix that's only its options ([Fix.onlyOptions]): it turns on with the first one, which
+     * disables the plugins it replaces (confirm that first), and off with the last.
+     */
+    internal fun setOnlyOption(fix: Fix, option: FixOption, on: Boolean) {
+        if (option.sharedFix != null) {
+            setSharedOption(option, on)
+            return
+        }
+        settings.setBool(option.key, on)
+        if (fix.fixOptions.none { it.sharedFix == null && fix.isOptionOn(it) }) {
+            setFixEnabled(fix, false)
+        } else if (on && !isFixActive(fix)) {
+            setFixEnabled(fix, true)
+        } else if (fix.started) {
+            fix.onOptionChanged(option)
+        }
+        refreshOptionRows()
+    }
+
+    /** The fix [option] really belongs to, for one shown in a second place ([FixOption.sharedFix]). */
+    internal fun ownerOf(option: FixOption): Fix? = fixes.firstOrNull { it.id == option.sharedFix }
+
+    internal fun isSharedOptionOn(option: FixOption): Boolean {
+        val owner = ownerOf(option) ?: return false
+        return isFixActive(owner) && owner.fixOptions.any { it.key == option.key && owner.isOptionOn(it) }
+    }
+
+    /**
+     * Changes a shared option where it belongs. Turning it on while its fix is off turns on that option alone, not
+     * everything the fix does by default; turning off the fix's last option turns the fix off.
+     */
+    private fun setSharedOption(option: FixOption, on: Boolean) {
+        val owner = ownerOf(option) ?: return
+        val own = owner.fixOptions.firstOrNull { it.key == option.key } ?: return
+        if (on && !isFixEnabled(owner)) for (other in owner.fixOptions) settings.setBool(other.key, false)
+        settings.setBool(own.key, on)
+        if (on && !isFixActive(owner)) {
+            setFixEnabled(owner, true)
+        } else if (owner.fixOptions.none { owner.isOptionOn(it) }) {
+            setFixEnabled(owner, false)
+            // Back to the usual ones, or its own switch would do nothing the next time it's turned on.
+            for (other in owner.fixOptions) settings.setBool(other.key, other.default)
+        } else if (owner.started) {
+            owner.onOptionChanged(own)
+        }
+        refreshOptionRows()
+    }
+
+    /** Shows how many options are on again, on the rows of fixes that are only their options. */
+    internal fun refreshOptionRows() {
+        for (fix in fixes) if (fix.onlyOptions) fix.refreshOptionRows()
     }
 
     /** Restarts a running fix so it picks up changes to its own options. */
@@ -747,6 +817,11 @@ class Fixes : Plugin() {
         }
         if (started.any { it.requiresRestart }) Utils.promptRestart()
     }
+
+    /** The settings' "Newest first": options are listed by the release they came in ([FixAges]) instead of by name. */
+    internal var newestFirst: Boolean
+        get() = settings.getBool("settingsNewestFirst", false)
+        set(value) = settings.setBool("settingsNewestFirst", value)
 
     /** The settings' "Uninstall replaced plugins": options turned on uninstall the plugins they replace. */
     internal var uninstallReplaced: Boolean

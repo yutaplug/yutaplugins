@@ -17,6 +17,7 @@ import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.ChangelogUtils
 import com.discord.views.CheckedSetting
+import com.github.yutaplug.fixes.AppRestart
 import com.github.yutaplug.fixes.updater.UpdaterUi.Kind
 import com.lytefast.flexinput.R
 
@@ -145,7 +146,7 @@ class UpdaterPage : SettingsPage() {
 
         val buttons = ArrayList<View>()
         if (pending.isNotEmpty()) {
-            buttons.add(UpdaterUi.button(context, "Restart now", Kind.GREEN) { Utils.restartAliucord(it.context) })
+            buttons.add(UpdaterUi.button(context, "Restart now", Kind.GREEN) { AppRestart.now(it.context) })
         }
         if (installable.isNotEmpty()) {
             buttons.add(

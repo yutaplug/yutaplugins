@@ -11,15 +11,16 @@ import java.util.regex.Pattern
 
 /**
  * The display name fonts. Discord serves them only as woff2, which Android can't be counted on to read, so each is
- * fetched once as TTF and kept in the app's files: from Google Fonts, or the type foundry's own release. The Discord
- * ids are `display_name_styles.font_id` (docs.discord.food, Display Name Font).
+ * fetched once as TTF and kept in the app's files: from Google Fonts, or the type foundry's own release. The one made
+ * for Discord (Pricedown) is Discord's own file, which [Woff2] can unpack. The Discord ids are `display_name_styles.font_id` (docs.discord.food, Display Name Font).
  */
 internal object StyleFonts {
     /**
      * Where a font comes from: a Google Fonts family at a weight ([family]), or a TTF link ([url]). Google Fonts makes
-     * a static file of any weight, even of a variable font, so it draws at that weight on every Android version.
+     * a static file of any weight, even of a variable font, so it draws at that weight on every Android version. With
+     * [packed], the link is to a woff2 file.
      */
-    private class Source(val family: String?, val weight: Int, val url: String?) {
+    private class Source(val family: String?, val weight: Int, val url: String?, val packed: Boolean = false) {
         /** Names the saved file, so a font whose source changes in an update is downloaded again. */
         val key: String get() = Integer.toHexString((family?.let { "$it@$weight" } ?: url).hashCode())
     }
@@ -27,6 +28,8 @@ internal object StyleFonts {
     private fun google(family: String, weight: Int = 400) = Source(family, weight, null)
 
     private fun file(url: String) = Source(null, 0, url)
+
+    private fun discord(asset: String) = Source(null, 0, "https://discord.com/assets/$asset.woff2", packed = true)
 
     /**
      * By font id. 11 (gg Sans, the default) and the retired ones without a free release use the app's own font. The
@@ -47,6 +50,8 @@ internal object StyleFonts {
         14 to google("Orbitron", 700),
         15 to google("New Rocker"),
         16 to google("Kalam", 700),
+        // HEXAGON in Discord's settings protobuf: the GTA VI campaign's font, a Pricedown drawn for Discord.
+        17 to discord("a7bafac436428e6c"),
     )
 
     /** How much wider than gg Sans each font is drawn, from Discord's `letter-spacing` (em). */
@@ -102,6 +107,7 @@ internal object StyleFonts {
                 }
                 val part = File(dir, "$name.part")
                 Http.simpleDownload(source.url ?: googleLink(source), part)
+                if (source.packed) part.writeBytes(Woff2.unpack(part.readBytes()))
                 if (!part.renameTo(file)) throw IllegalStateException("Couldn't save the font")
             }
             Typeface.createFromFile(file)

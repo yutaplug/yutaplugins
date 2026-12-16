@@ -7,17 +7,18 @@ import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.widget.NestedScrollView
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.ChangelogUtils
 import com.discord.utilities.drawable.DrawableCompat
-import com.discord.views.CheckedSetting
 import com.discord.views.SearchInputView
 import com.discord.views.segmentedcontrol.CardSegment
 import com.discord.views.segmentedcontrol.SegmentedControlContainer
@@ -64,7 +65,17 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     /** Runs the search once typing pauses, not on every letter. */
     private val searchDelay = android.os.Handler(android.os.Looper.getMainLooper())
-    private val runSearch = Runnable { if (pageOpen) show() }
+    private val runSearch = Runnable {
+        if (pageOpen) {
+            show()
+            scrollToStart()
+        }
+    }
+
+    /** What's about replaced plugins, above the options ([addReplacedPluginControls]). Hidden among a search's matches. */
+    private lateinit var replacedControls: LinearLayout
+
+    private var scrollbar: PageScrollbar? = null
 
     /** Whether the page is open: Aliucord's proxy never adds it, so `isAdded` is always false (see CLAUDE.md). */
     private var pageOpen = false
@@ -118,8 +129,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     }
 
     /**
-     * A filter button at the right of the header (Discord's filter icon), opening a list to pick All, Enabled or
-     * Disabled. Highlighted while it hides some fixes.
+     * A filter button at the right of the header (Discord's filter icon), opening [SettingsFiltersSheet]. Highlighted
+     * while some fixes are hidden.
      */
     private fun addFilterButton() {
         val menu = headerBar.menu
@@ -129,25 +140,84 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         showFilterState(item)
         item.setOnMenuItemClickListener {
             val activity = hostActivity() ?: return@setOnMenuItemClickListener true
-            SelectDialog().apply {
-                title = "Show"
-                items = FILTER_LABELS.toTypedArray()
-                onResultListener = { index ->
-                    shown = index
-                    plugin.settings.setInt(FILTER, index)
-                    if (pageOpen) {
-                        showFilterState(item)
-                        show()
-                    }
-                }
-            }.show(activity.supportFragmentManager, "FixesFilter")
+            SettingsFiltersSheet(this).show(activity.supportFragmentManager, "FixesFilters")
             true
         }
     }
 
+    internal val shownLabel get() = FILTER_LABELS[shown]
+
+    /** Asks which fixes to list: all, the ones on, or the ones off. */
+    internal fun pickShown(picked: () -> Unit) {
+        val activity = hostActivity() ?: return
+        SelectDialog().apply {
+            title = "Show"
+            items = FILTER_LABELS.toTypedArray()
+            onResultListener = { index ->
+                shown = index
+                plugin.settings.setInt(FILTER, index)
+                picked()
+                if (pageOpen) {
+                    headerBar.menu.findItem(FILTER_ITEM)?.let { showFilterState(it) }
+                    show()
+                }
+            }
+        }.show(activity.supportFragmentManager, "FixesFilter")
+    }
+
+    /** Whether turning on an option uninstalls the plugin it replaces instead of disabling it. */
+    internal var uninstallsReplaced: Boolean
+        get() = plugin.uninstallReplaced
+        set(value) {
+            plugin.uninstallReplaced = value
+            // The notes under the options say "disables" or "uninstalls".
+            if (pageOpen) redraw()
+        }
+
+    /** Whether the tabs are hidden while there's text in the search box. */
+    internal var hidesTabs: Boolean
+        get() = plugin.settings.getBool(HIDE_TABS, false)
+        set(value) {
+            plugin.settings.setBool(HIDE_TABS, value)
+            if (!pageOpen) return
+            updateTabs()
+            show()
+        }
+
+    /** Whether each tab opens where it was left instead of at its top, until the settings are closed. */
+    internal var remembersScroll: Boolean
+        get() = plugin.settings.getBool(REMEMBER_SCROLL, false)
+        set(value) {
+            plugin.settings.setBool(REMEMBER_SCROLL, value)
+            leftAt.clear()
+        }
+
+    /** Whether the options are listed by the release they came in, newest at the top, instead of by name. */
+    internal var newestFirst: Boolean
+        get() = plugin.newestFirst
+        set(value) {
+            plugin.newestFirst = value
+            leftAt.clear()
+            if (!pageOpen) return
+            show()
+            scroller()?.scrollTo(0, 0)
+        }
+
+    /** How far down each tab was when it was left, for [remembersScroll]. */
+    private val leftAt = HashMap<Int, Int>()
+
+    private var tabBar: View? = null
+
+    private fun updateTabs() {
+        val hide = searching.isNotEmpty() && hidesTabs
+        tabBar?.visibility = if (hide) View.GONE else View.VISIBLE
+        // Without tabs there'd be no way from Logs back to the matches.
+        if (hide) resultsShown = true
+    }
+
     private fun showFilterState(item: android.view.MenuItem) {
         val context = linearLayout.context
-        item.title = "Show: " + FILTER_LABELS[shown]
+        item.title = "Filters"
         val icon = Utils.getResId("ic_filter_list_white_24dp", "drawable")
         if (icon == 0) return
         val tint = if (shown == SHOW_ALL) {
@@ -220,15 +290,18 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         val titles = categories.map { it.title } + LOGS_TITLE
         val saved = plugin.settings.getInt(OPEN_TAB, 0)
         val tabs = SegmentedTabs.make(context, titles)
+        tabBar = tabs
         // Without the tabs only the first category can be shown.
         openTab = if (tabs != null && saved >= 0 && saved < titles.size) saved else 0
         tabs?.let {
             it.setOnSegmentSelectedChangeListener { index ->
                 it.setSelectedIndex(index)
                 plugin.settings.setInt(OPEN_TAB, index)
+                noteScroll()
                 openTab = index
                 if (searching.isEmpty()) {
                     showTab(index)
+                    scrollToStart()
                 } else if (index < categories.size) {
                     // The search stays: its matches, at this tab's section.
                     if (!resultsShown) {
@@ -239,11 +312,14 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 } else {
                     resultsShown = false
                     showTab(index)
+                    scrollToStart()
                 }
             }
             it.a(openTab)
             pinned.addView(it)
         }
+        replacedControls = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        addView(replacedControls)
         addReplacedPluginControls()
         warning = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         addView(warning)
@@ -253,28 +329,16 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         rows = FixRows(plugin, content, { hostActivity()?.supportFragmentManager }, { redraw() })
         // Back from a fix's options page (a new view): the search is still there.
         if (typed.isNotEmpty()) searchField?.setText(typed)
+        updateTabs()
         show()
+        scrollToStart()
+        scrollbar?.remove()
+        scrollbar = scroller()?.let { PageScrollbar(it, linearLayout) }
     }
 
-    /**
-     * Under the tabs, kept small: whether turning on an option uninstalls the plugin it replaces instead of disabling it, and a
-     * red button that uninstalls every installed plugin Fixes replaces, after a warning listing them.
-     */
+    /** Under the tabs: a red button that uninstalls every installed plugin Fixes replaces, after a warning listing them. */
     private fun addReplacedPluginControls() {
         val context = requireContext()
-        val uninstall = Utils.createCheckedSetting(
-            context,
-            CheckedSetting.ViewType.SWITCH,
-            "Uninstall replaced plugins",
-            "Instead of disabling them when you turn on an option.",
-        )
-        uninstall.isChecked = plugin.uninstallReplaced
-        uninstall.setOnCheckedListener { checked ->
-            plugin.uninstallReplaced = checked
-            // The notes under the options say "disables" or "uninstalls".
-            redraw()
-        }
-        addView(uninstall)
         val red = ContextCompat.getColor(context, Utils.getResId("status_red", "color"))
         val remove = TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
             text = "Remove all replaced plugins"
@@ -291,7 +355,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 background = context.getDrawable(ripple.resourceId)
             }
             isClickable = true
-            // Smaller than a full settings row: a compact line under the switch.
+            // Smaller than a full settings row: a compact line above the options.
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
             minHeight = 0
             minimumHeight = 0
@@ -331,7 +395,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 .show(parentFragmentManager, "FixesRemoveReplaced")
         }
         remove.visibility = if (plugin.installedReplaced().isEmpty()) View.GONE else View.VISIBLE
-        addView(remove)
+        replacedControls.addView(remove)
     }
 
     /** Discord's own search box (as in its channel picker), above the tabs. Returns its text field. */
@@ -353,10 +417,12 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     val wanted = now.trim().lowercase(Locale.ROOT)
                     if (wanted == searching) return
                     searching = wanted
+                    noteScroll()
                     resultsShown = wanted.isNotEmpty()
+                    updateTabs()
                     searchDelay.removeCallbacks(runSearch)
                     // Clearing the box shows the tab at once; typing waits for a pause.
-                    if (wanted.isEmpty()) show() else searchDelay.postDelayed(runSearch, SEARCH_PAUSE_MS)
+                    if (wanted.isEmpty()) runSearch.run() else searchDelay.postDelayed(runSearch, SEARCH_PAUSE_MS)
                 }
             })
             val side = ThemeUi.dp(context, 12)
@@ -389,11 +455,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             Utils.showToast("No ${category.title} options match \"$searching\"")
             return
         }
-        var scroller: android.view.ViewParent? = content.parent
-        while (scroller != null && scroller !is android.widget.ScrollView && scroller !is androidx.core.widget.NestedScrollView) {
-            scroller = scroller.parent
-        }
-        val scrollView = scroller as? ViewGroup ?: return
+        val scrollView = scroller() ?: return
+        scrollView.fling(0)
         // After layout, so the header has its place in the scrolling list.
         scrollView.post {
             if (!pageOpen || header.parent == null) return@post
@@ -404,8 +467,39 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         }
     }
 
+    /** What scrolls the page: Aliucord's settings pages are all in one. */
+    private fun scroller() = linearLayout.parent as? NestedScrollView
+
+    /** Keeps how far down the open tab is, before something else is shown. */
+    private fun noteScroll() {
+        if (!resultsShown && remembersScroll) leftAt[openTab] = scroller()?.scrollY ?: return
+    }
+
+    /** To the top of what's shown, or to where the open tab was left with [remembersScroll]. */
+    private fun scrollToStart() {
+        val scroller = scroller() ?: return
+        // Ends a fling that's still going, which would carry on from there.
+        scroller.fling(0)
+        scroller.scrollTo(0, 0)
+        val tab = openTab
+        val place = if (resultsShown || !remembersScroll) 0 else leftAt[tab] ?: 0
+        if (place == 0) return
+        // Once the tab's options have their size and before they're drawn, so the top doesn't flash by.
+        scroller.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+            override fun onPreDraw(): Boolean {
+                scroller.viewTreeObserver.removeOnPreDrawListener(this)
+                if (pageOpen && !resultsShown && openTab == tab) scroller.scrollTo(0, place)
+                return true
+            }
+        })
+    }
+
     override fun onDestroyView() {
+        // The page's view is made again after one of a fix's own pages.
+        noteScroll()
         pageOpen = false
+        scrollbar = null
+        tabBar = null
         searchDelay.removeCallbacks(runSearch)
         builtRows.clear()
         matchHeaders.clear()
@@ -414,13 +508,14 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     /** Every fix that matches [wanted] (its name, description, options or the plugins it replaces), under its tab's name. */
     private fun showMatches(wanted: String) {
+        replacedControls.visibility = View.GONE
         content.removeAllViews()
         matchHeaders.clear()
         var found = 0
         for (category in Category.values()) {
             val matching = plugin.fixes
                 .filter { it.category == category && passesFilter(it) && matches(it, wanted) }
-                .sortedBy { it.title.lowercase() }
+                .sortedWith(FixAges.order(newestFirst))
             if (matching.isEmpty()) continue
             val header = TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title }
             matchHeaders[category] = header
@@ -512,7 +607,11 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             )
             .setOnOkListener {
                 dialog.dismiss()
-                for (fix in fixesOff) plugin.setFixEnabled(fix, true)
+                for (fix in fixesOff) {
+                    plugin.setFixEnabled(fix, true)
+                    // It does nothing until something is picked there.
+                    if (fix.onlyOptions) Utils.openPageWithProxy(requireContext(), FixOptionsPage(plugin, fix))
+                }
                 if (pageOpen) redraw()
             }
         dialog.show(parentFragmentManager, "FixesTurnOnReplacements")
@@ -559,6 +658,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     }
 
     private fun showTab(index: Int) {
+        replacedControls.visibility = View.VISIBLE
         val categories = Category.values()
         if (index < categories.size) showCategory(categories[index]) else showLogs()
     }
@@ -583,20 +683,32 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         row("Save log to Downloads", "ic_file_download_white_24dp") { LogOutput.save(requireContext(), "fixes-log", phoneLog) }
     }
 
+    /** A row of a tab, a [Fix] or a [FixGroup], with what it's sorted by: [age] (higher is newer), then [name]. */
+    private class Entry(val age: Int, val name: String, val entry: Any)
+
     private fun showCategory(category: Category) {
         content.removeAllViews()
         subtext(category.explanation)
         val listed = plugin.fixes.filter { it.category == category && passesFilter(it) }
-        // A group's fixes are one row, sorted by the group's name among the others; shown while any of them is listed.
-        val entries = ArrayList<Pair<String, Any>>()
+        // A group's fixes are one row, sorted by the group's name among the others (and its newest fix, with Newest
+        // first); shown while any of them is listed.
+        val newest = newestFirst
+        val entries = ArrayList<Entry>()
         val groups = LinkedHashMap<FixGroup, MutableList<Fix>>()
         for (fix in listed) {
             val group = fix.group
-            if (group == null) entries.add(fix.title.lowercase() to fix) else groups.getOrPut(group) { ArrayList() }.add(fix)
+            if (group == null) entries.add(Entry(if (newest) FixAges.of(fix) else 0, fix.title.lowercase(), fix)) else groups.getOrPut(group) { ArrayList() }.add(fix)
         }
-        for (group in groups.keys) entries.add(group.title.lowercase() to group)
-        for ((_, entry) in entries.sortedBy { it.first }) {
-            when (entry) {
+        for ((group, fixes) in groups) {
+            var age = 0
+            if (newest) for (fix in fixes) age = Math.max(age, FixAges.of(fix))
+            entries.add(Entry(age, group.title.lowercase(), group))
+        }
+        val order = Comparator<Entry> { a, b ->
+            if (a.age != b.age) b.age.compareTo(a.age) else a.name.compareTo(b.name)
+        }
+        for (listing in entries.sortedWith(order)) {
+            when (val entry = listing.entry) {
                 is Fix -> addFix(entry)
                 is FixGroup -> rows.addGroup(entry, plugin.fixes.filter { it.group == entry })
             }
@@ -637,6 +749,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
 
     private companion object {
         const val OPEN_TAB = "settingsOpenTab"
+        const val HIDE_TABS = "settingsHideTabs"
+        const val REMEMBER_SCROLL = "settingsRememberScroll"
         const val LOGS_TITLE = "Logs"
         const val PINNED_TAG = "FixesSettingsPinned"
         const val SEARCH_PAUSE_MS = 200L

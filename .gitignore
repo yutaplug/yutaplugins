@@ -2,6 +2,7 @@
 /local.properties
 /setup.ps1
 /.suggestions-log-key
+/.suggestions-admin-password
 /.kotlin/
 /.gradle/
 /.javatmp/

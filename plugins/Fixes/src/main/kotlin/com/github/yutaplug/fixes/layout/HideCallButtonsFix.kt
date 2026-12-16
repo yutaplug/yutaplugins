@@ -31,7 +31,7 @@ internal class HideCallButtonsFix :
     ) {
     override val alsoReplaces get() = listOf("LayoutController")
 
-    private val inHeader = FixOption("hideCallsDmHeader", "DM top bar", "The call and video buttons at the top of a DM.", true)
+    private val inHeader = FixOption("hideCallsDmHeader", "DM top bar", "The call and video buttons at the top of a DM. Also in Hide top bar items.", true)
     private val inMembers = FixOption("hideCallsDmMembers", "DM member list", "The Call and Video buttons above a DM's member list.", true)
     private val inProfile = FixOption("hideCallsProfile", "Profiles", "The Call and Video buttons on someone's profile.", true)
     private val inFriends = FixOption("hideCallsFriends", "Friends list", "The call button next to each friend.", true)

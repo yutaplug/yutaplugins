@@ -2,9 +2,13 @@ package com.github.yutaplug.fixes
 
 import android.content.Context
 import android.content.res.Resources
+import android.widget.TextView
 import com.aliucord.Logger
 import com.aliucord.api.PatcherAPI
 import com.aliucord.api.SettingsAPI
+import com.discord.views.CheckedSetting
+import java.util.Collections
+import java.util.WeakHashMap
 
 /** The settings' categories, in the order of their tabs. */
 internal enum class Category(val title: String, val explanation: String) {
@@ -107,7 +111,7 @@ internal abstract class Fix(
          * CLAUDE.md. Add a new fix's id here when it replaces a plugin of the same name.
          */
         val PLUGIN_IDS = setOf(
-            "1ClickDelete", "AccountSwitcher", "AudioPlayer", "BetterSilentTyping", "Bio300", "CloseDMs",
+            "1ClickDelete", "Scout", "NoBurnIn", "Caffeinate", "Clump", "AccountSwitcher", "AudioPlayer", "BetterSilentTyping", "Bio300", "CloseDMs",
             "ComponentsV2", "ConnectionInfo", "CopyUrlInsteadOfShare", "ProfileInHeader", "ImageToClipboard", "CopyWithMarkdown", "DMPins", "DaveVoice",
             "Devices", "BlockCalls", "CopyUserInfo", "HideModActions", "TotalCallTime", "CleanChannels",
             "FavoriteChannels", "FixEditUpdates", "FixEmotes", "FontScaleFix", "ForumTagFix", "ForwardMessages",
@@ -120,14 +124,61 @@ internal abstract class Fix(
             "ValidUser", "VoiceChannelMenu", "VoiceMessages", "ReverseImageSearch", "ReadAll", "RecentProfilePictures",
             "PluginDownloaderEverywhere", "SquareServers", "ViewRaw", "ProfileEffects", "BetterStatusIndicators",
             "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
-            "Onboarding", "CloneChannels",
+            "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers",
         )
     }
 
     /** Switches shown on this fix's options page ([FixOptionsPage]), opened from its row in the settings. */
     open val fixOptions: List<FixOption> get() = emptyList()
 
-    fun isOptionOn(option: FixOption): Boolean = settings.getBool(option.key, option.default)
+    /**
+     * Whether the fix is nothing but its [fixOptions], all off by default: the settings show a row that opens them
+     * instead of a switch, and it's on while any of them is ([Fixes.setOnlyOption]).
+     */
+    open val onlyOptions: Boolean get() = false
+
+    /** The values shown on an [onlyOptions] fix's rows, updated as its options change. Weak: the pages own them. */
+    private val optionRows: MutableSet<TextView> = Collections.newSetFromMap(WeakHashMap())
+
+    internal fun addOptionRow(value: TextView) {
+        optionRows.add(value)
+        showOptionCount(value)
+    }
+
+    internal fun refreshOptionRows() {
+        for (value in ArrayList(optionRows)) showOptionCount(value)
+    }
+
+    private fun showOptionCount(value: TextView) {
+        val active = plugin.isFixActive(this)
+        val on = fixOptions.count { (active || it.sharedFix != null) && isOptionOn(it) }
+        value.text = if (on == 0) "Off" else "$on of ${fixOptions.size} on"
+    }
+
+    /** This fix's switches in the settings, to follow a change made elsewhere. Weak: the pages own them. */
+    private val switches: MutableSet<CheckedSetting> = Collections.newSetFromMap(WeakHashMap())
+
+    /** While its switches are being set to what's saved, so that they don't count as tapped. */
+    internal var syncingSwitches = false
+        private set
+
+    internal fun addSwitch(switch: CheckedSetting) {
+        switches.add(switch)
+    }
+
+    internal fun refreshSwitches() {
+        if (switches.isEmpty()) return
+        val active = disabledReason == null && plugin.isFixActive(this)
+        syncingSwitches = true
+        try {
+            for (switch in ArrayList(switches)) if (switch.isChecked != active) switch.isChecked = active
+        } finally {
+            syncingSwitches = false
+        }
+    }
+
+    fun isOptionOn(option: FixOption): Boolean =
+        if (option.sharedFix != null) plugin.isSharedOptionOn(option) else settings.getBool(option.key, option.default)
 
     /** Pick-from-a-list options, shown on the options page after [fixOptions]. */
     open val fixChoices: List<FixChoice> get() = emptyList()
@@ -171,8 +222,17 @@ internal abstract class Fix(
     open fun importLegacySettings(legacy: SettingsAPI) {}
 }
 
-/** One on/off option of a fix, stored in the Fixes settings under [key]. */
-internal class FixOption(val key: String, val title: String, val description: String, val default: Boolean)
+/**
+ * One on/off option of a fix, stored in the Fixes settings under [key]. With [sharedFix] (a fix's id) it's that fix's
+ * option of the same [key], shown in a second place: on while that fix and its option are, and changed with them.
+ */
+internal class FixOption(
+    val key: String,
+    val title: String,
+    val description: String,
+    val default: Boolean,
+    val sharedFix: String? = null,
+)
 
 /**
  * One pick-from-a-list option of a fix, stored in the Fixes settings under [key] as the picked entry's value.

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.31"
+version = "1.2.32"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,30 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.32
+        * New Backport, Message grouping: messages someone sends within a few minutes stay under one name and picture, also around images, embeds, stickers and mentions, and however many there are. Replaces the Clump plugin
+        * New Backport, Search filters: newer Discord's filters for searching messages. before, during and after a date (with a date picker), pinned, authorType, fileType, fileName, linkFrom, has: poll and has: forward, and sort: newest, oldest or relevant. They're suggested while you type, and searching for words like "linked" or "files" no longer splits them. It replaces the Scout plugin
+        * New in Layout, Full timestamps: a message's whole time is shown, however long it is, instead of being cut off. When it doesn't fit next to the name, it goes on its own line under it. Useful with long time formats. Replaces the UncappedTimestamps plugin
+        * New in Layout, under Hide elements, Hide top bar items: pick what to hide in the bar above a chat: the members, search, threads, call and menu buttons, the unread count, or the channel's icon, name, status and the text under it. Replaces the NoBurnIn plugin
+        * New in Other, Show spoilers: spoilers are shown right away, without tapping them: text, images, videos and embeds. Replaces the AutoShowSpoilers plugin
+        * Voice and video calls: a new option, Ask before turning on the camera, to confirm before your camera turns on in a call, and before joining a voice channel with video
+        * Voice and video calls: a new option, Swipe up for voice settings. In a call, swipe up on the controls to show all of them, and again to open the Voice & Video settings
+        * New in Essential, Keep the screen on during videos: the screen no longer turns off while a video is playing, in the chat or in fullscreen. Replaces the Caffeinate plugin
+        * New in Essential, Reply to welcome messages: the menu of the messages shown when someone joins a server has Reply, and Swipe to reply works on them too
+        * Profile effects: names with the GTA VI font show in it instead of the normal font
+        * Modern channel list: the server's name, member count, Search and invite buttons now stay on top while you scroll, sliding up with the banner, and the banner and header take less space
+        * Modern channel list: new options to turn off the member count, Community label and icon, Search, invite and Events buttons, boost bar, new category names or the header staying on top, and to show how many members are online
+        * Modern channel list, Onboarding and Browse Channels: the Search and invite buttons, the boost bar and the lines in the channel list follow custom themes
+        * Modern channel list: Events is now a button next to Search, and community servers get the word Community and newer Discord's house icon (a globe for discoverable ones), also in the sheet that opens from the server's name
+        * Modern channel list: the invite button opens the invite menu instead of copying a link, hold it to copy one
+        * Fixed a crash when tapping Restart after updates, in the restart bar and when switching accounts, on custom or older Aliucord builds
+        * DM header profile also replaces the AvatarInHeader plugin
+        * Voice messages: while you hold to record, the buttons left of the chat box are hidden, and "Slide to cancel" no longer slides over the time
+        * Media groups: swipe an opened image or video up or down to close it, with an option to turn it off
+        * Fixes' settings: a scrollbar, and each tab and search opens at its top. Uninstall replaced plugins is now behind the filter button, with new options to hide the category bar while searching and to have each tab open where you left it
+        * Fixes' settings: Newest first in the filter button lists the options added last at the top, instead of sorting by name
+        * New member badge: the flower no longer covers the time when the UncappedTimestamps plugin is on
+
         # 1.2.31
         * New Backport, Onboarding and Browse Channels: community servers get a Browse Channels row in their channel list, where you follow the channels and categories you want to see, with a search. The others leave the channel list and no longer make the server unread. Show All Channels, in the menu under the server's name, brings them all back. In servers with questions the row is Channels & Roles, where you can change your answers, and the server asks its questions when you join. Until you answer them, a bar that opens them takes the place of the chat box. Replaces the Onboarding and ChannelBrowser plugins
         * New Backport, Rules channel icon: a server's rules channel has newer Discord's book icon instead of a #, in the channel list, at the top of the chat and in the channel's details. Pick the new or the old book, or let it follow the NewIcons plugin, and themes can replace it (Themes 1.0.13 or later). Replaces the UITweaks plugin
@@ -650,9 +674,17 @@ dependencies {
     compileOnly(bcmls)
     bundled(bcmls)
 
+    // Google's Brotli decoder (MIT), for the display name font Discord only has as woff2 (profilestyles/Woff2.kt).
+    val brotli = "org.brotli:dec:0.1.2"
+    compileOnly(brotli)
+    bundled(brotli)
+    testImplementation(brotli)
+
     // Unit tests (JUnit 4), e.g. the Notifications fix's settings protobuf.
     testImplementation("junit:junit:4.13.2")
     testImplementation(rootProject.libs.kotlin.stdlib)
+    // Enums need kotlin.enums.EnumEntries, which 1.5 lacks and Aliucord provides in the app.
+    testRuntimeOnly("org.jetbrains.kotlin:kotlin-stdlib:${rootProject.libs.versions.kotlin.asProvider().get()}")
 }
 
 // bcmls' LifeTime uses java.time (Android 8+ only). Fixes ships a Kotlin replacement of that one class

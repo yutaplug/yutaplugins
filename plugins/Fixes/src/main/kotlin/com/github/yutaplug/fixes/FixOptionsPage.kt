@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import com.aliucord.Utils
+import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SettingsPage
 import com.aliucord.fragments.SelectDialog
 import com.discord.views.CheckedSetting
@@ -33,9 +34,14 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             addView(
                 Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, option.title, option.description).apply {
                     isChecked = fix.isOptionOn(option)
+                    if (fix.onlyOptions) {
+                        toggleOnly(this, option)
+                        return@apply
+                    }
                     setOnCheckedListener { checked ->
                         plugin.settings.setBool(option.key, checked)
                         if (fix.started) fix.onOptionChanged(option)
+                        plugin.refreshOptionRows()
                     }
                 },
             )
@@ -54,6 +60,40 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             value.text = shows?.invoke() ?: ""
             if (shows != null) values.add(Pair(value, shows))
             subtext(action.description)
+        }
+    }
+
+    /** An option of a fix without a switch of its own: the first one turned on may have a plugin to replace. */
+    private fun toggleOnly(switch: CheckedSetting, option: FixOption) {
+        var reverting = false
+        switch.setOnCheckedListener { checked ->
+            if (reverting) return@setOnCheckedListener
+            // A shared option belongs to another fix, with plugins of its own to replace.
+            val owner = plugin.ownerOf(option) ?: fix
+            val replaced = if (checked) plugin.enabledReplaced(owner) else emptyList()
+            if (replaced.isEmpty()) {
+                plugin.setOnlyOption(fix, option, checked)
+                return@setOnCheckedListener
+            }
+            // Stays off until it's confirmed.
+            reverting = true
+            switch.isChecked = false
+            reverting = false
+            val manager = ChannelListParts.activityOf(linearLayout.context)?.supportFragmentManager ?: return@setOnCheckedListener
+            val dialog = ConfirmDialog()
+            dialog
+                .setTitle("Turn on ${owner.title}?")
+                .setDescription(
+                    "This ${if (plugin.uninstallReplaced) "uninstalls" else "disables"} the ${FixRows.names(replaced)} plugin, " +
+                        "since ${owner.title} replaces it.",
+                )
+                .setOnOkListener {
+                    dialog.dismiss()
+                    plugin.setOnlyOption(fix, option, true)
+                    reverting = true
+                    switch.isChecked = true
+                    reverting = false
+                }.show(manager, "FixConfirm")
         }
     }
 
