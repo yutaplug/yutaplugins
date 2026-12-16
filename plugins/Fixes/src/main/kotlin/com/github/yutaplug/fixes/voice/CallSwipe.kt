@@ -2,7 +2,6 @@ package com.github.yutaplug.fixes.voice
 
 import android.view.View
 import androidx.coordinatorlayout.widget.CoordinatorLayout
-import com.aliucord.Utils
 import com.aliucord.api.SettingsAPI
 import com.aliucord.patcher.PreHook
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
@@ -23,8 +22,11 @@ internal class CallSwipe(private val patcher: FixPatcher, private val settings: 
         patcher.patch(
             WidgetCallFullscreen::class.java.getDeclaredMethod("onViewBound", View::class.java),
             PreHook { call ->
-                val id = Utils.getResId("voice_controls_sheet_view", "id")
-                val sheet = (call.args[0] as View).findViewById<View>(id) as? VoiceControlsSheetView
+                val screen = call.args[0] as View
+                // Not Utils.getResId: it remembers names without their type, and the controls' layout has this name
+                // too. The soundboard and Activities then got this id as the layout, and their buttons were gone.
+                val id = screen.resources.getIdentifier("voice_controls_sheet_view", "id", "com.discord")
+                val sheet = screen.findViewById<View>(id) as? VoiceControlsSheetView
                 val params = sheet?.layoutParams as? CoordinatorLayout.LayoutParams
                 if (params != null) params.behavior = SwipeUpBehavior(sheet.context, ::isOn)
             },
