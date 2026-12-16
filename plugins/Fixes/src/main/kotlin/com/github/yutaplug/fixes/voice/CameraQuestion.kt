@@ -5,7 +5,6 @@ import com.aliucord.api.SettingsAPI
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.patcher.PreHook
 import com.discord.widgets.voice.fullscreen.WidgetCallFullscreenViewModel
-import com.discord.widgets.voice.fullscreen.WidgetCallPreviewFullscreenViewModel
 import com.discord.widgets.voice.model.CameraState
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheetViewModel
@@ -16,8 +15,8 @@ import de.robv.android.xposed.XC_MethodHook.MethodHookParam
 
 /**
  * With [ASK] on, asks before the camera turns on in a call. The hooks are on what the camera buttons run: the call
- * screen's, the voice sheet's, and the two that join a voice channel with video. Turning the camera off isn't asked
- * about, and neither is starting or answering a video call in DMs, which says what it does.
+ * screen's, the voice sheet's, and the sheet's button that joins a voice channel with video. Turning the camera off
+ * isn't asked about, and neither is starting or answering a video call in DMs, which says what it does.
  */
 internal class CameraQuestion(private val patcher: FixPatcher, private val settings: SettingsAPI) {
     /** Set while a confirmed button runs again. Only used on the main thread. */
@@ -38,18 +37,12 @@ internal class CameraQuestion(private val patcher: FixPatcher, private val setti
                 ask(call, { isOff(model) }) { model.onCameraButtonPressed() }
             },
         )
+        // Only the voice sheet's: the call preview screen's method of the same name takes "join muted" instead.
         val withVideo = Boolean::class.javaPrimitiveType
         patcher.patch(
             WidgetVoiceBottomSheetViewModel::class.java.getDeclaredMethod("tryConnectToVoice", withVideo),
             PreHook { call ->
                 val model = call.thisObject as WidgetVoiceBottomSheetViewModel
-                ask(call, { call.args[0] == true }) { model.tryConnectToVoice(true) }
-            },
-        )
-        patcher.patch(
-            WidgetCallPreviewFullscreenViewModel::class.java.getDeclaredMethod("tryConnectToVoice", withVideo),
-            PreHook { call ->
-                val model = call.thisObject as WidgetCallPreviewFullscreenViewModel
                 ask(call, { call.args[0] == true }) { model.tryConnectToVoice(true) }
             },
         )

@@ -296,7 +296,8 @@ internal class DiscordBanner(
     /** Discord's own close icon, as its DM banners use, instead of the default settings gear. */
     private fun closeIcon(activity: Activity): Drawable? = try {
         val value = TypedValue()
-        val attr = Utils.getResId("ic_close_24dp", "attr")
+        // Not Utils.getResId: it remembers names without their type, and Fixes uses the drawable of this name.
+        val attr = activity.resources.getIdentifier("ic_close_24dp", "attr", "com.discord")
         if (attr != 0 && activity.theme.resolveAttribute(attr, value, true) && value.resourceId != 0) {
             ContextCompat.getDrawable(activity, value.resourceId)
         } else {

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.32"
+version = "1.2.33"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.33
+        * Voice and video calls: the soundboard button, Voice Changer and Activities are back in the call controls. They were missing since 1.2.32
+        * Voice and video calls: Ask before turning on the camera no longer asks when you tap Join Muted
+
         # 1.2.32
         * New Backport, Message grouping: messages someone sends within a few minutes stay under one name and picture, also around images, embeds, stickers and mentions, and however many there are. Replaces the Clump plugin
         * New Backport, Search filters: newer Discord's filters for searching messages. before, during and after a date (with a date picker), pinned, authorType, fileType, fileName, linkFrom, has: poll and has: forward, and sort: newest, oldest or relevant. They're suggested while you type, and searching for words like "linked" or "files" no longer splits them. It replaces the Scout plugin
