@@ -13,4 +13,10 @@ internal object ThemeUi {
         val id = Utils.getResId(attribute, "attr")
         return if (id == 0) fallback else ColorCompat.getThemedColor(context, id)
     }
+
+    /**
+     * A faint version of the theme's text color, for lines and buttons. Discord's own colors for them
+     * (`colorBackgroundModifier...`) are fixed greys, which custom themes can't change.
+     */
+    fun faint(context: Context): Int = (color(context, "colorInteractiveActive", -1) and 0xFFFFFF) or (0x1A shl 24)
 }

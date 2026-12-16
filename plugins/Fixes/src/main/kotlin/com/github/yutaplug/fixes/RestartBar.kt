@@ -63,7 +63,7 @@ internal object RestartBar {
         val holder = FrameLayout(activity)
         // Made before the holder has a parent: a snackbar goes into the outermost frame it finds above its view.
         val bar = Snackbar.make(holder, message, Snackbar.LENGTH_INDEFINITE)
-            .setAction("Restart") { Utils.restartAliucord(it.context) }
+            .setAction("Restart") { AppRestart.now(it.context) }
         val place = Place(content, holder)
         // The holder is moved as a whole, so the bar must not make room for the navigation bar itself.
         holder.setOnApplyWindowInsetsListener { _, insets ->

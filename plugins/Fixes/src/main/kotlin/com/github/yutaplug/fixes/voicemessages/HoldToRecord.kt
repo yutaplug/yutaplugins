@@ -23,7 +23,8 @@ import com.lytefast.flexinput.R
 /**
  * "Hold to record" on the chat box's mic buttons, like Discord's newer apps: holding the button records, letting go
  * sends, and sliding the finger left cancels. A short tap still opens the voice message sheet (Upload Audio File and
- * the button's options). While recording, a bar over the chat box shows the time and how to cancel.
+ * the button's options). While recording, a bar over the chat box and the buttons left of it shows the time and how to
+ * cancel.
  */
 internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchListener {
     private val main = Handler(Looper.getMainLooper())
@@ -129,6 +130,10 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
         private val time: TextView
         private val dot: View
         private val hint: TextView
+
+        /** The chat box's buttons on the left (attachments, apps, gift), away while recording. */
+        private val leftButtons: View? = bar.findViewById(Utils.getResId("left_btns_container", "id"))
+        private val leftVisibility = leftButtons?.visibility ?: View.VISIBLE
         private var over = false
 
         private val tick = object : Runnable {
@@ -171,19 +176,24 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
             bar.addView(
                 overlay,
                 RelativeLayout.LayoutParams(0, 0).apply {
-                    addRule(RelativeLayout.ALIGN_LEFT, input.id)
+                    // From the edge, over the place of the buttons on the left: those keep it, so the chat box under
+                    // this doesn't change its size.
+                    addRule(RelativeLayout.ALIGN_PARENT_LEFT)
+                    leftMargin = ThemeUi.dp(context, 12)
                     addRule(RelativeLayout.ALIGN_TOP, input.id)
                     addRule(RelativeLayout.ALIGN_RIGHT, input.id)
                     addRule(RelativeLayout.ALIGN_BOTTOM, input.id)
                 },
             )
+            if (leftVisibility == View.VISIBLE) leftButtons?.visibility = View.INVISIBLE
             main.post(tick)
         }
 
-        /** The hint follows the finger and fades as it nears the cancel point. */
+        /** The hint follows the finger, up to the time, and fades as it nears the cancel point. */
         fun slide(distance: Float) {
             val limit = ThemeUi.dp(hint.context, CANCEL_DP).toFloat()
-            hint.translationX = -distance
+            val room = hint.left - time.left - time.paint.measureText(time.text.toString()) - ThemeUi.dp(hint.context, 12)
+            hint.translationX = -Math.max(0f, Math.min(distance, room))
             hint.alpha = 1f - distance / limit * 0.7f
         }
 
@@ -192,6 +202,7 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
             over = true
             main.removeCallbacks(tick)
             (overlay.parent as? ViewGroup)?.removeView(overlay)
+            leftButtons?.visibility = leftVisibility
             if (!send) {
                 Utils.threadPool.execute { recorder.cancel() }
                 return

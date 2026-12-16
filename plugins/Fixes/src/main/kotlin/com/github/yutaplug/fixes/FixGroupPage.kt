@@ -42,6 +42,6 @@ internal class FixGroupPage(private val plugin: Fixes, private val group: FixGro
             { draw() },
         )
         rows.subtext(group.description)
-        for (fix in plugin.fixes.filter { it.group == group }.sortedBy { it.title.lowercase() }) rows.addFix(fix)
+        for (fix in plugin.fixes.filter { it.group == group }.sortedWith(FixAges.order(plugin.newestFirst))) rows.addFix(fix)
     }
 }

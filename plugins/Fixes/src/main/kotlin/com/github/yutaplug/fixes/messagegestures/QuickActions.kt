@@ -22,6 +22,7 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.OpenActivities
+import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 import java.lang.reflect.Proxy
 
 /**
@@ -79,7 +80,8 @@ internal object QuickActions {
     fun canReply(message: Message): Boolean {
         if (!isSent(message)) return false
         val type = message.type ?: DEFAULT
-        if (type != DEFAULT && type != REPLY && type != SLASH_COMMAND && type != CONTEXT_MENU_COMMAND) return false
+        val written = type == DEFAULT || type == REPLY || type == SLASH_COMMAND || type == CONTEXT_MENU_COMMAND
+        if (!written && !(WelcomeRepliesFix.isOn && WelcomeRepliesFix.isWelcome(message))) return false
         val channel = StoreStream.getChannels().getChannel(message.channelId) ?: return false
         // DMs and group DMs: anyone in them can reply, except in Discord's own system DM.
         if (ChannelUtils.B(channel)) return !ChannelUtils.E(channel)

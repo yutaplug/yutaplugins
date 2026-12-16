@@ -28,6 +28,7 @@ internal class BoostBar(context: Context) : LinearLayout(context) {
         setPaddingRelative(ThemeUi.dp(context, 14), 0, ThemeUi.dp(context, 8), 0)
         for (text in arrayOf(title, count)) {
             text.textSize = 14f
+            text.includeFontPadding = false
             text.maxLines = 1
         }
         title.setTextColor(WHITE)
@@ -40,7 +41,7 @@ internal class BoostBar(context: Context) : LinearLayout(context) {
         count.setCompoundDrawablesRelative(null, null, arrow, null)
         addView(title, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addView(count, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
-        track.color = ThemeUi.color(context, "colorBackgroundModifierHover", 0x664F545C)
+        track.color = ThemeUi.faint(context)
     }
 
     /** [goal] is 0 when there's no next level, or it isn't known. */

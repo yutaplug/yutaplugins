@@ -21,6 +21,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
 import com.discord.widgets.auth.WidgetAuthLanding
 import com.discord.widgets.settings.WidgetSettings
+import com.github.yutaplug.fixes.AppRestart
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 
@@ -221,7 +222,7 @@ internal class AccountSwitcherFix :
                 logger.error("Couldn't load the collapsed categories", e)
             }
             // A fresh start, so nothing of the other account is left in the app.
-            Utils.mainThread.post { Utils.restartAliucord(activity) }
+            Utils.mainThread.post { AppRestart.now(activity) }
         }
     }
 

@@ -11,6 +11,7 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 
 /**
  * Double-tapping a message in chat replies to it, or edits it when it's yours (or, with "Delete messages", asks to
@@ -100,6 +101,8 @@ internal class TapTapFix :
 
     /** What a double tap on [message] does with the current options; null when it can't do anything. */
     private fun actionFor(message: Message): TapAction? {
+        // Tapping "... joined the server" opens the person's profile, so a double tap never gets here for it.
+        if (WelcomeRepliesFix.isWelcome(message)) return null
         val own = QuickActions.isOwn(message)
         if (isOptionOn(deleteOption) && (own || !isOptionOn(deleteOwnOnlyOption)) && QuickActions.canDelete(message)) {
             return TapAction.DELETE

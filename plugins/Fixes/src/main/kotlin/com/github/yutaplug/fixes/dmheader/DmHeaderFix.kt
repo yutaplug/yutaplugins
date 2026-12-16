@@ -41,6 +41,8 @@ internal class DmHeaderFix :
         "Shows the person's avatar or the group's icon in a DM's header, and their custom status or activity under " +
             "their name, like newer Discord.",
     ) {
+    override val alsoReplaces get() = listOf("AvatarInHeader")
+
     /** Headers changed, to put back when the fix stops. Weak keys; values never reach them. */
     private val headers = WeakHashMap<ViewGroup, Boolean>()
 
@@ -168,14 +170,16 @@ internal class DmHeaderFix :
         return avatar to status
     }
 
-    private companion object {
-        const val DM = 1
-        const val GROUP_DM = 3
-        const val SIZE_DP = 24
+    companion object {
+        private const val DM = 1
+        private const val GROUP_DM = 3
+        private const val SIZE_DP = 24
+
+        /** The tags of the picture and status line, for Hide top bar items. */
         const val AVATAR = "fixes_dm_header_avatar"
         const val STATUS = "fixes_dm_header_status"
 
         /** A view tag key must be a resource id: one of Discord's that names a view on an unrelated screen. */
-        val savedKey by lazy { Utils.getResId("channels_list_item_private_mentions", "id") }
+        private val savedKey by lazy { Utils.getResId("channels_list_item_private_mentions", "id") }
     }
 }

@@ -23,7 +23,9 @@ import java.util.WeakHashMap
  * left and came back ([RejoinedMembers]), and not in a server that's less than 7 days old itself, where everyone is
  * new. 126.21 already has the badge's text, "I'm new here, say hi!", shown here on a tap.
  *
- * The badge is made the first time a row needs one, and put into the header's chain of views just before the time.
+ * The badge is made the first time a row needs one, and put into the header's chain of views just
+ * before Discord's tag (Bot, OP). Not between the tag and the time: UncappedTimestamps puts the time right after the tag
+ * on every bind, and the badge was then drawn over it.
  */
 internal class NewMemberBadgeFix :
     Fix(
@@ -33,7 +35,7 @@ internal class NewMemberBadgeFix :
             "newer Discord. Tap it to see what it means.",
     ) {
     private val headerId by lazy { Utils.getResId("chat_list_adapter_item_text_header", "id") }
-    private val timeId by lazy { Utils.getResId("chat_list_adapter_item_text_timestamp", "id") }
+    private val tagId by lazy { Utils.getResId("chat_list_adapter_item_text_tag", "id") }
     private val textId by lazy { Utils.getResId("new_member_badge_tooltip_text", "string") }
     private val badgeId = View.generateViewId()
 
@@ -85,11 +87,11 @@ internal class NewMemberBadgeFix :
     }
 
     private fun add(header: ConstraintLayout, row: View): View? {
-        val time = header.findViewById<View>(timeId) ?: return null
-        if (time.parent !== header) return null
-        // Whatever comes before the time now: Discord's bot tag, or a view another plugin put there.
-        val timeParams = time.layoutParams as ConstraintLayout.LayoutParams
-        val before = header.findViewById<View>(timeParams.startToEnd) ?: return null
+        val tag = header.findViewById<View>(tagId) ?: return null
+        if (tag.parent !== header) return null
+        // Whatever comes before the tag now: Discord's role icon, or a view another plugin put there.
+        val tagParams = tag.layoutParams as ConstraintLayout.LayoutParams
+        val before = header.findViewById<View>(tagParams.startToEnd) ?: return null
         val beforeParams = before.layoutParams as? ConstraintLayout.LayoutParams ?: return null
         val context = header.context
         val icon = icon(context) ?: return null
@@ -111,12 +113,12 @@ internal class NewMemberBadgeFix :
         params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
         params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
         params.startToEnd = before.id
-        params.endToStart = time.id
+        params.endToStart = tag.id
         header.addView(badge, params)
         beforeParams.endToStart = badgeId
         before.layoutParams = beforeParams
-        timeParams.startToEnd = badgeId
-        time.layoutParams = timeParams
+        tagParams.startToEnd = badgeId
+        tag.layoutParams = tagParams
         badges[badge] = true
         return badge
     }

@@ -8,7 +8,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Space
 import android.widget.TextView
-import androidx.coordinatorlayout.widget.CoordinatorLayout
+import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
@@ -23,8 +23,14 @@ import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemEventsSeparator
+import com.discord.widgets.channels.list.items.ChannelListItemGuildScheduledEvents
 import com.discord.widgets.channels.list.items.ChannelListItemInvite
+import com.discord.widgets.guilds.invite.WidgetGuildInviteShare
+import com.discord.widgets.guilds.profile.WidgetGuildProfileSheet
+import com.discord.widgets.guilds.profile.WidgetGuildProfileSheetViewModel
+import com.discord.widgets.guildscheduledevent.WidgetGuildScheduledEventListBottomSheet
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ServerDetailsLoader
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
@@ -32,22 +38,90 @@ import com.github.yutaplug.fixes.channellist.FavoritesServer
 import com.github.yutaplug.fixes.onboarding.PickRow
 import com.google.android.material.appbar.AppBarLayout
 import de.robv.android.xposed.XC_MethodHook
-import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
- * Newer Discord's channel list: the server's name is under its banner instead of on it, with the members, Search and
- * invite buttons and the boost bar ([ServerHeaderRow], the list's first row), and category names are written as they
- * are, with their arrow after them. Discord's own header stays, only its name and shade are made see-through, so its
- * taps and what other fixes do with it keep working.
+ * Newer Discord's channel list: the server's name is under its banner instead of on it, with the members and the Search
+ * and invite buttons ([ServerHeader], in the list's app bar), the boost bar is the list's first row ([BoostRow]), and
+ * category names are written as they are, with their arrow after them. Discord's own header stays, only its name and
+ * shade are made see-through, so its taps and what other fixes do with it keep working.
  */
 internal class ModernListFix :
     Fix(
         "ModernChannelList",
         "Modern channel list",
         "Servers' channel lists look like newer Discord's: the server's name under its banner with the member count, " +
-            "Search and invite buttons and the boost bar, and category names without capitals.",
+            "Search and invite buttons and the boost bar, and category names without capitals. Each part can be turned " +
+            "off, and the online count added.",
     ) {
+    private val pinOption = FixOption(
+        "modernListPinned",
+        "Keep the header on top",
+        "The server's name, members and buttons stay on top while you scroll. Off, they scroll away with the list.",
+        true,
+    )
+    private val membersOption = FixOption("modernListMembers", "Member count", "How many members the server has, under its name.", true)
+    private val onlineOption = FixOption(
+        "modernListOnline",
+        "Online count",
+        "How many members are online, under the server's name. Updated every few minutes. With the member count on " +
+            "too, it takes the place of the word Community or Discoverable.",
+        false,
+    )
+    private val searchOption = FixOption("modernListSearch", "Search button", "Searches the server's messages.", true)
+    private val inviteOption = FixOption(
+        "modernListInvite",
+        "Invite button",
+        "A small button next to Search. Off, Discord's own Invite Members button is in the list.",
+        true,
+    )
+    private val eventsOption = FixOption(
+        "modernListEvents",
+        "Events button",
+        "A small button next to Search, with the number of events. Off, Discord's own Events row is in the list.",
+        true,
+    )
+    private val kindOption = FixOption(
+        "modernListKind",
+        "Community label",
+        "The word Community or Discoverable after the member count.",
+        true,
+    )
+    private val iconOption = FixOption(
+        "modernListIcon",
+        "Community icon",
+        "A house (Community) or globe (Discoverable) after the server's name. Verified and partnered servers keep their own.",
+        true,
+    )
+    private val sheetOption = FixOption(
+        "modernListSheet",
+        "Community in the server sheet",
+        "The same icon and label in the sheet that opens when you tap the server's name.",
+        true,
+    )
+    private val boostOption = FixOption("modernListBoosts", "Boost bar", "The server's boosts, in servers that show them.", true)
+    private val categoryOption = FixOption(
+        "modernListCategories",
+        "New category names",
+        "Category names without capitals, with the arrow after them.",
+        true,
+    )
+
+    override val fixOptions
+        get() = listOf(
+            pinOption,
+            membersOption,
+            onlineOption,
+            kindOption,
+            iconOption,
+            sheetOption,
+            searchOption,
+            inviteOption,
+            eventsOption,
+            boostOption,
+            categoryOption,
+        )
+
     private val headerId by lazy { Utils.getResId("channels_list_header", "id") }
     private val shadeId by lazy { Utils.getResId("channels_list_banner_foreground", "id") }
     private val collapsingId by lazy { Utils.getResId("collapsing_toolbar", "id") }
@@ -56,13 +130,32 @@ internal class ModernListFix :
     private val categoryArrowId by lazy { Utils.getResId("channels_item_category_arrow", "id") }
     private val semiboldId by lazy { Utils.getResId("font_primary_semibold", "attr") }
 
-    /** The name bar of each list. Weak: it holds its list, which keeps it alive as its scroll listener. */
-    private val bars = WeakHashMap<RecyclerView, WeakReference<PinnedName>>()
+    private val appBarId by lazy { Utils.getResId("app_bar_layout", "id") }
+    private val bannerId by lazy { Utils.getResId("channels_list_banner", "id") }
+
+    /** The headers added to channel lists. */
+    private val headers = WeakHashMap<ServerHeader, Boolean>()
+
+    /** Whether Discord's list being shown has its invite button. Set just before the header is, on the main thread. */
+    private var canInvite = false
+
+    /** The events of its Events row, or -1 when it has none. Set with [canInvite]. */
+    private var eventCount = -1
+
+    private val online by lazy { OnlineCounts(logger) { if (current === this) ChannelListParts.refreshList() } }
 
     override fun start(context: Context) {
         current = this
         patchRowHolder()
         ChannelListParts.watchList(patcher)
+        ChannelListParts.themeLines(patcher)
+        patcher.patch(
+            WidgetChannelsListAdapter::class.java.getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Integer.TYPE),
+            Hook { call ->
+                if (call.args[1] != ChannelListParts.LINE_TYPE) return@Hook
+                (call.result as? RecyclerView.ViewHolder)?.itemView?.let { alignLine(it) }
+            },
+        )
         val configure = WidgetChannelsList::class.java.getDeclaredMethod("configureUI", WidgetChannelListModel::class.java)
         // After the other fixes that change the list (default priority), to stay above their rows.
         patcher.patch(
@@ -73,9 +166,9 @@ internal class ModernListFix :
                     val guild = model.selectedGuild ?: return
                     if (!hasHeader(model)) return
                     try {
-                        param.args[0] = withHeader(model, guild)
+                        param.args[0] = withBoosts(model, guild)
                     } catch (e: Throwable) {
-                        logger.error("Couldn't add the server's header", e)
+                        logger.error("Couldn't add the boost bar", e)
                     }
                 }
             },
@@ -90,27 +183,43 @@ internal class ModernListFix :
                 }
             },
         )
-        patcher.patch(
-            WidgetChannelsListAdapter.ItemChannelCategory::class.java.getDeclaredMethod(
-                "onConfigure",
-                Int::class.javaPrimitiveType,
-                ChannelListItem::class.java,
-            ),
-            Hook { call -> restyleCategory((call.thisObject as RecyclerView.ViewHolder).itemView) },
-        )
+        if (isOptionOn(sheetOption)) {
+            patcher.patch(
+                WidgetGuildProfileSheet::class.java
+                    .getDeclaredMethod("configureUI", WidgetGuildProfileSheetViewModel.ViewState.Loaded::class.java),
+                Hook { call ->
+                    try {
+                        val sheet = (call.thisObject as WidgetGuildProfileSheet).view ?: return@Hook
+                        SheetKind.show(sheet, call.args[0] as WidgetGuildProfileSheetViewModel.ViewState.Loaded)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't show the server's kind in its sheet", e)
+                    }
+                },
+            )
+        }
+        if (isOptionOn(categoryOption)) {
+            patcher.patch(
+                WidgetChannelsListAdapter.ItemChannelCategory::class.java.getDeclaredMethod(
+                    "onConfigure",
+                    Int::class.javaPrimitiveType,
+                    ChannelListItem::class.java,
+                ),
+                Hook { call -> restyleCategory((call.thisObject as RecyclerView.ViewHolder).itemView) },
+            )
+        }
         ChannelListParts.refreshList()
     }
 
     override fun stop(context: Context) {
         current = null
-        for (list in ArrayList(bars.keys)) {
-            bars[list]?.get()?.remove()
-            list.rootView.findViewById<View>(headerId)?.alpha = 1f
-            list.rootView.findViewById<View>(shadeId)?.alpha = 1f
-            // Setting the adapter again makes every row anew, so categories get Discord's look back.
-            list.adapter = list.adapter
+        for (header in ArrayList(headers.keys)) {
+            val appBar = header.parent as? AppBarLayout ?: continue
+            showDiscords(appBar, header)
+            appBar.removeView(header)
+            // Setting the adapter again makes every row anew, so they get Discord's look back.
+            rowsOf(appBar)?.let { it.adapter = it.adapter }
         }
-        bars.clear()
+        headers.clear()
         ChannelListParts.refreshList()
     }
 
@@ -121,7 +230,7 @@ internal class ModernListFix :
         patcher.api.patch(
             WidgetChannelsListAdapter::class.java.getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Integer.TYPE),
             PreHook { call ->
-                if (call.args[1] == ServerHeaderItem.TYPE) call.result = ServerHeaderRow(call.thisObject as WidgetChannelsListAdapter)
+                if (call.args[1] == BoostItem.TYPE) call.result = BoostRow(call.thisObject as WidgetChannelsListAdapter)
             },
         )
     }
@@ -132,14 +241,40 @@ internal class ModernListFix :
         return model.isGuildSelected && guild.id != FavoritesServer.GUILD_ID && GuildFeature.HUB !in guild.features
     }
 
-    private fun withHeader(model: WidgetChannelListModel, guild: Guild): WidgetChannelListModel {
+    /** The list with the boost bar on top, and without Discord's rows that the header has a button for. */
+    private fun withBoosts(model: WidgetChannelListModel, guild: Guild): WidgetChannelListModel {
         val items = ArrayList<ChannelListItem>(model.items.size + 1)
-        var canInvite = false
-        for (item in model.items) if (item is ChannelListItemInvite) canInvite = true else items.add(item)
+        val ownInvite = isOptionOn(inviteOption)
+        val ownEvents = isOptionOn(eventsOption)
+        canInvite = false
+        eventCount = -1
+        for (item in model.items) {
+            if (item is ChannelListItemInvite) {
+                canInvite = true
+                if (ownInvite) continue
+            } else if (item is ChannelListItemGuildScheduledEvents) {
+                eventCount = item.data.size
+                if (ownEvents) continue
+            }
+            items.add(item)
+        }
+        val startsWithLine = items.firstOrNull() is ChannelListItemEventsSeparator
+        val boosts = if (isOptionOn(boostOption)) boostsOf(guild, !startsWithLine) else null
+        if (boosts != null) {
+            items.add(0, boosts)
+        } else if (startsWithLine) {
+            // The header ends with a line already.
+            items.removeAt(0)
+        }
+        return ChannelListParts.withItems(model, items)
+    }
+
+    /** Null for servers that don't show their boosts, and while that isn't known yet. */
+    private fun boostsOf(guild: Guild, endsWithLine: Boolean): BoostItem? {
         val details = ServerDetailsLoader.get(guild.id, id) { if (current === this) ChannelListParts.refreshList() }
-        val boosts = guild.premiumSubscriptionCount
+        if (details == null || !details.showsBoostGoal) return null
         // Servers with Discord's newer boosting have no levels, and what their goal is isn't known.
-        val hasLevels = details != null && "TIERLESS_BOOSTING" !in details.features && guild.premiumTier < 3
+        val hasLevels = "TIERLESS_BOOSTING" !in details.features && guild.premiumTier < 3
         val goal = if (hasLevels) {
             GuildBoostUtils.INSTANCE.getBoostsRequiredForTier(
                 guild.id,
@@ -150,21 +285,28 @@ internal class ModernListFix :
         } else {
             0
         }
-        val header = ServerHeaderItem(
+        return BoostItem(guild.id, guild.premiumSubscriptionCount, goal, endsWithLine)
+    }
+
+    private fun summaryOf(guild: Guild, canInvite: Boolean): ServerSummary {
+        val kind = ServerKind.of(guild)
+        val members = if (isOptionOn(membersOption)) StoreStream.getGuildMemberCounts().getApproximateMemberCount(guild.id) else 0
+        val onlineNow = if (isOptionOn(onlineOption)) online.of(guild.id) else 0
+        val about = ArrayList<String>(2)
+        if (onlineNow > 0) about.add(String.format("%,d Online", onlineNow))
+        if (members > 0) about.add(if (members == 1) "1 Member" else String.format("%,d Members", members))
+        // There's only room for two.
+        if (kind != null && about.size < 2 && isOptionOn(kindOption)) about.add(kind.label)
+        return ServerSummary(
             guildId = guild.id,
             name = guild.name,
             badge = badgeOf(guild),
-            members = StoreStream.getGuildMemberCounts().getApproximateMemberCount(guild.id),
-            discoverable = GuildFeature.DISCOVERABLE in guild.features,
-            canInvite = canInvite,
-            showsBoosts = details?.showsBoostGoal == true,
-            boosts = boosts,
-            goal = goal,
-            boostPercent = if (goal > 0) Math.min(100, boosts * 100 / goal) else 0,
-            endsWithLine = items.firstOrNull() !is ChannelListItemEventsSeparator,
+            kindIcon = if (isOptionOn(iconOption)) kind?.icon else null,
+            about = about.joinToString("  •  "),
+            canSearch = isOptionOn(searchOption),
+            canInvite = canInvite && isOptionOn(inviteOption),
+            events = if (isOptionOn(eventsOption)) eventCount else -1,
         )
-        items.add(0, header)
-        return ChannelListParts.withItems(model, items)
     }
 
     private fun badgeOf(guild: Guild): Int = when {
@@ -173,30 +315,78 @@ internal class ModernListFix :
         else -> 0
     }
 
-    /** Discord's own header after it's set up: no name on the banner, and it scrolls away with the list. */
+    /** Discord's own header after it's set up: no name on the banner, which scrolls away, and [ServerHeader] under it. */
     private fun arrange(root: View, model: WidgetChannelListModel) {
-        val list = root.findViewById<RecyclerView>(listId) ?: return
-        val modern = hasHeader(model)
-        val alpha = if (modern) 0f else 1f
-        root.findViewById<View>(headerId)?.alpha = alpha
-        root.findViewById<View>(shadeId)?.alpha = alpha
-        if (modern) {
-            val collapsing = root.findViewById<View>(collapsingId)
-            if (model.selectedGuild?.banner == null) {
-                collapsing?.visibility = View.GONE
-            } else {
-                (collapsing?.layoutParams as? AppBarLayout.LayoutParams)?.scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+        val appBar = root.findViewById<AppBarLayout>(appBarId) ?: return
+        val guild = model.selectedGuild
+        val existing = appBar.findViewWithTag<ServerHeader>(ServerHeader.TAG)
+        if (guild == null || !hasHeader(model)) {
+            if (existing != null && existing.visibility == View.VISIBLE) {
+                existing.visibility = View.GONE
+                showDiscords(appBar, existing)
+            }
+            return
+        }
+        val header = existing ?: addHeader(appBar) ?: return
+        header.visibility = View.VISIBLE
+        appBar.findViewById<View>(headerId)?.alpha = 0f
+        appBar.findViewById<View>(shadeId)?.alpha = 0f
+        val bannerArea = appBar.findViewById<View>(collapsingId)
+        if (bannerArea != null) {
+            val params = bannerArea.layoutParams as AppBarLayout.LayoutParams
+            params.scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+            // No height instead of hidden: the app bar counts a hidden view's old height as room to scroll.
+            params.height = if (guild.banner == null) 0 else header.bannerAreaHeight
+            bannerArea.layoutParams = params
+        }
+        appBar.findViewById<ImageView>(bannerId)?.let { banner ->
+            val height = ThemeUi.dp(banner.context, BANNER_DP)
+            if (banner.maxHeight != height) banner.maxHeight = height
+            val params = banner.layoutParams as ViewGroup.MarginLayoutParams
+            if (params.bottomMargin != 0) {
+                params.bottomMargin = 0
+                banner.layoutParams = params
             }
         }
-        val bar = bars[list]?.get() ?: run {
-            val container = list.parent as? CoordinatorLayout ?: return
-            PinnedName(list, container).also {
-                bars[list] = WeakReference(it)
-                // Rows made before this was turned on are made again.
-                list.adapter = list.adapter
-            }
+        val otherServer = header.shown?.guildId != guild.id
+        header.show(summaryOf(guild, canInvite))
+        // Discord does this itself for servers with a banner.
+        if (otherServer && guild.banner == null) appBar.setExpanded(true, false)
+    }
+
+    private fun addHeader(appBar: AppBarLayout): ServerHeader? {
+        val bannerArea = appBar.findViewById<View>(collapsingId) ?: return null
+        val header = ServerHeader(appBar.context)
+        header.bannerAreaHeight = bannerArea.layoutParams.height
+        header.bannerMaxHeight = appBar.findViewById<ImageView>(bannerId)?.maxHeight ?: 0
+        val params = AppBarLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        // Without it, the header stops at the top once the banner has scrolled away.
+        params.scrollFlags = if (isOptionOn(pinOption)) 0 else AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+        appBar.addView(header, appBar.indexOfChild(bannerArea) + 1, params)
+        headers[header] = true
+        // Rows made before this was turned on are made again.
+        rowsOf(appBar)?.let { it.adapter = it.adapter }
+        return header
+    }
+
+    /** Gives Discord's header its own look back. Its scrolling and the banner's margin are set by Discord each time. */
+    private fun showDiscords(appBar: AppBarLayout, header: ServerHeader) {
+        appBar.findViewById<View>(headerId)?.alpha = 1f
+        appBar.findViewById<View>(shadeId)?.alpha = 1f
+        appBar.findViewById<View>(collapsingId)?.let { area ->
+            area.layoutParams = area.layoutParams.apply { height = header.bannerAreaHeight }
         }
-        bar.setServer(if (modern) model.selectedGuild?.name else null)
+        if (header.bannerMaxHeight > 0) appBar.findViewById<ImageView>(bannerId)?.maxHeight = header.bannerMaxHeight
+    }
+
+    private fun rowsOf(appBar: View): RecyclerView? = (appBar.parent as? View)?.findViewById(listId)
+
+    /** The line under the Events or Channels & Roles row: as wide as the header's, and closer to its row. */
+    private fun alignLine(line: View) {
+        val params = line.layoutParams as? ViewGroup.MarginLayoutParams ?: return
+        val side = ThemeUi.dp(line.context, 16)
+        params.setMargins(side, ThemeUi.dp(line.context, 4), side, 0)
+        line.layoutParams = params
     }
 
     /** Moves the arrow after the name and drops the capitals. Once per row: Discord only sets its text and colors. */
@@ -229,19 +419,53 @@ internal class ModernListFix :
         /** One of Fixes' own icons, in [color]. */
         fun icon(name: String, color: Int): Drawable? = PickRow.ownIcon(current?.resources, name, color)
 
+        /** Newer Discord's banner height. 126.21's is 150. */
+        private const val BANNER_DP = 130
+
         /** What tapping the server's name does in Discord: its header is still there and does it. */
-        fun openServerSheet(adapter: RecyclerView.Adapter<*>) {
-            val list = (adapter as? WidgetChannelsListAdapter)?.recycler ?: return
-            list.rootView.findViewById<View>(Utils.getResId("channels_list_header", "id"))?.performClick()
+        fun openServerSheet(header: ServerHeader) {
+            (header.parent as? View)?.findViewById<View>(Utils.getResId("channels_list_header", "id"))?.performClick()
         }
 
-        /** What the list's Invite Members button does. By reflection: Kotlin can't call Discord's function classes. */
-        fun invite(adapter: WidgetChannelsListAdapter, button: View) {
+        /** What tapping the list's Invite Members button does: opens Discord's invite menu. */
+        fun openInvite(button: View, guildId: Long) {
             try {
+                val manager = managerNear(button) ?: return
+                (WidgetGuildInviteShare::class.java.getField("Companion").get(null) as WidgetGuildInviteShare.Companion)
+                    .launch(button.context, manager, guildId, null, false, null, null, "Directory")
+            } catch (e: Throwable) {
+                current?.logger?.error("Couldn't open the invite menu", e)
+            }
+        }
+
+        /** What tapping the list's Events row does: opens the server's events. */
+        fun openEvents(button: View, guildId: Long) {
+            try {
+                val manager = managerNear(button) ?: return
+                val sheet = WidgetGuildScheduledEventListBottomSheet::class.java.getField("Companion").get(null)
+                (sheet as WidgetGuildScheduledEventListBottomSheet.Companion).show(manager, guildId, null)
+            } catch (e: Throwable) {
+                current?.logger?.error("Couldn't open the events", e)
+            }
+        }
+
+        private fun managerNear(button: View): FragmentManager? {
+            val adapter = adapterNear(button) ?: return null
+            val field = WidgetChannelsListAdapter::class.java.getDeclaredField("fragmentManager").apply { isAccessible = true }
+            return field.get(adapter) as? FragmentManager
+        }
+
+        private fun adapterNear(button: View): WidgetChannelsListAdapter? =
+            button.rootView.findViewById<RecyclerView>(Utils.getResId("channels_list", "id"))?.adapter as? WidgetChannelsListAdapter
+
+        /** What holding it does: copies an invite link. By reflection: Kotlin can't call Discord's function classes. */
+        fun copyInvite(button: View) {
+            try {
+                val adapter = adapterNear(button) ?: return
                 val listener: Any = WidgetChannelsListAdapter::class.java.getDeclaredMethod("getOnSelectInvite").invoke(adapter) ?: return
                 listener.javaClass.getMethod("invoke", Any::class.java).apply { isAccessible = true }.invoke(listener, button)
             } catch (e: Throwable) {
-                current?.logger?.error("Couldn't open the invite", e)
+                current?.logger?.error("Couldn't copy an invite", e)
             }
         }
     }

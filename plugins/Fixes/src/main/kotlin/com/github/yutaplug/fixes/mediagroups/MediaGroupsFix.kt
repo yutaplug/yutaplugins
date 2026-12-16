@@ -16,6 +16,7 @@ import com.discord.widgets.chat.list.entries.AttachmentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import java.util.WeakHashMap
 
 /**
@@ -30,6 +31,15 @@ internal class MediaGroupsFix :
         "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
             "the bottom, and you can swipe between them. Works with spoilers.",
     ) {
+    private val closeOption = FixOption(
+        "mediaGroupsSwipeClose",
+        "Swipe up or down to close",
+        "Closes any image or video you opened, not only those in a group. While zoomed in, swiping moves around as usual.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(closeOption)
+
     override val alsoReplaces get() = listOf("GroupMedia", "MosaicFork", "SwipeMediaViewer")
 
     /** The chat rows a grid was added to (weakly, so rows Discord drops can go), for [stop] to clean up. */
@@ -69,7 +79,7 @@ internal class MediaGroupsFix :
             WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
             Hook { call ->
                 try {
-                    MediaViewer.attach(call.thisObject as WidgetMedia, call.args[0] as View)
+                    MediaViewer.attach(call.thisObject as WidgetMedia, call.args[0] as View, isOptionOn(closeOption))
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the media group to the viewer", e)
                 }
