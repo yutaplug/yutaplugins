@@ -22,6 +22,7 @@ import com.aliucord.views.TextInput
 import com.aliucord.views.ToolbarButton
 import com.discord.utilities.color.ColorCompat
 import com.github.yutaplug.themes.ALLOWED_RESOURCE_DOMAINS
+import com.github.yutaplug.themes.FixesIcons
 import com.github.yutaplug.themes.IconDrawable
 import com.github.yutaplug.themes.IconEntry
 import com.github.yutaplug.themes.ThemeIcon
@@ -253,7 +254,7 @@ internal class IconListPage(private val data: JSONObject, private val names: () 
         val picker = NamePickerPage(
             ColorListPage.Type.DRAWABLES,
             names,
-            setOf(name),
+            FixesIcons.NAMES + name,
             onPicked = { _, _ -> },
             subtitle = name,
             pageTitle = "Pick replacement",

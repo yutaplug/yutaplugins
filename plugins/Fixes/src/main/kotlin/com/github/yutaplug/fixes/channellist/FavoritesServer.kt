@@ -577,7 +577,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
 
     // endregion
 
-    private companion object {
+    companion object {
         /** The star's id in the server list: no real server, folder or Discord list item uses it. */
         const val GUILD_ID = Long.MAX_VALUE - 7
         const val STAR_TAG = "fixes_favorites_star"

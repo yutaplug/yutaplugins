@@ -1,6 +1,7 @@
 package com.github.yutaplug.themes
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
@@ -156,6 +157,17 @@ class Themes : Plugin() {
         answer.putBooleanArray("attrs", BooleanArray(attrIds.size) { i -> state.attr(attrIds[i]) != null })
         answer.putBoolean("wallpaper", state.hasBackground && ThemeStore.transparencyMode != TransparencyMode.NONE)
         return answer
+    }
+
+    /**
+     * For Fixes (called by name, on the main thread): what the theme shows instead of its own icon [name], which it
+     * would draw as [original], or null to keep that.
+     */
+    @Suppress("unused")
+    fun themedIcon(name: String, original: Drawable): Drawable? {
+        if (stopped) return null
+        val state = if (started) ColorEngine.state else loadInitial()
+        return Icons.replaceOwn(state.fixesIcons[name] ?: return null, original)
     }
 
     /** Tells Fixes' New themes (1.2.26 and later) to ask [themedParts] again. */

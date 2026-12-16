@@ -1,8 +1,11 @@
-version = "1.0.12"
+version = "1.0.13"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.13
+        * Themes can replace the Fixes plugin's rules channel icon (Fixes 1.2.31 or later): it's ic_rules_channel in the Icons page of the theme editor.
+
         # 1.0.12
         * Fix accent colors and icon colors from themes not being applied in many places, like the settings icons, since 1.0.11.
 

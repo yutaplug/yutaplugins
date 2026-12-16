@@ -17,7 +17,9 @@ import android.graphics.drawable.Drawable
 import android.os.Build
 import androidx.appcompat.graphics.drawable.DrawableWrapper
 import androidx.appcompat.widget.ResourceManagerInternal
+import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import com.aliucord.Utils
 import com.aliucord.api.PatcherAPI
 import com.aliucord.patcher.Hook
 import de.robv.android.xposed.XC_MethodHook
@@ -369,6 +371,13 @@ internal object Icons {
             // drawable_tints of the same theme still apply to the replacement.
             s.tint(id)?.let { mutate().setTint(it) }
         } ?: return
+    }
+
+    /** The replacement for an icon that isn't one of Discord's drawables ([FixesIcons]). */
+    fun replaceOwn(icon: ThemeIcon, original: Drawable): Drawable? {
+        if (icon.drawableId == 0) return image(icon, original)
+        val drawable = ColorEngine.bypass { ContextCompat.getDrawable(Utils.appContext, icon.drawableId) } ?: return null
+        return AliasDrawable(drawable.mutate(), original.intrinsicWidth, original.intrinsicHeight, icon.keepColors)
     }
 
     private fun image(icon: ThemeIcon, original: Drawable): Drawable? {

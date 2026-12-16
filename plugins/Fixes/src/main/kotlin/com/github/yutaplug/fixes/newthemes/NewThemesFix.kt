@@ -146,6 +146,7 @@ internal class NewThemesFix :
                         return@Hook
                     }
                     val page = dialog.view ?: return@Hook
+                    SurfaceFills.clearCards(page)
                     val own = page.background
                     if (own !is ColorDrawable || (own.color ushr 24) == 0xff) return@Hook
                     page.background = LayerDrawable(arrayOf(NitroBackdrop(nitro, look.backdropLayer()), own))

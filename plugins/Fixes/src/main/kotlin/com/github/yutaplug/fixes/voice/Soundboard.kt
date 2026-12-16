@@ -511,9 +511,9 @@ internal class Soundboard(
         var button = row.findViewWithTag<ImageView>(BUTTON_TAG)
         if (button == null) {
             button = makeButton(view.context) ?: return
-            // Right before the disconnect button.
-            val disconnect = view.findViewById<View>(Utils.getResId("disconnect_button", "id"))
-            val index = row.indexOfChild(disconnect)
+            // Right before the red button: Stop Watching while you watch a stream, else Disconnect, which is after it.
+            val stopWatching = view.findViewById<View>(Utils.getResId("stop_watching_button", "id"))
+            val index = row.indexOfChild(stopWatching)
             row.addView(button, if (index >= 0) index else row.childCount)
             buttons.add(button)
         }
@@ -625,6 +625,12 @@ internal class Soundboard(
             (voiceRow.parent as ViewGroup).removeView(voiceRow)
             voiceRow.id = View.generateViewId()
             voiceRow.tag = VOICE_TAG
+            // Once, as the copy comes with Deafen's headphones.
+            val icon = Utils.getResId("ic_mic_white_24dp", "drawable")
+            if (icon != 0) {
+                val mic = ContextCompat.getDrawable(voiceRow.context, icon)
+                voiceRow.setCompoundDrawablesRelativeWithIntrinsicBounds(mic, null, null, null)
+            }
             list.addView(voiceRow, list.indexOfChild(deafen) + 1)
             options.add(voiceRow)
         }
@@ -634,14 +640,10 @@ internal class Soundboard(
     /** "Voice Changer: <effect>": picks the effect of [VoiceChanger], which applies right away, also mid-call. */
     private fun configureVoiceChanger(row: TextView) {
         VoiceChanger.load(settings)
-        // This runs on every call update (each time someone starts or stops talking). Setting the same text or a new
-        // icon each time laid the controls sheet out again and again, which scrolled the call's member list back up.
+        // This runs on every call update (each time someone starts or stops talking). Setting the same text
+        // each time laid the controls sheet out again and again, which scrolled the call's member list back up.
         val text = "Voice Changer: " + VoiceChanger.tuning.title()
         if (row.text?.toString() != text) row.text = text
-        if (row.compoundDrawablesRelative[0] == null) {
-            val icon = Utils.getResId("ic_mic_white_24dp", "drawable")
-            if (icon != 0) row.setCompoundDrawablesRelativeWithIntrinsicBounds(ContextCompat.getDrawable(row.context, icon), null, null, null)
-        }
         row.visibility = View.VISIBLE
         row.setOnClickListener { v ->
             Utils.openPageWithProxy(v.context, VoiceChangerPage(settings) { row.text = "Voice Changer: " + VoiceChanger.tuning.title() })

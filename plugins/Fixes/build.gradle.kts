@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.30"
+version = "1.2.31"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,20 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.31
+        * New Backport, Onboarding and Browse Channels: community servers get a Browse Channels row in their channel list, where you follow the channels and categories you want to see, with a search. The others leave the channel list and no longer make the server unread. Show All Channels, in the menu under the server's name, brings them all back. In servers with questions the row is Channels & Roles, where you can change your answers, and the server asks its questions when you join. Until you answer them, a bar that opens them takes the place of the chat box. Replaces the Onboarding and ChannelBrowser plugins
+        * New Backport, Rules channel icon: a server's rules channel has newer Discord's book icon instead of a #, in the channel list, at the top of the chat and in the channel's details. Pick the new or the old book, or let it follow the NewIcons plugin, and themes can replace it (Themes 1.0.13 or later). Replaces the UITweaks plugin
+        * New Backport, Modern channel list: a server's channel list looks like newer Discord's, with the server's name under its banner, the member count, Search and invite buttons, the boost bar in servers that show it, and category names without capitals
+        * New Backport, Discoverable label: "Discoverable" under the channel's name at the top of the chat when messages in the channel can be shown on web pages
+        * New Backport, Clone channel: hold any channel you can see and tap Clone Channel to make a copy of it, in its own server or in another one where you can manage channels. It keeps the topic, permissions, category and other settings (in another server, only the permissions for everyone, and no category), and works for voice channels too. Replaces the CloneChannels plugin
+        * New in Essential, Lock threads: if you can manage threads, hold a thread or forum post to lock it, so only people who can manage threads can write in it, or to unlock it
+        * New in Other, Emoji cache: keeps the custom emojis you see on your phone, so they show right away instead of downloading again. Off until you turn it on, and its size can be changed
+        * Favorite channels: the Favorites and Pinned categories stay collapsed after restarting the app
+        * Soundboard: while you watch a stream, the button is before the red Stop Watching button, which is last again like End Call
+        * Voice Changer's row in a call has a microphone icon instead of Deafen's headphones
+        * Apps and activities: pick the icon of the Activities buttons in calls too (controller, compass, or the + menu's Apps icon), in its options or by holding one of the buttons
+        * New themes: with a Nitro theme, the boost perks cards are no longer light grey with unreadable text, and neither are the cards in the boost and sticker pop-ups
+
         # 1.2.30
         * GitHub updater: Aliucord's changelog shows every version instead of only the newest, each with its release date
 

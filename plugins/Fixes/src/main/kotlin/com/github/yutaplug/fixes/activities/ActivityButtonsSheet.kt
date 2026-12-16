@@ -14,8 +14,8 @@ import com.github.yutaplug.fixes.FixOption
 import com.lytefast.flexinput.R
 
 /**
- * Opened by holding an Activities button: the buttons' options (hiding them, where the chat box button goes and its
- * icon), the same as on the fix's options page, applied at once.
+ * Opened by holding an Activities button: the buttons' options (hiding them, where the chat box button goes and their
+ * icons), the same as on the fix's options page, applied at once.
  */
 internal class ActivityButtonsSheet(private val fix: ActivitiesFix? = null) : BottomSheet() {
     override fun onViewCreated(view: View, bundle: Bundle?) {
@@ -37,6 +37,7 @@ internal class ActivityButtonsSheet(private val fix: ActivitiesFix? = null) : Bo
             addView(toggle(owner, option))
         }
         addChoice(owner, owner.chatIcon)
+        addChoice(owner, owner.callIcon)
         addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply {
                 text = "They can be changed again in Fixes' settings, under Apps and activities."

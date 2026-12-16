@@ -227,10 +227,12 @@ internal object ThemeResolver {
         }
 
         val iconById = SparseArray<ThemeIcon>()
+        val fixesIcons = HashMap<String, ThemeIcon>()
         if (ThemeStore.customIcons) {
             c.icons.forEach { (name, entry) ->
                 val id = Utils.getResId(name, "drawable")
-                if (id == 0) {
+                val ofFixes = name in FixesIcons.NAMES
+                if (id == 0 && !ofFixes) {
                     warnings += "Unknown drawable $name"
                     return@forEach
                 }
@@ -238,6 +240,7 @@ internal object ThemeResolver {
                     val target = Utils.getResId(entry.source, "drawable")
                     when {
                         target == 0 -> warnings += "Icon $name: unknown drawable ${entry.source}"
+                        ofFixes -> fixesIcons[name] = ThemeIcon(name, null, target, entry.keepColors)
                         target != id -> iconById.put(id, ThemeIcon(name, null, target, entry.keepColors))
                     }
                     return@forEach
@@ -247,7 +250,8 @@ internal object ThemeResolver {
                     warnings += "Icon $name is not a PNG, JPEG, WebP or GIF image"
                     return@forEach
                 }
-                iconById.put(id, ThemeIcon(name, source, 0, entry.keepColors))
+                val icon = ThemeIcon(name, source, 0, entry.keepColors)
+                if (ofFixes) fixesIcons[name] = icon else iconById.put(id, icon)
             }
         }
 
@@ -293,6 +297,7 @@ internal object ThemeResolver {
             defaultFont = defaultFont,
             rawById = rawById,
             iconById = iconById,
+            fixesIcons = fixesIcons,
             statusBar = c.specials["statusbar"],
             inputBackground = c.specials["input_background"],
             blockedBackground = c.specials["blocked_bg"],
