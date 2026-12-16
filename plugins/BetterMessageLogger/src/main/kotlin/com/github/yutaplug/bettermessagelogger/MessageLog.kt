@@ -20,6 +20,7 @@ internal class MessageLog(
     private val settings: SettingsAPI,
     private val databaseFile: File,
     private val reportError: (String, Throwable) -> Unit,
+    private val backUp: () -> Unit,
     private val changed: () -> Unit,
 ) {
     private val lock = Any()
@@ -112,8 +113,9 @@ internal class MessageLog(
         live.put(id, after)
         val previous = record ?: recordOf(before!!)
         val next = recordOf(after)
-        if (!filters.logs(next)) {
-            forget(id)
+        val verdict = filters.verdict(next)
+        if (verdict != true) {
+            if (verdict == false) forget(id)
             return
         }
         val removed = attachmentsRemoved(previous, after)
@@ -224,6 +226,8 @@ internal class MessageLog(
 
     val hiddenCount get() = synchronized(lock) { hidden.size }
 
+    val historyInMenu get() = Prefs.editHistory(settings) != Prefs.HISTORY_CHAT
+
     val hidesAcrossRestarts get() = Prefs.hidePersist(settings)
 
     fun setHidingEnabled(enabled: Boolean) {
@@ -306,7 +310,10 @@ internal class MessageLog(
             var added = false
             synchronized(lock) {
                 for (record in saved) {
-                    if (!filters.logs(record)) continue
+                    val verdict = filters.verdict(record)
+                    // Its channel isn't loaded yet: look again the next time this part of the chat is shown.
+                    if (verdict == null) windows.remove(channelId)
+                    if (verdict != true) continue
                     val known = logged[record.id]
                     val merged = known?.mergedWith(record) ?: record
                     if (merged == known) continue
@@ -472,7 +479,7 @@ internal class MessageLog(
     /** Drops saved messages the filters exclude, then media that isn't needed anymore. */
     private fun prune() {
         val db = database ?: return
-        db.pruneAsync(filters::logs) { cleanUpMedia() }
+        db.pruneAsync({ filters.verdict(it) != false }) { cleanUpMedia() }
     }
 
     private fun cleanUpMedia() {
@@ -491,9 +498,10 @@ internal class MessageLog(
 
     fun filtersChanged() {
         filters = Filters(settings)
+        backUp()
         val current = filters
         synchronized(lock) {
-            logged.values.filterNot(current::logs).map { it.id }.forEach {
+            logged.values.filter { current.verdict(it) == false }.map { it.id }.forEach {
                 logged.remove(it)
                 shown.remove(it)
             }

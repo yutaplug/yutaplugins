@@ -1,20 +1,19 @@
 package com.github.yutaplug.bettermessagelogger
 
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.text.format.Formatter
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
 import com.aliucord.Constants
 import com.aliucord.Utils
 import com.aliucord.api.SettingsAPI
 import com.aliucord.fragments.ConfirmDialog
-import com.aliucord.fragments.InputDialog
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
+import com.discord.utilities.colors.ColorPickerUtils
 import java.io.File
+import b.k.a.a.f as ColorPicked
 
 /**
  * A short list of choices, each showing its current value and opening a pop-up, like CustomRPC's settings.
@@ -81,15 +80,22 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         }
 
         section("Appearance")
+        option(Prefs.EDIT_HISTORY, "Edit history") {
+            choose("Show edit history", HISTORY_CHOICES) {
+                settings.setInt(Prefs.EDIT_HISTORY, it)
+                restyle()
+            }
+        }
         option(Prefs.SHOW_DELETED_TAG, "Deleted tag") {
             choose("Deleted tag", TAG_CHOICES) {
                 settings.setBool(Prefs.SHOW_DELETED_TAG, it == 0)
                 restyle()
             }
         }
-        option(Prefs.DELETED_LABEL_COLOR, "Tag color") { chooseColor(Prefs.DELETED_LABEL_COLOR, "Tag color") }
-        option(Prefs.DELETED_MESSAGE_COLOR, "Text color") { chooseColor(Prefs.DELETED_MESSAGE_COLOR, "Text color") }
+        option(Prefs.DELETED_LABEL_COLOR, "Tag color") { chooseColor(Prefs.DELETED_LABEL_COLOR) }
+        option(Prefs.DELETED_MESSAGE_COLOR, "Text color") { chooseColor(Prefs.DELETED_MESSAGE_COLOR) }
         ui.action(linearLayout, "Reset appearance", "ic_history_white_24dp") {
+            settings.setInt(Prefs.EDIT_HISTORY, Prefs.HISTORY_EVERYWHERE)
             settings.setBool(Prefs.SHOW_DELETED_TAG, true)
             settings.setString(Prefs.DELETED_LABEL_COLOR, Prefs.DEFAULT_DELETED_LABEL_COLOR)
             settings.setString(Prefs.DELETED_MESSAGE_COLOR, Prefs.DEFAULT_DELETED_MESSAGE_COLOR)
@@ -113,6 +119,7 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         logs = null
         hidden = null
         summaries.clear()
+        BetterMessageLogger.instance?.backup?.saveLater()
         super.onDestroyView()
     }
 
@@ -145,9 +152,10 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         summaries[Prefs.MEDIA_MAX_MB]?.text = "${settings.getInt(Prefs.MEDIA_MAX_MB, 25)} MB per file"
         summaries[Prefs.PREFETCH_MODE]?.text = "${PREFETCH_CHOICES[Prefs.prefetchMode(settings)]} · $PREFETCH_WHY"
         summaries[PREFETCH_FILTERS]?.text = rules(PREFETCH_LISTS, "No places or people chosen")
+        summaries[Prefs.EDIT_HISTORY]?.text = HISTORY_CHOICES[Prefs.editHistory(settings)]
         summaries[Prefs.SHOW_DELETED_TAG]?.text = TAG_CHOICES[if (Prefs.showDeletedTag(settings)) 0 else 1]
-        summaries[Prefs.DELETED_LABEL_COLOR]?.text = colorName(Prefs.labelColor(settings))
-        summaries[Prefs.DELETED_MESSAGE_COLOR]?.text = colorName(Prefs.textColor(settings))
+        showColor(Prefs.DELETED_LABEL_COLOR)
+        showColor(Prefs.DELETED_MESSAGE_COLOR)
         val hiding = Prefs.hideEnabled(settings)
         val acrossRestarts = Prefs.hidePersist(settings)
         summaries[Prefs.HIDE_PERSIST]?.let {
@@ -209,7 +217,20 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         }
     }
 
-    private fun colorName(color: Int) = COLORS.firstOrNull { it.second == color }?.first ?: Colors.hex(color)
+    /** A dot in the color, then its hex code. */
+    private fun showColor(key: String) {
+        val summary = summaries[key] ?: return
+        val color = colorOf(key)
+        summary.text = if (color ushr 24 == 0xFF) Colors.hex(color).replaceRange(1, 3, "") else Colors.hex(color)
+        val dot = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(color)
+            setStroke(ui.dp(1), ui.mutedColor)
+            setSize(ui.dp(14), ui.dp(14))
+        }
+        summary.setCompoundDrawablesRelativeWithIntrinsicBounds(dot, null, null, null)
+        summary.compoundDrawablePadding = ui.dp(8)
+    }
 
     // endregion
 
@@ -253,73 +274,27 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         log?.mediaOptionsChanged()
     }
 
-    private fun chooseColor(key: String, title: String) {
-        val names = COLORS.map { it.first } + "Pick a color…"
-        choose(title, names.toTypedArray()) { picked ->
-            if (picked < COLORS.size) {
-                saveColor(key, COLORS[picked].second)
-            } else {
-                askHex(key, title)
-            }
+    /** Discord's own color picker, as for role colors. Reset goes back to the default color. */
+    private fun chooseColor(key: String) {
+        val title = Utils.getResId("cpv_default_title", "string")
+        val picker = ColorPickerUtils.INSTANCE.buildColorPickerDialog(requireContext(), title, colorOf(key) or OPAQUE)
+        picker.k = object : ColorPicked {
+            override fun onColorSelected(dialogId: Int, color: Int) = saveColor(key, color or OPAQUE)
+
+            override fun onColorReset(dialogId: Int) = saveColor(key, Color.parseColor(Prefs.defaultColor(key)))
+
+            override fun onDialogDismissed(dialogId: Int) {}
         }
+        picker.show(parentFragmentManager, "BetterMessageLoggerColor")
     }
 
-    /** Aliucord's text pop-up for a hex color, with a picker above the field; the two follow each other. */
-    private fun askHex(key: String, title: String) {
-        val current = if (key == Prefs.DELETED_LABEL_COLOR) Prefs.labelColor(settings) else Prefs.textColor(settings)
-        val dialog = InputDialog()
-        dialog.setTitle(title)
-            .setDescription("Drag to pick, or type a hex color like #FF5555. Two more digits in front set opacity.")
-            .setPlaceholderText("#RRGGBB")
-            .setInputType(InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS)
-            .setOnOkListener {
-                val color = Colors.parse(dialog.input)
-                if (color == null) {
-                    dialog.inputLayout.error = "That isn't a hex color"
-                } else {
-                    dialog.dismiss()
-                    saveColor(key, color)
-                    refresh()
-                }
-            }
-        dialog.setOnDialogShownListener {
-            val field = dialog.inputLayout
-            val input = field.editText ?: return@setOnDialogShownListener
-            input.setText(Colors.hex(current))
-            input.setSelection(input.text.length)
-            val parent = field.parent as? ViewGroup ?: return@setOnDialogShownListener
-            if (parent.findViewWithTag<View>(PICKER_TAG) != null) return@setOnDialogShownListener
-            var typing = false
-            val picker = ColorPicker(parent.context, current) { color ->
-                typing = true
-                input.setText(Colors.hex(color))
-                input.setSelection(input.text.length)
-                typing = false
-            }
-            picker.tag = PICKER_TAG
-            input.addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-
-                override fun afterTextChanged(s: Editable?) {
-                    if (!typing) Colors.parse(s?.toString())?.let { picker.color = it }
-                }
-            })
-            val margin = ui.dp(4)
-            parent.addView(
-                picker,
-                parent.indexOfChild(field),
-                ViewGroup.MarginLayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                    .apply { setMargins(0, margin, 0, margin * 3) },
-            )
-        }
-        dialog.show(parentFragmentManager, "BetterMessageLoggerColor")
-    }
+    private fun colorOf(key: String) =
+        if (key == Prefs.DELETED_LABEL_COLOR) Prefs.labelColor(settings) else Prefs.textColor(settings)
 
     private fun saveColor(key: String, color: Int) {
         settings.setString(key, Colors.hex(color))
         restyle()
+        refresh()
     }
 
     private fun restyle() {
@@ -361,7 +336,7 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         private const val FILTERS = "filters"
         private const val MEDIA = "media"
         private const val SOURCES = "sources"
-        private const val PICKER_TAG = "BetterMessageLogger:picker"
+        private const val OPAQUE = 0xFF000000.toInt()
         private const val PREFETCH_WHY = "Discord deletes a message's files seconds after the message, usually before " +
             "they can be saved. This saves them as messages arrive, so deleted media still shows. Uses extra data."
         private const val DASHBOARD = "Browse, search and jump to logged messages"
@@ -378,23 +353,14 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         )
         private val SOURCE_CHOICES = arrayOf("Uploads and link embeds", "Uploads only", "Link embeds only")
         private val PREFETCH_CHOICES = arrayOf("Off", "Everywhere", "Only chosen places and people")
+        // In the order of Prefs.HISTORY_EVERYWHERE, HISTORY_MENU and HISTORY_CHAT.
+        private val HISTORY_CHOICES = arrayOf("In chat and in the message menu", "Only in the message menu", "Only in chat")
         private val TAG_CHOICES = arrayOf("Shown", "Hidden")
 
-        // Discord's own colors, plus the defaults.
-        private val COLORS = listOf(
-            "Red" to 0xFFFF0000.toInt(),
-            "Discord red" to 0xFFED4245.toInt(),
-            "Yellow" to 0xFFFEE75C.toInt(),
-            "Green" to 0xFF57F287.toInt(),
-            "Blurple" to 0xFF5865F2.toInt(),
-            "Fuchsia" to 0xFFEB459E.toInt(),
-            "Grey" to 0xFF96989D.toInt(),
-            "White" to 0xFFFFFFFF.toInt(),
-        )
-
         internal val LOGGING_LISTS = listOf(
-            IdList.IGNORED_USERS, IdList.ALLOWED_USERS, IdList.BLOCKED_SERVERS, IdList.ALLOWED_SERVERS, IdList.BLOCKED_CHANNELS,
-            IdList.ALLOWED_CHANNELS, IdList.BLOCKED_DMS, IdList.ALLOWED_DMS,
+            IdList.IGNORED_USERS, IdList.ALLOWED_USERS, IdList.BLOCKED_SERVERS, IdList.ALLOWED_SERVERS,
+            IdList.BLOCKED_CATEGORIES, IdList.ALLOWED_CATEGORIES, IdList.BLOCKED_CHANNELS, IdList.ALLOWED_CHANNELS,
+            IdList.BLOCKED_DMS, IdList.ALLOWED_DMS,
         )
         internal val PREFETCH_LISTS = listOf(
             IdList.PREFETCH_SERVERS, IdList.PREFETCH_CHANNELS, IdList.PREFETCH_USERS,

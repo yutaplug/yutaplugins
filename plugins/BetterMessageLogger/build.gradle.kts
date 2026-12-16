@@ -1,9 +1,18 @@
-version = "1.1.1"
+version = "1.1.2"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.2
+        * Ignore whole categories and single threads: long-press one and pick Message Logger. A category covers its channels, and a channel its threads
+        * Edit history in the settings: show it in chat and in the message menu, only in the message menu, or only in chat
+        * The dashboard shows messages with their Markdown, mentions and emojis, like chat. Tap a message to show its spoilers
+        * Tag color and Text color use Discord's own color picker, with Reset, and show the color in the settings
+        * Hide Message is now off by default. Turn it on in the settings
+        * MessageLogger and SimpleMessageLogger are disabled automatically, since this plugin replaces them and they would log the same messages again. They stay in your plugin list
+        * Fixed messages from blocked servers and channels being logged while Discord was still loading
+        * Fixed all settings, like blocked channels, being lost when the app closed while saving them
         # 1.1.1
         * Hide Message can be turned off in the settings
         * Choose whether hidden messages stay hidden until Discord restarts or across restarts

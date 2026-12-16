@@ -19,14 +19,6 @@ private fun pluginSettings() = BetterMessageLogger.instance?.settings ?: Setting
 
 internal object Colors {
     fun hex(color: Int) = String.format(Locale.ROOT, "#%08X", color)
-
-    /** "#RRGGBB" or "#AARRGGBB", with or without the "#"; null for anything else. */
-    fun parse(text: String?): Int? {
-        val digits = text.orEmpty().trim().removePrefix("#")
-        if (digits.length != 6 && digits.length != 8) return null
-        val value = digits.toLongOrNull(16) ?: return null
-        return if (digits.length == 6) (0xFF000000L or value).toInt() else value.toInt()
-    }
 }
 
 /** The entries of one filter list, named where Discord knows them, with adding by ID. */
@@ -55,7 +47,7 @@ class IdListPage(private val key: String?) : SettingsPage() {
             if (list.kind == IdKind.USER) {
                 "With Developer Mode on (Settings → Advanced), long-press someone and copy their ID."
             } else {
-                "Long-press the server, channel or DM and pick Message Logger to add it without an ID."
+                "Long-press the server, category, channel, thread or DM and pick Message Logger to add it without an ID."
             },
         )
         show(list)
@@ -90,7 +82,7 @@ class IdListPage(private val key: String?) : SettingsPage() {
     private fun add(list: IdList) {
         val dialog = InputDialog()
         dialog.setTitle(list.title)
-            .setDescription(if (list.kind == IdKind.USER) "A user ID" else "A server, channel or DM ID")
+            .setDescription(if (list.kind == IdKind.USER) "A user ID" else "A server, category, channel, thread or DM ID")
             .setPlaceholderText("ID")
             .setInputType(InputType.TYPE_CLASS_NUMBER)
             .setOnOkListener {
@@ -129,13 +121,15 @@ class FiltersPage(private val mode: Int?) : SettingsPage() {
                 setActionBarTitle("Servers, channels and people")
                 ui.note(
                     linearLayout,
-                    "Blocked places and ignored people are never logged. When an allow list has entries, only what " +
-                        "it lists is logged. Long-press a server, channel or DM, or use the three dots on a profile, and " +
+                    "Blocked places and ignored people are never logged. A category covers its channels, and a channel " +
+                        "its threads. When an allow list has entries, only what " +
+                        "it lists is logged. Long-press a server, category, channel, thread or DM, or use the three dots on a profile, and " +
                         "pick Message Logger to change these quickly.",
                 )
                 group("People", IdList.IGNORED_USERS, IdList.ALLOWED_USERS)
                 group("Servers", IdList.BLOCKED_SERVERS, IdList.ALLOWED_SERVERS)
-                group("Channels", IdList.BLOCKED_CHANNELS, IdList.ALLOWED_CHANNELS)
+                group("Categories", IdList.BLOCKED_CATEGORIES, IdList.ALLOWED_CATEGORIES)
+                group("Channels and threads", IdList.BLOCKED_CHANNELS, IdList.ALLOWED_CHANNELS)
                 group("Direct messages", IdList.BLOCKED_DMS, IdList.ALLOWED_DMS)
             }
 
