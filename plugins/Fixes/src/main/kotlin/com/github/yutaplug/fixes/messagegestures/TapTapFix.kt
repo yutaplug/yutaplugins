@@ -101,7 +101,8 @@ internal class TapTapFix :
 
     /** What a double tap on [message] does with the current options; null when it can't do anything. */
     private fun actionFor(message: Message): TapAction? {
-        // Tapping "... joined the server" opens the person's profile, so a double tap never gets here for it.
+        // Tapping "... joined the server" mentions the person or opens their profile, so a double tap never gets
+        // here for it.
         if (WelcomeRepliesFix.isWelcome(message)) return null
         val own = QuickActions.isOwn(message)
         if (isOptionOn(deleteOption) && (own || !isOptionOn(deleteOwnOnlyOption)) && QuickActions.canDelete(message)) {

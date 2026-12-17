@@ -40,6 +40,9 @@ internal object OpenActivities : Application.ActivityLifecycleCallbacks {
         return activities.keys.filter { it !== front && !it.isFinishing }
     }
 
+    /** Every live activity, the one in front too. */
+    fun all(): List<Activity> = ArrayList(activities.keys).filter { !it.isFinishing }
+
     private fun current(): Activity? = try {
         Utils.appActivity
     } catch (_: Throwable) {

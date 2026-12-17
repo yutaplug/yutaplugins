@@ -204,12 +204,10 @@ internal class IncomingVideo(private val keys: MediaKeys, private val deliver: (
     var failed = 0L
         private set
 
-    @Volatile var keepExtension = false
-
     fun onPacket(parts: Rtp.Parts) {
         val p = parts.packet
         if (parts.payloadOff == parts.payloadEnd) {
-            deliver(parts.rebuild(ByteArray(0), keepExtension))
+            deliver(parts.rebuild(ByteArray(0), keepExtension = true))
             return
         }
         val packet = VideoPacket.of(parts) ?: return
@@ -256,7 +254,7 @@ internal class IncomingVideo(private val keys: MediaKeys, private val deliver: (
         }
         var off = 0
         for (i in 0 until packets.size) {
-            deliver(packets[i].with(plain, off, lens[i], keepExtension))
+            deliver(packets[i].with(plain, off, lens[i], keepExtension = true))
             off += lens[i]
         }
         decoded++

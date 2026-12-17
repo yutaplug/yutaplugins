@@ -17,6 +17,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import java.util.WeakHashMap
 
 /**
@@ -163,7 +164,8 @@ internal class MediaGroupsFix :
         }
         grid.visibility = View.VISIBLE
         val state = entry.messageState
-        val width = EmbedResourceUtils.INSTANCE.computeMaximumImageWidthPx(layout.context)
+        val width = EmbedResourceUtils.INSTANCE.computeMaximumImageWidthPx(layout.context) -
+            ForwardLook.indent(layout.context, entry.message)
         val messageId = entry.message.id
         val height = MediaGrid.draw(
             grid,

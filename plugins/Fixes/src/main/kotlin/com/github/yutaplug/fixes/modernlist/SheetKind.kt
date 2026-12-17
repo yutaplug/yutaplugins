@@ -34,7 +34,7 @@ internal object SheetKind {
         }
         if (loaded.verifiedPartneredIconRes == null) {
             sheet.findViewById<ImageView>(Utils.getResId("guild_profile_sheet_guild_verified_premium_icon", "id"))?.let { badge ->
-                badge.setImageDrawable(ModernListFix.icon(kind.icon, strong(sheet.context)))
+                badge.setImageDrawable(kind.badge(strong(sheet.context)))
                 badge.visibility = View.VISIBLE
             }
         }
@@ -43,7 +43,7 @@ internal object SheetKind {
         val text = "${kind.label} Server"
         if (pill.text.toString() != text) {
             pill.text = text
-            val badge = ModernListFix.icon(kind.icon, strong(sheet.context))
+            val badge = kind.badge(strong(sheet.context))
             val size = ThemeUi.dp(sheet.context, 16)
             badge?.setBounds(0, 0, size, size)
             pill.setCompoundDrawablesRelative(badge, null, null, null)
@@ -56,18 +56,18 @@ internal object SheetKind {
         val anySize = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         val gap = ThemeUi.dp(pill.context, 12)
         (pill.parent as? ViewGroup)?.removeView(pill)
-        pill.measure(anySize, anySize)
-        counts.measure(anySize, anySize)
         val width = if (content.width > 0) content.width else content.resources.displayMetrics.widthPixels
         val room = width - content.paddingLeft - content.paddingRight
         val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        if (pill.measuredWidth + gap + counts.measuredWidth <= room) {
-            params.marginEnd = gap
-            counts.addView(pill, 0, params)
-        } else {
-            params.topMargin = ThemeUi.dp(pill.context, 8)
-            content.addView(pill, content.indexOfChild(counts), params)
-        }
+        // Measured in its place: outside of the sheet, its width leaves out the badge.
+        params.marginEnd = gap
+        counts.addView(pill, 0, params)
+        counts.measure(anySize, anySize)
+        if (counts.measuredWidth <= room) return
+        counts.removeView(pill)
+        val ownLine = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+        ownLine.topMargin = ThemeUi.dp(pill.context, 8)
+        content.addView(pill, content.indexOfChild(counts), ownLine)
     }
 
     private fun pill(context: Context) = TextView(context, null, 0, R.i.UiKit_TextView_Semibold).apply {

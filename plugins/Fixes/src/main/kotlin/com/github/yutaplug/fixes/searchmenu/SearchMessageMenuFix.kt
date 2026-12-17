@@ -20,8 +20,7 @@ internal class SearchMessageMenuFix :
     Fix(
         "SearchMessageMenuFix",
         "Message menu in search",
-        "Holding a message in search opens its menu, like in chat, instead of jumping to it. " +
-            "Tapping still jumps to the message.",
+        "Holding a message in search opens its menu, like in chat, instead of jumping to it.",
     ) {
     /** Recent search results that were held, by message ID. */
     private val held = object : LinkedHashMap<Long, Message>() {
@@ -32,6 +31,7 @@ internal class SearchMessageMenuFix :
     private var resuming: Message? = null
 
     override fun start(context: Context) {
+        current = this
         val handler = WidgetSearchResults.SearchResultAdapterEventHandler::class.java
         val fragmentManagerField = handler.getDeclaredField("fragmentManager").apply { isAccessible = true }
 
@@ -42,19 +42,7 @@ internal class SearchMessageMenuFix :
             PreHook { call ->
                 val message = call.args[0] as Message
                 val manager = fragmentManagerField.get(call.thisObject) as? FragmentManager ?: return@PreHook
-                if (message.isLocal || message.id <= 0L) return@PreHook
-                held[message.id] = message
-                WidgetChatListActions()
-                    .apply {
-                        arguments = Bundle().apply {
-                            putLong(EXTRA_CHANNEL_ID, message.channelId)
-                            putLong(EXTRA_MESSAGE_ID, message.id)
-                            putCharSequence(EXTRA_CONTENT, call.args[1] as? CharSequence ?: "")
-                            putInt(EXTRA_TYPE, 0)
-                            putBoolean(EXTRA_FROM_SEARCH, true)
-                        }
-                    }.show(manager, WidgetChatListActions::class.java.name)
-                call.result = null
+                if (openMenu(message, call.args[1] as? CharSequence ?: "", manager)) call.result = null
             },
         )
 
@@ -88,17 +76,39 @@ internal class SearchMessageMenuFix :
         )
     }
 
+    /** Opens the menu of a [message] that isn't loaded in its channel; false for one that isn't sent. */
+    fun openMenu(message: Message, text: CharSequence, manager: FragmentManager): Boolean {
+        if (message.isLocal || message.id <= 0L) return false
+        held[message.id] = message
+        WidgetChatListActions()
+            .apply {
+                arguments = Bundle().apply {
+                    putLong(EXTRA_CHANNEL_ID, message.channelId)
+                    putLong(EXTRA_MESSAGE_ID, message.id)
+                    putCharSequence(EXTRA_CONTENT, text)
+                    putInt(EXTRA_TYPE, 0)
+                    putBoolean(EXTRA_FROM_SEARCH, true)
+                }
+            }.show(manager, WidgetChatListActions::class.java.name)
+        return true
+    }
+
     override fun stop(context: Context) {
+        current = null
         held.clear()
         resuming = null
     }
 
-    private companion object {
-        const val MAX_HELD = 20
-        const val EXTRA_CHANNEL_ID = "INTENT_EXTRA_MESSAGE_CHANNEL_ID"
-        const val EXTRA_MESSAGE_ID = "INTENT_EXTRA_MESSAGE_ID"
-        const val EXTRA_CONTENT = "INTENT_EXTRA_MESSAGE_CONTENT"
-        const val EXTRA_TYPE = "INTENT_EXTRA_TYPE"
-        const val EXTRA_FROM_SEARCH = "yutaplug.fixes.FROM_SEARCH"
+    companion object {
+        /** This fix while it's on, for Search preview. */
+        @Volatile var current: SearchMessageMenuFix? = null
+            private set
+
+        private const val MAX_HELD = 20
+        private const val EXTRA_CHANNEL_ID = "INTENT_EXTRA_MESSAGE_CHANNEL_ID"
+        private const val EXTRA_MESSAGE_ID = "INTENT_EXTRA_MESSAGE_ID"
+        private const val EXTRA_CONTENT = "INTENT_EXTRA_MESSAGE_CONTENT"
+        private const val EXTRA_TYPE = "INTENT_EXTRA_TYPE"
+        private const val EXTRA_FROM_SEARCH = "yutaplug.fixes.FROM_SEARCH"
     }
 }

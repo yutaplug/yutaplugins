@@ -53,6 +53,8 @@ internal class SlashCommandsFix :
         CommandIndex.start(java.io.File(context.cacheDir, "SlashCommands"))
         patchGatewayRequests()
         patchPrivateChannels()
+        BotDmSearch(patcher).start()
+        ImageOptions(patcher).start()
         // An app's picture in the command picker: its bot's avatar in this server, like newer Discord, when it has one.
         // Runs once per picker header or row drawn.
         patcher.patch(

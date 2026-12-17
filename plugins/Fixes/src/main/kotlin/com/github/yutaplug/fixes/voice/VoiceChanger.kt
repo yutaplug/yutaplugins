@@ -19,7 +19,7 @@ import java.nio.ByteOrder
  * On phones where the engine records through OpenSL ES instead, the mic never reaches Java, so while an effect is on
  * the OpenSL ES blocklist override is forced on; that only applies when the engine starts (a restart if it already has).
  *
- * Each effect has its own settings ([Tuning]), changed on [VoiceChangerPage]; they apply right away, also mid-call.
+ * Each effect has its own settings ([Tuning]), changed on [VoiceChangerSheet]; they apply right away, also mid-call.
  */
 internal object VoiceChanger {
     /** The effects, by the names they're saved under. */
@@ -59,7 +59,7 @@ internal object VoiceChanger {
         val volume: Int,
     ) {
         fun title() = when (effect) {
-            Effect.PITCH -> (if (pitch > 0) "+" else "") + pitch + " pitch"
+            Effect.PITCH -> if (pitch < 0) "Deeper voice" else "Higher voice"
             else -> Effect.title(effect)
         }
     }
@@ -147,7 +147,7 @@ internal object VoiceChanger {
 
     /**
      * Applies a [Tuning] to 16-bit PCM, in place. It keeps its filters and delay lines between calls, so each stream
-     * (the call, and [VoiceChangerPage]'s Hear yourself test) has its own.
+     * (the call, and [VoiceChangerSheet]'s Hear yourself test) has its own.
      */
     class Shaper {
         private var built: Tuning? = null

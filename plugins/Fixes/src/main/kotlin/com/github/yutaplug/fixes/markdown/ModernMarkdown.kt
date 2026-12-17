@@ -36,7 +36,7 @@ internal class ModernMarkdown :
             "[masked links](https://example.com), and fixes code blocks and broken forum posts. Tap a code block " +
             "to copy its code.",
     ) {
-    override val alsoReplaces get() = listOf("CopyCodeBlocks")
+    override val alsoReplaces get() = listOf("CopyCodeBlocks", "BetterCodeBlocks")
 
     private var games: GameMentions? = null
 

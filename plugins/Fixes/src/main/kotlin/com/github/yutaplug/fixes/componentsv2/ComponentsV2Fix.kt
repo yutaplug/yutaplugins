@@ -10,6 +10,7 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemBotCompone
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import org.json.JSONObject
 
 /**
@@ -80,7 +81,9 @@ internal class ComponentsV2Fix :
         val discordViews = ArrayList<View>()
         var i = 0
         while (i < root.childCount) discordViews.add(root.getChildAt(i++))
-        val views = V2Views(row.adapter as WidgetChatListAdapter, row, entry.guildId ?: 0L, entry.message.attachments, root.context)
+        val indent = ForwardLook.indent(root.context, entry.message)
+        val adapter = row.adapter as WidgetChatListAdapter
+        val views = V2Views(adapter, row, entry.guildId ?: 0L, entry.message.attachments, root.context, indent)
         val ordered = ArrayList<View>()
         var nextDiscord = 0
         for (component in components) {

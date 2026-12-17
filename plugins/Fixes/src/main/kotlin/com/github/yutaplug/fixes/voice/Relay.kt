@@ -276,7 +276,11 @@ internal class Relay(
     private fun openLocal(p: ByteArray, len: Int): ByteArray? {
         val known = localIn
         if (known != null) {
-            known.open(p, len)?.let { return it }
+            val plain = known.open(p, len)
+            if (plain != null) {
+                confirmLayout(plain)
+                return plain
+            }
             if (localLocked) return null
         }
         for (c in localCandidates) {
@@ -292,14 +296,21 @@ internal class Relay(
                     }
                 }
             }
-            // The layouts only differ when the header extension is present; only then is a match conclusive.
-            if (!Rtp.isRtcp(plain) && Rtp.hasExtension(plain) && !localLocked) {
-                localLocked = true
-                log("engine transport layout: $localLayout")
-            }
+            confirmLayout(plain)
             return plain
         }
         return null
+    }
+
+    /**
+     * The layouts only differ when the header extension is present; only then is a match conclusive. Until one is,
+     * [localOut] keeps the documented layout: waiting for it here would hold back the other side's video extensions,
+     * with which way up their camera is, until you talk (the engine sends no audio while you're silent).
+     */
+    private fun confirmLayout(plain: ByteArray) {
+        if (localLocked || Rtp.isRtcp(plain) || !Rtp.hasExtension(plain)) return
+        localLocked = true
+        log("engine transport layout: $localLayout")
     }
 
     private fun noncePosOf(c: PacketCipher) = c.noncePos
@@ -345,9 +356,6 @@ internal class Relay(
             val pt = Rtp.payloadType(plain)
             if (pt != opusPayloadType) {
                 val parts = Rtp.parse(plain)
-                // The engine's own packets tell us whether it reads header extensions in the clear (see openLocal);
-                // until then they're dropped from video too.
-                incomingVideo.keepExtension = localLocked
                 when {
                     parts == null -> droppedOther++
                     pt == videoPayloadType -> incomingVideo.onPacket(parts)

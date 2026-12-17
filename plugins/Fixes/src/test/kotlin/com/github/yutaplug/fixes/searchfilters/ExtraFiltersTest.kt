@@ -74,6 +74,39 @@ class ExtraFiltersTest {
     }
 
     @Test
+    fun excludesKindsOfMessages() {
+        val params = ExtraParams()
+        assertEquals("cat", filters.extract("exclude: link cat exclude:Forward exclude: bot exclude: webhook", params))
+        assertEquals(listOf("-link", "-snapshot"), params.values["has"])
+        assertEquals(listOf("-bot", "-webhook"), params.values["author_type"])
+        assertEquals("exclude: cats", filters.extract("exclude: cats", ExtraParams()))
+        val spanish = ExtraFilters { if (it == "search_answer_has_link") "enlace" else null }
+        val translated = ExtraParams()
+        assertEquals("", spanish.extract("exclude: enlace exclude: link", translated))
+        assertEquals(listOf("-link"), translated.values["has"])
+    }
+
+    @Test
+    fun knowsWhenAFilterWaitsForItsValue() {
+        assertTrue(filters.awaitsValue("exclude:"))
+        assertTrue(filters.awaitsValue("cat exclude: "))
+        assertFalse(filters.awaitsValue("exclude: link "))
+        assertFalse(filters.awaitsValue("exclude"))
+        assertFalse(filters.awaitsValue(""))
+    }
+
+    @Test
+    fun readsUserIds() {
+        assertEquals("123456789012345678", ExtraFilters.userId("123456789012345678"))
+        assertEquals("123456789012345678", ExtraFilters.userId("<@123456789012345678>"))
+        assertEquals("123456789012345678", ExtraFilters.userId("<@!123456789012345678>"))
+        assertNull(ExtraFilters.userId("2026"))
+        assertNull(ExtraFilters.userId("yuta"))
+        assertNull(ExtraFilters.userId("<@123456789012345678"))
+        assertNull(ExtraFilters.userId(""))
+    }
+
+    @Test
     fun translatedNamesWorkNextToEnglishOnes() {
         val words = mapOf("search_filter_before" to "avant", "search_shortcut_week" to "cette semaine")
         val french = ExtraFilters { words[it] }

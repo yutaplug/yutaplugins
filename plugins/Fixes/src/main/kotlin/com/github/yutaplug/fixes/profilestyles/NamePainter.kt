@@ -38,6 +38,12 @@ internal class NameLook(val fontId: Int, val effect: Int, val colors: IntArray) 
     }
 }
 
+/** A name inside a longer text, from [start] to [end], and how it's drawn. */
+internal class NamePart(val start: Int, val end: Int, val look: NameLook)
+
+/** A text's names, as kept on its view. */
+private class NameParts(val list: List<NamePart>)
+
 /**
  * Draws [NameLook]s on Discord's own name views, so they keep their size, ellipsis and click handling.
  *
@@ -66,10 +72,31 @@ internal object NamePainter {
         view.setText(styled(view, stripped, look), TextView.BufferType.SPANNABLE)
     }
 
+    /** Draws the names in a longer text in their fonts. The rest of the text, and the names' colors, stay. */
+    fun paintParts(view: TextView, parts: List<NamePart>) {
+        if (parts.isEmpty()) {
+            paint(view, null)
+            return
+        }
+        val text = SpannableString(stripped(view.text ?: return))
+        view.setTag(tagKey, NameParts(parts))
+        for (part in parts) {
+            val font = fontOf(view, part.look) ?: continue
+            if (part.end <= text.length) text.setSpan(StyleSpan(font), part.start, part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        view.setText(text, TextView.BufferType.SPANNABLE)
+    }
+
     /** Draws a view again with its look, e.g. once its font has downloaded. */
     fun repaint(view: TextView) {
-        val look = view.getTag(tagKey) as? NameLook ?: return
+        val drawn = view.getTag(tagKey)
+        if (drawn is NameParts) {
+            paintParts(view, drawn.list)
+            return
+        }
+        val look = drawn as? NameLook ?: return
         paint(view, look)
+        if (view.id == ReplyIndent.nameId) ReplyIndent.fit(view)
     }
 
     /** [text] without this painter's spans; the same object when it has none. */
@@ -82,15 +109,16 @@ internal object NamePainter {
         return copy
     }
 
+    /** The look's font for [view], or null when it has none or it's still downloading ([repaint] follows then). */
+    private fun fontOf(view: TextView, look: NameLook): FontFit? {
+        val face = (if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null) ?: return null
+        return FontFit(face, StyleFonts.letterSpacing(look.fontId), StyleFonts.sizeScale(look.fontId), view.paint.fontMetricsInt)
+    }
+
     private fun styled(view: TextView, text: CharSequence, look: NameLook): CharSequence {
         val result = SpannableString(text)
         if (result.isEmpty()) return result
-        val face = if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null
-        val font = if (face == null) {
-            null
-        } else {
-            FontFit(face, StyleFonts.letterSpacing(look.fontId), StyleFonts.sizeScale(look.fontId), view.paint.fontMetricsInt)
-        }
+        val font = fontOf(view, look)
         val colors = look.colors
         if (colors.isEmpty()) {
             // Only a font: Discord's color stays.
@@ -173,6 +201,8 @@ internal object NamePainter {
     ) {
         fun applyTo(paint: TextPaint) {
             paint.typeface = face
+            // Set by a bold span under this one (names in system messages): these fonts have their own weight.
+            paint.isFakeBoldText = false
             if (spacing != 0f) paint.letterSpacing = paint.letterSpacing + spacing
             if (scale != 1f) paint.textSize = paint.textSize * scale
         }

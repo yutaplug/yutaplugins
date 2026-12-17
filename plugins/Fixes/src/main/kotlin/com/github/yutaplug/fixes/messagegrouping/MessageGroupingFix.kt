@@ -7,6 +7,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.model.WidgetChatListModelMessages
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.forwardlook.ForwardLook
 
 /**
  * Messages someone sends in a row are shown under one name and picture, like in newer Discord. 126.21 groups them too,
@@ -50,26 +51,35 @@ internal class MessageGroupingFix :
     /** [entries] goes from the newest to the oldest. The rows were just made for this list, so they can be changed. */
     private fun group(entries: List<*>) {
         var previous: Message? = null
+        var previousIsForward = false
         var i = entries.size - 1
         while (i >= 0) {
             val entry = entries[i--]
             if (entry is MessageEntry) {
                 val message = entry.message
                 val above = previous
-                if (above != null && entry.type == ChatListEntry.MESSAGE && belongTogether(above, message)) shorten(entry)
+                val isForward = ForwardLook.isForward(message)
+                if (isForward != previousIsForward && !ForwardLook.isOn) {
+                    // The FORWARDED tag next to the name says it for the whole group, unless forwards have their newer look.
+                    // Discord itself groups some.
+                    if (entry.type == ChatListEntry.MESSAGE_MINIMAL) change(entry, ChatListEntry.MESSAGE)
+                } else if (above != null && entry.type == ChatListEntry.MESSAGE && belongTogether(above, message)) {
+                    change(entry, ChatListEntry.MESSAGE_MINIMAL)
+                }
                 previous = message
+                previousIsForward = isForward
             } else if (entry is ChatListEntry && endsGroup(entry.type)) {
                 previous = null
             }
         }
     }
 
-    /** Makes [entry] what it is when Discord groups it itself. Its key starts with its type. */
-    private fun shorten(entry: MessageEntry) {
-        val shortKey = ChatListEntry.MESSAGE_MINIMAL.toString() + entry.key.substring(1)
-        minimal.setBoolean(entry, true)
-        type.setInt(entry, ChatListEntry.MESSAGE_MINIMAL)
-        key.set(entry, shortKey)
+    /** Makes [entry] a row with a name or the one without, as Discord makes them. Its key starts with its type. */
+    private fun change(entry: MessageEntry, newType: Int) {
+        val newKey = newType.toString() + entry.key.substring(1)
+        minimal.setBoolean(entry, newType == ChatListEntry.MESSAGE_MINIMAL)
+        type.setInt(entry, newType)
+        key.set(entry, newKey)
     }
 
     private fun belongTogether(above: Message, message: Message): Boolean {

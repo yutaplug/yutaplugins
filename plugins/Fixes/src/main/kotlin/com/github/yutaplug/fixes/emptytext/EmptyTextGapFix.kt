@@ -18,6 +18,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import java.util.WeakHashMap
 
 /**
@@ -93,7 +94,8 @@ internal class EmptyTextGapFix :
     }
 
     private fun fit(row: ViewGroup, message: Message) {
-        val amount = if (followedByContent(message)) overlapFor(row) else 0
+        // A forward in its newer look has its "Forwarded" line under the name.
+        val amount = if (followedByContent(message) && !ForwardLook.applies(message)) overlapFor(row) else 0
         if (amount <= 0) {
             if (overlaps.remove(row) != null) endHighlights(row, 0)
             return
@@ -191,16 +193,6 @@ internal class EmptyTextGapFix :
         text.visibility = View.GONE
     }
 
-    private fun onlyInvisible(text: CharSequence?): Boolean {
-        if (text == null) return true
-        var i = 0
-        while (i < text.length) {
-            val c = text[i++]
-            if (c != '​' && c != '﻿' && !Character.isWhitespace(c)) return false
-        }
-        return true
-    }
-
     private fun shown(row: View, id: Int): Boolean = row.findViewById<View>(id)?.visibility == View.VISIBLE
 
     /**
@@ -291,6 +283,19 @@ internal class EmptyTextGapFix :
                 row.isLongClickable = longClick
             }
             return false
+        }
+    }
+
+    companion object {
+        /** Whether a message's text shows nothing: Discord ends every one with an invisible character. */
+        fun onlyInvisible(text: CharSequence?): Boolean {
+            if (text == null) return true
+            var i = 0
+            while (i < text.length) {
+                val c = text[i++]
+                if (c != '​' && c != '﻿' && !Character.isWhitespace(c)) return false
+            }
+            return true
         }
     }
 }

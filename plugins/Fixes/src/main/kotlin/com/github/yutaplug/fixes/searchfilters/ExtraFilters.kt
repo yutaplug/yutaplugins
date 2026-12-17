@@ -14,6 +14,7 @@ internal enum class ExtraFilter(val key: String, val resource: String?, val exam
     FILE_TYPE("fileType", "search_filter_file_type", "extension", "search_answer_file_type"),
     FILE_NAME("fileName", "search_filter_file_name", "file name", "search_answer_file_name"),
     LINK_FROM("linkFrom", "search_filter_link_from", "website", "search_answer_link_from"),
+    EXCLUDE("exclude", null, "link, file, bot and more", null),
     SORT("sort", null, "newest, oldest or relevant", null),
     ;
 
@@ -24,6 +25,25 @@ internal enum class ExtraFilter(val key: String, val resource: String?, val exam
 internal enum class ExtraHas(val word: String, val apiValue: String) {
     POLL("poll", "poll"),
     FORWARD("forward", "snapshot"),
+}
+
+/**
+ * What `exclude:` can leave out: messages that have something, or that some kind of author sent. The API takes it as the
+ * usual parameter with a `-` in front of the value. [resource] is Discord's own translation of [word].
+ */
+internal enum class Excluded(val word: String, val resource: String?, val parameter: String, val apiValue: String, val icon: String) {
+    LINK("link", "search_answer_has_link", "has", "link", "ic_diag_link_24dp"),
+    EMBED("embed", "search_answer_has_embed", "has", "embed", "ic_embed_white_24dp"),
+    FILE("file", "search_answer_has_attachment", "has", "file", "ic_attachment_white_24dp"),
+    VIDEO("video", "search_answer_has_video", "has", "video", "ic_play_circle_outline_white_24dp"),
+    IMAGE("image", "search_answer_has_image", "has", "image", "ic_text_image_24dp"),
+    SOUND("sound", "search_answer_has_sound", "has", "sound", "ic_sound_24dp"),
+    STICKER("sticker", "search_answer_has_sticker", "has", "sticker", "ic_sticker_icon_24dp"),
+    POLL("poll", null, "has", "poll", "ic_search_poll"),
+    FORWARD("forward", null, "has", "snapshot", "ic_search_forward"),
+    BOT("bot", null, "author_type", "bot", "ic_search_bot"),
+    WEBHOOK("webhook", null, "author_type", "webhook", "ic_audit_webhook_white_24dp"),
+    USER("user", null, "author_type", "user", "ic_profile_24dp"),
 }
 
 /**
@@ -38,6 +58,7 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
     private val names = HashMap<String, ExtraFilter>()
     private val shown = HashMap<ExtraFilter, String>()
     private val dateWords = HashMap<String, String>()
+    private val excluded = HashMap<String, Excluded>()
     private val whole: Pattern
     private val open: Pattern
 
@@ -52,6 +73,10 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
             dateWords[lower(translate("search_shortcut_$word") ?: word)] = word
             dateWords[word] = word
         }
+        for (kind in Excluded.values()) {
+            excluded[lower(nameOf(kind))] = kind
+            if (kind.word !in excluded) excluded[kind.word] = kind
+        }
         val any = names.keys.sortedByDescending { it.length }.joinToString("|") { Pattern.quote(it) }
         val flags = Pattern.CASE_INSENSITIVE or Pattern.UNICODE_CASE
         whole = Pattern.compile("(?:^|\\s)($any):\\s*(\"[^\"]*\"|\\S+)", flags)
@@ -61,12 +86,19 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
     /** The name shown and typed for [filter]. */
     fun nameOf(filter: ExtraFilter): String = shown[filter] ?: filter.key
 
+    /** The word shown and typed for [kind]. */
+    fun nameOf(kind: Excluded): String = kind.resource?.let(translate) ?: kind.word
+
+    /** What `exclude: [answer]` leaves out, or null. */
+    fun excludedBy(answer: String): Excluded? = excluded[lower(answer)]
+
     /** The answers offered for [filter]; a file name or website has none. */
     fun answersOf(filter: ExtraFilter): List<String> = when (filter) {
         ExtraFilter.BEFORE, ExtraFilter.DURING, ExtraFilter.AFTER -> DATE_WORDS.map { translate("search_shortcut_$it") ?: it }
         ExtraFilter.PINNED -> listOf("true", "false")
         ExtraFilter.AUTHOR_TYPE -> AUTHORS
         ExtraFilter.FILE_TYPE -> FILE_TYPES
+        ExtraFilter.EXCLUDE -> Excluded.values().map { nameOf(it) }
         ExtraFilter.SORT -> listOf("newest", "oldest", "relevant")
         ExtraFilter.FILE_NAME, ExtraFilter.LINK_FROM -> emptyList()
     }
@@ -78,6 +110,12 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
         val filter = names[lower(found.group(1)!!)] ?: return null
         return Open(filter, found.start(1), unquote(found.group(2)!!))
     }
+
+    /**
+     * Whether [text] ends with a filter that has no value yet. What follows is its value, also when Discord read it as an
+     * answer of its own: it takes "link" and the like for one to has: wherever they are.
+     */
+    fun awaitsValue(text: String): Boolean = openIn(text)?.value?.isEmpty() == true
 
     /**
      * Adds the API parameters of [text]'s filters to [params] and returns the text without them. A filter whose value
@@ -128,6 +166,10 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
                 val host = word.substringAfter("://").substringBefore("/")
                 if (host.isEmpty()) return false
                 params.add("link_hostname", host)
+            }
+            ExtraFilter.EXCLUDE -> {
+                val kind = excluded[word] ?: return false
+                params.add(kind.parameter, "-" + kind.apiValue)
             }
             ExtraFilter.SORT -> params.order = when (word) {
                 "newest", "new" -> SearchOrder.NEWEST
@@ -188,6 +230,7 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
     }
 
     companion object {
+        private val USER_ID = Pattern.compile("(\\d{15,20})|<@!?(\\d{15,20})>")
         private val DATE = Pattern.compile("(\\d{4})(?:-(\\d{1,2})(?:-(\\d{1,2}))?)?")
         private val DATE_WORDS = listOf("today", "yesterday", "week", "month", "year")
         private val AUTHORS = listOf("user", "bot", "webhook")
@@ -196,6 +239,12 @@ internal class ExtraFilters(private val translate: (String) -> String?) {
         private fun lower(text: String) = text.lowercase(Locale.ROOT)
 
         private fun unquote(value: String) = value.replace("\"", "")
+
+        /** The user id [word] is, on its own or as a copied mention (`<@id>`), or null. */
+        fun userId(word: String): String? {
+            val found = USER_ID.matcher(word)
+            return if (found.matches()) found.group(1) ?: found.group(2) else null
+        }
 
         /** [value] as it's typed after a filter: in quotes when it has spaces. */
         fun quoted(value: String) = if (value.indexOf(' ') >= 0) "\"$value\"" else value
@@ -211,9 +260,11 @@ internal class ExtraParams {
     private var minId = 0L
     private var maxId = Long.MAX_VALUE
 
-    fun add(name: String, value: String) {
+    /** Always true, for callers that tell whether they took a word. */
+    fun add(name: String, value: String): Boolean {
         val all = values.getOrPut(name) { ArrayList() }
         if (value !in all) all.add(value)
+        return true
     }
 
     fun set(name: String, value: String) {

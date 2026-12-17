@@ -61,11 +61,11 @@ internal class PickRow(context: Context, titleText: CharSequence, descriptionTex
             }
         }
 
-        /** One of Fixes' own icons, in [color]. */
-        fun ownIcon(resources: Resources?, name: String, color: Int): Drawable? {
+        /** One of Fixes' own icons, in [color], or in its own colors without one. */
+        fun ownIcon(resources: Resources?, name: String, color: Int?): Drawable? {
             val id = resources?.getIdentifier(name, "drawable", "com.github.yutaplug.fixes") ?: 0
             if (resources == null || id == 0) return null
-            return ResourcesCompat.getDrawable(resources, id, null)?.mutate()?.apply { setTint(color) }
+            return ResourcesCompat.getDrawable(resources, id, null)?.mutate()?.apply { if (color != null) setTint(color) }
         }
     }
 }

@@ -37,6 +37,7 @@ import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.channellist.FavoritesServer
 import com.github.yutaplug.fixes.onboarding.PickRow
 import com.google.android.material.appbar.AppBarLayout
+import com.google.android.material.appbar.CollapsingToolbarLayout
 import de.robv.android.xposed.XC_MethodHook
 import java.util.WeakHashMap
 
@@ -60,6 +61,13 @@ internal class ModernListFix :
         "The server's name, members and buttons stay on top while you scroll. Off, they scroll away with the list.",
         true,
     )
+    private val bannerOption = FixOption(
+        "modernListOnBanner",
+        "Name on the banner",
+        "In servers with a banner, the name is on it, with the members and the Community label under it, so the header " +
+            "takes less space. Other servers stay the same.",
+        false,
+    )
     private val membersOption = FixOption("modernListMembers", "Member count", "How many members the server has, under its name.", true)
     private val onlineOption = FixOption(
         "modernListOnline",
@@ -77,8 +85,15 @@ internal class ModernListFix :
     )
     private val eventsOption = FixOption(
         "modernListEvents",
-        "Events button",
-        "A small button next to Search, with the number of events. Off, Discord's own Events row is in the list.",
+        "Events as a button",
+        "A small button at the top, with the number of events. Turn it off to have Events as a row in the list again.",
+        true,
+    )
+    private val eventCountOption = FixOption(
+        "modernListEventCount",
+        "Event count next to the text",
+        "The Events row says \"2 Events\", instead of having the number in a circle at its end. For when Events as a " +
+            "button is off.",
         true,
     )
     private val kindOption = FixOption(
@@ -90,7 +105,8 @@ internal class ModernListFix :
     private val iconOption = FixOption(
         "modernListIcon",
         "Community icon",
-        "A house (Community) or globe (Discoverable) after the server's name. Verified and partnered servers keep their own.",
+        "A house (Community, pink in boosted servers) or globe (Discoverable) after the server's name. Verified and " +
+            "partnered servers keep their own.",
         true,
     )
     private val sheetOption = FixOption(
@@ -110,6 +126,7 @@ internal class ModernListFix :
     override val fixOptions
         get() = listOf(
             pinOption,
+            bannerOption,
             membersOption,
             onlineOption,
             kindOption,
@@ -118,6 +135,7 @@ internal class ModernListFix :
             searchOption,
             inviteOption,
             eventsOption,
+            eventCountOption,
             boostOption,
             categoryOption,
         )
@@ -125,10 +143,13 @@ internal class ModernListFix :
     private val headerId by lazy { Utils.getResId("channels_list_header", "id") }
     private val shadeId by lazy { Utils.getResId("channels_list_banner_foreground", "id") }
     private val collapsingId by lazy { Utils.getResId("collapsing_toolbar", "id") }
+    private val toolbarId by lazy { Utils.getResId("channels_toolbar", "id") }
     private val listId by lazy { Utils.getResId("channels_list", "id") }
     private val categoryNameId by lazy { Utils.getResId("channels_item_category_name", "id") }
     private val categoryArrowId by lazy { Utils.getResId("channels_item_category_arrow", "id") }
     private val semiboldId by lazy { Utils.getResId("font_primary_semibold", "attr") }
+    private val eventsLabelId by lazy { Utils.getResId("channels_list_item_guild_scheduled_event_label", "id") }
+    private val eventsCountId by lazy { Utils.getResId("channels_list_item_guild_scheduled_event_count", "id") }
 
     private val appBarId by lazy { Utils.getResId("app_bar_layout", "id") }
     private val bannerId by lazy { Utils.getResId("channels_list_banner", "id") }
@@ -142,7 +163,7 @@ internal class ModernListFix :
     /** The events of its Events row, or -1 when it has none. Set with [canInvite]. */
     private var eventCount = -1
 
-    private val online by lazy { OnlineCounts(logger) { if (current === this) ChannelListParts.refreshList() } }
+    private val counts by lazy { ServerCounts(logger) { if (current === this) ChannelListParts.refreshList() } }
 
     override fun start(context: Context) {
         current = this
@@ -194,6 +215,19 @@ internal class ModernListFix :
                     } catch (e: Throwable) {
                         logger.error("Couldn't show the server's kind in its sheet", e)
                     }
+                },
+            )
+        }
+        if (!isOptionOn(eventsOption) && isOptionOn(eventCountOption)) {
+            patcher.patch(
+                WidgetChannelsListAdapter.ItemGuildScheduledEvents::class.java.getDeclaredMethod(
+                    "onConfigure",
+                    Int::class.javaPrimitiveType,
+                    ChannelListItem::class.java,
+                ),
+                Hook { call ->
+                    val item = call.args[1] as? ChannelListItemGuildScheduledEvents ?: return@Hook
+                    countInText((call.thisObject as RecyclerView.ViewHolder).itemView, item.data.size)
                 },
             )
         }
@@ -290,8 +324,16 @@ internal class ModernListFix :
 
     private fun summaryOf(guild: Guild, canInvite: Boolean): ServerSummary {
         val kind = ServerKind.of(guild)
-        val members = if (isOptionOn(membersOption)) StoreStream.getGuildMemberCounts().getApproximateMemberCount(guild.id) else 0
-        val onlineNow = if (isOptionOn(onlineOption)) online.of(guild.id) else 0
+        val showMembers = isOptionOn(membersOption)
+        val showOnline = isOptionOn(onlineOption)
+        val current = if (showMembers || showOnline) counts.of(guild.id) else null
+        val onlineNow = if (showOnline && current != null) current.online else 0
+        val members = when {
+            !showMembers -> 0
+            current != null && current.members > 0 -> current.members
+            // Until Discord answers: its own count in the app, which can be off.
+            else -> StoreStream.getGuildMemberCounts().getApproximateMemberCount(guild.id)
+        }
         val about = ArrayList<String>(2)
         if (onlineNow > 0) about.add(String.format("%,d Online", onlineNow))
         if (members > 0) about.add(if (members == 1) "1 Member" else String.format("%,d Members", members))
@@ -301,13 +343,16 @@ internal class ModernListFix :
             guildId = guild.id,
             name = guild.name,
             badge = badgeOf(guild),
-            kindIcon = if (isOptionOn(iconOption)) kind?.icon else null,
+            kindIcon = if (isOptionOn(iconOption)) kind else null,
             about = about.joinToString("  •  "),
             canSearch = isOptionOn(searchOption),
             canInvite = canInvite && isOptionOn(inviteOption),
             events = if (isOptionOn(eventsOption)) eventCount else -1,
+            onBanner = isOnBanner(guild),
         )
     }
+
+    private fun isOnBanner(guild: Guild) = guild.banner != null && isOptionOn(bannerOption)
 
     private fun badgeOf(guild: Guild): Int = when {
         GuildFeature.VERIFIED in guild.features -> Utils.getResId("ic_verified_badge", "drawable")
@@ -328,16 +373,30 @@ internal class ModernListFix :
             return
         }
         val header = existing ?: addHeader(appBar) ?: return
+        // The label goes with Discord's own look, so it's made again after that.
+        val wasHidden = existing == null || header.visibility != View.VISIBLE
         header.visibility = View.VISIBLE
-        appBar.findViewById<View>(headerId)?.alpha = 0f
-        appBar.findViewById<View>(shadeId)?.alpha = 0f
-        val bannerArea = appBar.findViewById<View>(collapsingId)
+        val onBanner = isOnBanner(guild)
+        // Discord's name is already on the banner, with its badge and menu icon.
+        val discords = if (onBanner) 1f else 0f
+        appBar.findViewById<View>(headerId)?.alpha = discords
+        appBar.findViewById<View>(shadeId)?.alpha = discords
+        val bannerArea = appBar.findViewById<CollapsingToolbarLayout>(collapsingId)
         if (bannerArea != null) {
             val params = bannerArea.layoutParams as AppBarLayout.LayoutParams
-            params.scrollFlags = AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+            val namePinned = onBanner && isOptionOn(pinOption)
+            params.scrollFlags = if (namePinned) {
+                AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL or AppBarLayout.LayoutParams.SCROLL_FLAG_EXIT_UNTIL_COLLAPSED
+            } else {
+                AppBarLayout.LayoutParams.SCROLL_FLAG_SCROLL
+            }
+            // With only the name's part left, Discord gives it the theme's colors, so the banner behind it is covered.
+            bannerArea.scrimVisibleHeightTrigger = if (namePinned) nameHeight(appBar) + 1 else 0
             // No height instead of hidden: the app bar counts a hidden view's old height as room to scroll.
             params.height = if (guild.banner == null) 0 else header.bannerAreaHeight
             bannerArea.layoutParams = params
+            val openServer = View.OnClickListener { openServerSheet(header) }
+            for (part in bannerParts(appBar)) part.setOnClickListener(openServer)
         }
         appBar.findViewById<ImageView>(bannerId)?.let { banner ->
             val height = ThemeUi.dp(banner.context, BANNER_DP)
@@ -349,9 +408,26 @@ internal class ModernListFix :
             }
         }
         val otherServer = header.shown?.guildId != guild.id
-        header.show(summaryOf(guild, canInvite))
+        val summary = summaryOf(guild, canInvite)
+        if (wasHidden || summary != header.shown) {
+            appBar.findViewById<View>(bannerId)?.let { banner ->
+                val kind = if (isOptionOn(iconOption)) ServerKind.of(guild) else null
+                BannerLabel.show(banner, if (onBanner) summary.about else "", kind)
+            }
+        }
+        header.show(summary)
         // Discord does this itself for servers with a banner.
         if (otherServer && guild.banner == null) appBar.setExpanded(true, false)
+    }
+
+    /** What gets the taps on the banner. The toolbar over its top keeps those next to Discord's name for itself. */
+    private fun bannerParts(appBar: View): List<View> =
+        listOfNotNull(appBar.findViewById(collapsingId), appBar.findViewById(toolbarId))
+
+    /** How high the part of the banner with Discord's name is. */
+    private fun nameHeight(appBar: View): Int {
+        val toolbar = appBar.findViewById<View>(toolbarId) ?: return 0
+        return if (toolbar.height > 0) toolbar.height else toolbar.layoutParams.height
     }
 
     private fun addHeader(appBar: AppBarLayout): ServerHeader? {
@@ -373,7 +449,13 @@ internal class ModernListFix :
     private fun showDiscords(appBar: AppBarLayout, header: ServerHeader) {
         appBar.findViewById<View>(headerId)?.alpha = 1f
         appBar.findViewById<View>(shadeId)?.alpha = 1f
-        appBar.findViewById<View>(collapsingId)?.let { area ->
+        for (part in bannerParts(appBar)) {
+            part.setOnClickListener(null)
+            part.isClickable = false
+        }
+        appBar.findViewById<View>(bannerId)?.let { BannerLabel.remove(it) }
+        appBar.findViewById<CollapsingToolbarLayout>(collapsingId)?.let { area ->
+            area.scrimVisibleHeightTrigger = 0
             area.layoutParams = area.layoutParams.apply { height = header.bannerAreaHeight }
         }
         if (header.bannerMaxHeight > 0) appBar.findViewById<ImageView>(bannerId)?.maxHeight = header.bannerMaxHeight
@@ -387,6 +469,20 @@ internal class ModernListFix :
         val side = ThemeUi.dp(line.context, 16)
         params.setMargins(side, ThemeUi.dp(line.context, 4), side, 0)
         line.layoutParams = params
+    }
+
+    /** "2 Events" on Discord's Events row, like newer Discord, in place of the number in a circle at its end. */
+    private fun countInText(row: View, count: Int) {
+        val label = row.findViewById<TextView>(eventsLabelId) ?: return
+        row.findViewById<View>(eventsCountId)?.visibility = View.GONE
+        val resources = row.resources
+        label.text = if (count > 0) {
+            // Discord's own text, so it's translated. Its other one for this leaves the number out in some languages.
+            resources.getQuantityString(Utils.getResId("guild_events_plural_number", "plurals"), count)
+                .replace("{#}", count.toString())
+        } else {
+            resources.getString(Utils.getResId("guild_events", "string"))
+        }
     }
 
     /** Moves the arrow after the name and drops the capitals. Once per row: Discord only sets its text and colors. */
@@ -416,8 +512,8 @@ internal class ModernListFix :
         @Volatile private var current: ModernListFix? = null
         private var rowPatched = false
 
-        /** One of Fixes' own icons, in [color]. */
-        fun icon(name: String, color: Int): Drawable? = PickRow.ownIcon(current?.resources, name, color)
+        /** One of Fixes' own icons, in [color], or in its own colors without one. */
+        fun icon(name: String, color: Int?): Drawable? = PickRow.ownIcon(current?.resources, name, color)
 
         /** Newer Discord's banner height. 126.21's is 150. */
         private const val BANNER_DP = 130

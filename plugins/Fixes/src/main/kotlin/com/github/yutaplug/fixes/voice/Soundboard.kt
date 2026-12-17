@@ -54,6 +54,7 @@ import com.discord.models.user.MeUser
 import com.discord.widgets.voice.controls.VoiceControlsSheetView
 import com.discord.widgets.voice.model.CallModel
 import com.github.yutaplug.fixes.FixPatcher
+import com.github.yutaplug.fixes.channellist.ChannelListParts
 import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -646,7 +647,8 @@ internal class Soundboard(
         if (row.text?.toString() != text) row.text = text
         row.visibility = View.VISIBLE
         row.setOnClickListener { v ->
-            Utils.openPageWithProxy(v.context, VoiceChangerPage(settings) { row.text = "Voice Changer: " + VoiceChanger.tuning.title() })
+            val manager = ChannelListParts.activityOf(v.context)?.supportFragmentManager ?: return@setOnClickListener
+            VoiceChangerSheet.show(manager, settings, pluginResources) { row.text = "Voice Changer: " + VoiceChanger.tuning.title() }
         }
     }
 

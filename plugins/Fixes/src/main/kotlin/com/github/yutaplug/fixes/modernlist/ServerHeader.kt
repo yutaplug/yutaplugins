@@ -26,14 +26,16 @@ internal data class ServerSummary(
     val name: String,
     /** A drawable of Discord's, or 0. */
     val badge: Int,
-    /** One of Fixes' own icons, when [badge] is 0, or null. */
-    val kindIcon: String?,
+    /** The kind whose badge is shown when [badge] is 0, or null. */
+    val kindIcon: ServerKind?,
     /** The line under the name, or empty for none. */
     val about: String,
     val canSearch: Boolean,
     val canInvite: Boolean,
     /** How many events there are, or -1 for no Events button. */
     val events: Int,
+    /** Whether the name and [about] are on the banner instead ([BannerLabel]). */
+    val onBanner: Boolean,
 )
 
 /**
@@ -44,6 +46,9 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
     private val strong = ThemeUi.color(context, "colorInteractiveActive", Color.WHITE)
     private val name = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
     private val about = TextView(context, null, 0, R.i.UiKit_TextView_Subtext)
+
+    /** The name and [about], which open the server's sheet along their whole width, like in newer Discord. */
+    private val top = LinearLayout(context)
     private val search: View = searchButton()
     private val invite: ImageView = inviteButton()
     private val eventsLabel = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
@@ -60,7 +65,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
     init {
         tag = TAG
         orientation = VERTICAL
-        setPadding(dp(16), dp(14), dp(16), dp(4))
+        setPadding(0, 0, 0, dp(4))
 
         name.textSize = 20f
         name.setTextColor(strong)
@@ -72,18 +77,19 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         about.setTextColor(ThemeUi.color(context, "colorChannelDefault", Color.GRAY))
         about.setSingleLine()
         about.ellipsize = TextUtils.TruncateAt.END
-        val openServer = OnClickListener { ModernListFix.openServerSheet(this) }
-        name.setOnClickListener(openServer)
-        about.setOnClickListener(openServer)
+        top.orientation = VERTICAL
+        top.setOnClickListener { ModernListFix.openServerSheet(this) }
+        top.addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        top.addView(about, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
 
         buttons.addView(search, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
         buttons.addView(invite, LayoutParams(dp(32), LayoutParams.MATCH_PARENT))
         buttons.addView(events, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.MATCH_PARENT))
 
-        addView(name, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        addView(about, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)).apply { topMargin = dp(8) })
-        addView(line(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { topMargin = dp(12) })
+        val side = dp(16)
+        addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)).apply { setMargins(side, 0, side, 0) })
+        addView(line(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(side, dp(12), side, 0) })
     }
 
     fun show(server: ServerSummary) {
@@ -92,22 +98,23 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         name.text = server.name
         name.setCompoundDrawablesRelativeWithIntrinsicBounds(null, null, afterName(server), null)
         about.text = server.about
-        about.visibility = visibleIf(server.about.isNotEmpty())
+        name.visibility = visibleIf(!server.onBanner)
+        about.visibility = visibleIf(server.about.isNotEmpty() && !server.onBanner)
+        val hasButtons = server.canSearch || server.canInvite || server.events >= 0
+        top.setPadding(dp(16), dp(14), dp(16), if (hasButtons && !server.onBanner) dp(8) else 0)
         search.visibility = visibleIf(server.canSearch)
         invite.visibility = visibleIf(server.canInvite)
         events.visibility = visibleIf(server.events >= 0)
         eventsLabel.text = if (server.events > 0) server.events.toString() else ""
         eventsLabel.compoundDrawablePadding = if (server.events > 0) dp(4) else 0
-        placeSmall(invite, dp(32), !server.canSearch, isFirst = !server.canSearch)
-        placeSmall(events, LayoutParams.WRAP_CONTENT, !server.canSearch, isFirst = !server.canSearch && !server.canInvite)
-        buttons.visibility = visibleIf(server.canSearch || server.canInvite || server.events >= 0)
+        placeSmall(invite, isFirst = !server.canSearch)
+        placeSmall(events, isFirst = !server.canSearch && !server.canInvite)
+        buttons.visibility = visibleIf(hasButtons)
     }
 
-    /** The invite and Events buttons are small squares next to Search, and share its place without it ([fills]). */
-    private fun placeSmall(button: View, ownWidth: Int, fills: Boolean, isFirst: Boolean) {
+    /** The invite and Events buttons keep their own small width, next to Search or without it. */
+    private fun placeSmall(button: View, isFirst: Boolean) {
         button.layoutParams = (button.layoutParams as LayoutParams).apply {
-            width = if (fills) 0 else ownWidth
-            weight = if (fills) 1f else 0f
             marginStart = if (isFirst) 0 else dp(10)
         }
     }
@@ -176,7 +183,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         val arrow = ModernListFix.icon("ic_small_chevron_right", strong) ?: return null
         val badge = when {
             server.badge != 0 -> ContextCompat.getDrawable(context, server.badge)
-            server.kindIcon != null -> ModernListFix.icon(server.kindIcon, strong)
+            server.kindIcon != null -> server.kindIcon.badge(strong)
             else -> null
         }
         val size = dp(18)

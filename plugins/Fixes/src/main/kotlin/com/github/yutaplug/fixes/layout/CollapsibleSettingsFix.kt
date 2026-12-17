@@ -35,7 +35,11 @@ internal class CollapsibleSettingsFix :
     /** The containers holding each section's rows. */
     private val sections = WeakHashMap<LinearLayout, Boolean>()
 
-    private val headerId by lazy { Utils.getResId("user_settings_header", "id") }
+    /** Discord's own headers, in the order they're on the screen. */
+    private val headerIds by lazy {
+        arrayOf("user_settings_header", "nitro_header", "app_settings_header", "developer_options_header", "app_info_header")
+            .map { Utils.getResId(it, "id") }.filter { it != 0 }
+    }
 
     override fun start(context: Context) {
         // Runs right after the screen is built (onViewBound) and each time it comes back to the front, so turning the
@@ -60,42 +64,46 @@ internal class CollapsibleSettingsFix :
     }
 
     private fun arrange(screen: View) {
-        val reference = screen.findViewById<TextView>(headerId) ?: return
-        val list = reference.parent as? ViewGroup ?: return
-        val folded = foldedKeys()
-        arrangeIn(list, reference, folded)
+        val own = headerIds.mapNotNull { screen.findViewById<View>(it) as? TextView }
+        val list = own.firstOrNull()?.parent as? ViewGroup ?: return
+        arrangeIn(list, own, foldedKeys())
     }
 
     /** Makes a section of every header in [group], and in the groups inside it that hold their own (Nitro's). */
-    private fun arrangeIn(group: ViewGroup, reference: TextView, folded: Set<String>) {
+    private fun arrangeIn(group: ViewGroup, own: List<TextView>, folded: Set<String>) {
         var i = 0
         while (i < group.childCount) {
             val child = group.getChildAt(i)
-            if (child is TextView && isHeader(child, reference) && !headers.containsKey(child)) {
-                makeSection(group, child, folded)
+            if (child is TextView && isHeader(child, own) && !headers.containsKey(child)) {
+                try {
+                    makeSection(group, child, own, folded)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't make ${keyOf(child)} foldable", e)
+                }
             } else if (child is LinearLayout && !sections.containsKey(child) && child.orientation == LinearLayout.VERTICAL) {
-                arrangeIn(child, reference, folded)
+                arrangeIn(child, own, folded)
             }
             i++
         }
     }
 
-    /** A section header: styled like Discord's own (its size, color and capitals), whoever added it. */
-    private fun isHeader(view: TextView, reference: TextView): Boolean {
-        if (view === reference) return true
-        return view.textSize == reference.textSize &&
-            view.currentTextColor == reference.currentTextColor &&
-            view.transformationMethod?.javaClass == reference.transformationMethod?.javaClass &&
-            view.transformationMethod != null
+    /**
+     * A section header: one of Discord's [own], known by their ids however another plugin or theme changed their looks,
+     * or one a plugin added, in capitals and as big as any of Discord's.
+     */
+    private fun isHeader(view: TextView, own: List<TextView>): Boolean {
+        if (view in own) return true
+        return view.transformationMethod != null &&
+            own.any { it.textSize == view.textSize && it.transformationMethod?.javaClass == view.transformationMethod?.javaClass }
     }
 
-    private fun makeSection(group: ViewGroup, header: TextView, folded: Set<String>) {
+    private fun makeSection(group: ViewGroup, header: TextView, own: List<TextView>, folded: Set<String>) {
         val start = group.indexOfChild(header) + 1
         val rows = ArrayList<View>()
         var at = start
         while (at < group.childCount) {
             val next = group.getChildAt(at)
-            if (endsSection(next, header)) break
+            if (endsSection(next, own)) break
             rows.add(next)
             at++
         }
@@ -130,17 +138,17 @@ internal class CollapsibleSettingsFix :
     }
 
     /** A divider (a plain view between sections), the next header, or a group holding a section of its own. */
-    private fun endsSection(view: View, header: TextView): Boolean {
-        if (view is TextView) return isHeader(view, header)
+    private fun endsSection(view: View, own: List<TextView>): Boolean {
+        if (view is TextView) return isHeader(view, own)
         if (view !is ViewGroup) return true
-        return containsHeader(view, header)
+        return containsHeader(view, own)
     }
 
-    private fun containsHeader(group: ViewGroup, reference: TextView): Boolean {
+    private fun containsHeader(group: ViewGroup, own: List<TextView>): Boolean {
         var i = 0
         while (i < group.childCount) {
             val child = group.getChildAt(i++)
-            if (child is TextView && isHeader(child, reference)) return true
+            if (child is TextView && isHeader(child, own)) return true
         }
         return false
     }

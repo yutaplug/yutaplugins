@@ -1,11 +1,13 @@
 package com.github.yutaplug.fixes.voice
 
 import android.content.Context
+import android.content.res.Resources
+import android.os.Build
 import androidx.fragment.app.Fragment
+import co.discord.media_engine.SoundshareAudioSource
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.api.SettingsAPI
-import com.aliucord.fragments.SelectDialog
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.rtcconnection.RtcConnection
@@ -22,7 +24,9 @@ import com.github.yutaplug.fixes.FixPatcher
  * streams at most 1280×720 at 30 FPS (its media sink ladder, `b.a.q.f`).
  *
  * - Starting a share (`StreamNavigator.requestStartStream`, behind every Share Your Screen button) first asks for the
- *   quality, unless [ASK] is off; the pick is saved as the new default.
+ *   quality in [StreamSettingsSheet], unless [ASK] is off; the pick is saved as the new default. It offers newer
+ *   Discord's three stream modes, or every quality with [ADVANCED] on.
+ * - 126.21 always shares the sound of the phone's apps (Android 10 and newer). With [AUDIO] off it sends silence.
  * - The stream connection's encoder (`MediaEngineConnectionLegacy.m`, which sets the native `setEncodingQuality`) gets
  *   the picked size, frame rate and a bitrate to match. Discord lowers it on its own when viewers want less: such a
  *   lower step is kept, only Discord's top step is replaced.
@@ -35,6 +39,7 @@ internal class ScreenShareQuality(
     private val patcher: FixPatcher,
     private val logger: Logger,
     private val settings: SettingsAPI,
+    private val icons: Resources?,
 ) {
     /** Set while the share is started again after the picker, so it isn't asked twice. */
     private var picked = false
@@ -46,11 +51,13 @@ internal class ScreenShareQuality(
         patchPicker()
         patchEncoder()
         patchCapture()
+        if (CAN_SHARE_AUDIO) patchAudio()
         patchStreamDetails()
     }
 
     fun stop() {
         picked = false
+        if (CAN_SHARE_AUDIO) silence.invoke(null, false)
     }
 
     private fun asking() = settings.getBool(ASK.key, ASK.default)
@@ -87,11 +94,6 @@ internal class ScreenShareQuality(
         return Math.max(MIN_BITRATE, Math.min(MAX_BITRATE, rate))
     }
 
-    private fun label(resolutionValue: String, fps: String): String {
-        val name = RESOLUTION.labelOf(resolutionValue)
-        return "$name · $fps FPS"
-    }
-
     // endregion
 
     // region picker
@@ -115,21 +117,25 @@ internal class ScreenShareQuality(
     }
 
     private fun showPicker(fragment: Fragment) {
-        val current = Pair(choiceOf(RESOLUTION), choiceOf(FRAME_RATE))
-        val presets = PRESETS
-        val labels = presets.map { (res, fps) ->
-            label(res, fps) + if (res == current.first && fps == current.second) "  ✓" else ""
+        val resolution = choiceOf(RESOLUTION)
+        val fps = choiceOf(FRAME_RATE)
+        val offered = if (settings.getBool(ADVANCED.key, ADVANCED.default)) EVERY_QUALITY else STREAM_MODES
+        var selected = offered.indexOfFirst { it.resolution == resolution && it.fps == fps }
+        var modes = offered
+        if (selected < 0) {
+            // Picked in the settings, or from the whole list before.
+            val custom = StreamSettingsSheet.Mode("Custom", qualityName(resolution, fps), null, resolution, fps)
+            modes = listOf(custom) + offered
+            selected = 0
         }
-        SelectDialog().apply {
-            title = "Screen share quality"
-            items = labels.toTypedArray()
-            onResultListener = { which ->
-                val (res, fps) = presets[which]
-                settings.setString(RESOLUTION.key, res)
-                settings.setString(FRAME_RATE.key, fps)
-                startSharing(fragment)
-            }
-        }.show(fragment.parentFragmentManager, "FixesScreenShareQuality")
+        val audio = if (CAN_SHARE_AUDIO) settings.getBool(AUDIO.key, AUDIO.default) else null
+        val ask = StreamSettingsSheet.Ask(modes, selected, audio, icons) { mode, withAudio ->
+            settings.setString(RESOLUTION.key, mode.resolution)
+            settings.setString(FRAME_RATE.key, mode.fps)
+            if (withAudio != null) settings.setBool(AUDIO.key, withAudio)
+            startSharing(fragment)
+        }
+        StreamSettingsSheet(ask).show(fragment.parentFragmentManager, "FixesScreenShareQuality")
     }
 
     private fun startSharing(fragment: Fragment) {
@@ -197,6 +203,21 @@ internal class ScreenShareQuality(
         patcher.patch(capturer, "changeCaptureFormat", ints, adjust)
     }
 
+    /** Silences or restores the shared sound as each capture starts. Nothing else in Discord uses this switch. */
+    private fun patchAudio() {
+        patcher.patch(
+            Class.forName("b.a.q.m0.b"),
+            "startCapture",
+            arrayOf(Integer.TYPE, Integer.TYPE, Integer.TYPE),
+            PreHook { silence.invoke(null, !settings.getBool(AUDIO.key, AUDIO.default)) },
+        )
+    }
+
+    /** Discord's setter for the flag its sound capture checks before sending each piece. */
+    private val silence by lazy {
+        SoundshareAudioSource::class.java.getDeclaredMethod("access\$setMicrophoneMute\$cp", java.lang.Boolean.TYPE)
+    }
+
     /**
      * The capture size for a request of [width]×[height]. The capturer only uses the long side (it keeps the screen's
      * shape), so only that changes: the picked one at Discord's top, never above the screen's.
@@ -253,15 +274,33 @@ internal class ScreenShareQuality(
         val ASK = FixOption(
             "screenShareAsk",
             "Ask screen share quality",
-            "Choose the resolution and frame rate each time you share your screen. When off, the ones below are used.",
+            "Choose the stream mode each time you share your screen. When off, the resolution and frame rate below " +
+                "are used.",
             true,
         )
+
+        val ADVANCED = FixOption(
+            "screenShareAdvanced",
+            "Advanced screen share quality",
+            "When it asks, list every resolution and frame rate instead of Discord's three stream modes.",
+            false,
+        )
+
+        val AUDIO = FixOption(
+            "screenShareAudio",
+            "Share app audio",
+            "Send the sound of your phone's apps with your screen. Changes apply to the next screen share.",
+            true,
+        )
+
+        /** Android lets apps capture other apps' sound since version 10. */
+        val CAN_SHARE_AUDIO = Build.VERSION.SDK_INT >= 29
 
         val RESOLUTION = FixChoice(
             "screenShareResolution",
             "Screen share resolution",
             "The most your screen share sends. Higher looks sharper but uses more data and battery.",
-            listOf("480p" to "480", "720p" to "720", "1080p" to "1080", "1440p" to "1440", "Source" to SOURCE),
+            listOf("Source" to SOURCE, "1440p" to "1440", "1080p" to "1080", "720p" to "720", "480p" to "480"),
             "720",
         )
 
@@ -269,7 +308,7 @@ internal class ScreenShareQuality(
             "screenShareFrameRate",
             "Screen share frame rate",
             "Frames per second of your screen share. 60 is smoother for games and videos.",
-            listOf("15 FPS" to "15", "30 FPS" to "30", "60 FPS" to "60"),
+            listOf("60 FPS" to "60", "30 FPS" to "30", "15 FPS" to "15"),
             "30",
         )
 
@@ -282,17 +321,46 @@ internal class ScreenShareQuality(
         private const val MIN_BITRATE = 600_000
         private const val MAX_BITRATE = 8_000_000
 
-        /** The picker's presets: resolution and frame rate values. */
-        private val PRESETS = listOf(
-            "480" to "15",
-            "480" to "30",
-            "720" to "30",
-            "720" to "60",
-            "1080" to "30",
-            "1080" to "60",
-            "1440" to "60",
-            SOURCE to "30",
-            SOURCE to "60",
+        private fun qualityName(resolution: String, fps: String) = "${RESOLUTION.labelOf(resolution)} · $fps FPS"
+
+        /** Newer Discord's stream modes, as it words them. */
+        private val STREAM_MODES = listOf(
+            StreamSettingsSheet.Mode(
+                "Default",
+                "Balanced quality and performance (720p, 30fps)",
+                "ic_stream_default",
+                "720",
+                "30",
+            ),
+            StreamSettingsSheet.Mode(
+                "Performance",
+                "Optimized for slower devices (480p, 30fps)",
+                "ic_stream_performance",
+                "480",
+                "30",
+            ),
+            StreamSettingsSheet.Mode(
+                "High Quality",
+                "For video and gaming (1080p, 60fps)",
+                "ic_stream_quality",
+                "1080",
+                "60",
+            ),
         )
+
+        /** Every quality worth picking, the highest first. */
+        private val EVERY_QUALITY = listOf(
+            SOURCE to "60",
+            SOURCE to "30",
+            "1440" to "60",
+            "1080" to "60",
+            "1080" to "30",
+            "720" to "60",
+            "720" to "30",
+            "480" to "30",
+            "480" to "15",
+        ).map { (resolution, fps) ->
+            StreamSettingsSheet.Mode(qualityName(resolution, fps), null, null, resolution, fps)
+        }
     }
 }
