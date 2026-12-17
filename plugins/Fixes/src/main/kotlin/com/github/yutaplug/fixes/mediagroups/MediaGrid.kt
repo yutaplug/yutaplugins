@@ -32,7 +32,7 @@ internal class MediaItem(val attachment: MessageAttachment, val embedIndex: Int)
 
 /** How a message's media are found, laid out and drawn as one grid, like newer Discord. */
 internal object MediaGrid {
-    /** The grid view's tag, for fixes that look for it in an attachment's row (Whole message presses). */
+    /** The grid view's tag, for fixes that look for it in an attachment's row (Highlighting). */
     const val TAG = "fixesMediaGrid"
 
     /** The images and videos Discord would show inline (they need their size), with their spoiler index (1-based). */

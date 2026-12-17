@@ -17,11 +17,12 @@ import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.views.Divider
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.views.CheckedSetting
+import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.markdown.MarkdownPage
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.voice.VoiceChanger
-import com.github.yutaplug.fixes.voice.VoiceChangerPage
+import com.github.yutaplug.fixes.voice.VoiceChangerSheet
 import com.github.yutaplug.fixes.voice.VoiceFix
 import com.lytefast.flexinput.R
 
@@ -148,9 +149,10 @@ internal class FixRows(
         return "Voice changer: " + VoiceChanger.tuning.title()
     }
 
-    /** [VoiceChanger]'s settings page; the row shows the effect picked there. */
+    /** [VoiceChanger]'s sheet; the row shows the effect picked there. */
     private fun pickVoiceChanger(label: TextView) {
-        Utils.openPageWithProxy(context, VoiceChangerPage(plugin.settings) { label.text = voiceChangerTitle() })
+        val manager = ChannelListParts.activityOf(context)?.supportFragmentManager ?: return
+        VoiceChangerSheet.show(manager, plugin.settings, plugin.resources) { label.text = voiceChangerTitle() }
     }
 
     /**

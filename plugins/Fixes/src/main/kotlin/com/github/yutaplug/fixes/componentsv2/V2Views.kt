@@ -49,6 +49,8 @@ internal class V2Views(
     private val guildId: Long,
     private val attachments: List<MessageAttachment>?,
     private val context: Context,
+    /** Room the message itself takes off the row (the bar beside a forward). */
+    private val indent: Int = 0,
 ) {
     private val inflater = LayoutInflater.from(context)
 
@@ -297,7 +299,7 @@ internal class V2Views(
             return if (id != 0) res.getDimensionPixelSize(id) else 0
         }
         val row = res.displayMetrics.widthPixels - dimen("uikit_guideline_chat") - dimen("chat_cell_horizontal_spacing_padding")
-        return Math.max(dp(100), row - containers * dp(3 + 24))
+        return Math.max(dp(100), row - indent - containers * dp(3 + 24))
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

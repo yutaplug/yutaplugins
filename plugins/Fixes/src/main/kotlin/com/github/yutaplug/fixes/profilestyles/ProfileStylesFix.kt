@@ -10,7 +10,9 @@ import com.aliucord.patcher.Hook
 import android.text.Spannable
 import android.text.style.ForegroundColorSpan
 import com.discord.api.channel.Channel
+import com.discord.api.user.User
 import com.discord.databinding.WidgetHomeBinding
+import com.discord.models.member.GuildMember
 import com.discord.utilities.spans.TypefaceSpanCompat
 import com.discord.widgets.friends.FriendsListViewModel
 import com.discord.widgets.friends.WidgetFriendsListAdapter
@@ -24,6 +26,7 @@ import com.discord.widgets.channels.list.items.ChannelListItemPrivate
 import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListAdapter
 import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHolderMember
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemSystemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.user.profile.UserProfileHeaderView
@@ -34,6 +37,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ProfileResponses
 import com.github.yutaplug.fixes.rolecolors.LocalRoleStyle
+import com.github.yutaplug.fixes.systemnames.SystemMessageNames
 
 /**
  * Newer Discord's profile looks:
@@ -58,6 +62,12 @@ internal class ProfileStylesFix :
         "Names in the font, colors and effect each person picked (gradient, neon, toon, pop) on profiles, the open " +
             "DM's name and group member lists. In servers, only the font, in the role's color; in DM messages, the " +
             "DM list and the friends list, only the font. Fonts download the first time they're needed.",
+        true,
+    )
+    val systemNames = FixOption(
+        "profileSystemNames",
+        "Name fonts in system messages",
+        "Names in messages like \"... joined the party\" show in their person's font too. Needs Display name styles.",
         true,
     )
     val roleGradients = FixOption(
@@ -85,7 +95,7 @@ internal class ProfileStylesFix :
     )
 
     override val fixOptions
-        get() = listOf(nameStyles, roleGradients, profileColors, profileFrames, profileEffects, fullNames)
+        get() = listOf(nameStyles, systemNames, roleGradients, profileColors, profileFrames, profileEffects, fullNames)
 
     private val sheets = SheetLooks(this)
     private val onProfile = ProfileResponses.Listener { _, text -> ProfileLooks.take(text) }
@@ -113,6 +123,7 @@ internal class ProfileStylesFix :
             patchNames(names, roles)
             running = this
         }
+        if (names && isOptionOn(systemNames)) patchSystemNames()
         patchFullNames(isOptionOn(fullNames))
         val looks = isOptionOn(profileColors) || isOptionOn(profileFrames) || isOptionOn(profileEffects)
         // Profiles carry their person's name style too ([NameLooks.takeProfile]), for when Discord's users don't.
@@ -155,20 +166,40 @@ internal class ProfileStylesFix :
         }
     }
 
+    /** The look of a name in chat. In DMs and groups, only the style's font: its colors would stand out on every message. */
+    private fun messageLook(user: User?, member: GuildMember?): NameLook? {
+        val guildId = member?.guildId ?: 0L
+        val look = lookOf(user, user?.id ?: 0L, guildId) { member?.roles }
+        return if (guildId == 0L) look?.fontOnly() else look
+    }
+
+    /** The line above a reply (who it's to) or an app's answer to a command (who used it), like the message's own name. */
+    private fun paintReply(row: View, entry: MessageEntry) {
+        val isCommand = entry.message.isInteraction
+        val replied = entry.replyData?.messageEntry
+        if (!isCommand && replied == null) return
+        val name = row.findViewById<TextView>(ReplyIndent.nameId) ?: return
+        // Hidden when the line shows no name: the message is deleted, not loaded or from someone blocked.
+        if (name.visibility != View.VISIBLE) return
+        val look = if (isCommand) {
+            messageLook(entry.message.interaction?.c(), entry.interactionAuthor)
+        } else {
+            messageLook(replied?.message?.author, replied?.author)
+        }
+        NamePainter.paint(name, look)
+        if (look != null && look.fontId != 0) ReplyIndent.fit(name)
+    }
+
     private fun patchNames(names: Boolean, roles: Boolean) {
-        // Chat: the author's name above a message.
+        // Chat: the author's name above a message, and the name in the line above a reply.
         patcher.patch(
             WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
                 val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
                 val name = row.findViewById<TextView>(chatNameId) ?: return@Hook
-                val author = entry.message.author
-                val member = entry.author
-                val guildId = member?.guildId ?: 0L
-                val look = lookOf(author, author?.id ?: 0L, guildId) { member?.roles }
-                // In DMs and groups, only the style's font: its colors and effect would stand out on every message.
-                NamePainter.paint(name, if (guildId == 0L) look?.fontOnly() else look)
+                NamePainter.paint(name, messageLook(entry.message.author, entry.author))
+                paintReply(row, entry)
             },
         )
 
@@ -266,6 +297,22 @@ internal class ProfileStylesFix :
                 val look = NameLooks.ofUserId(user.id) ?: NameLooks.ofUser(user)
                 if (look != null) dropNameSpans(name, look)
                 NamePainter.paint(name, look)
+            },
+        )
+    }
+
+    /** Names in system messages: only the font, in the color Discord gave them, like newer Discord. */
+    private fun patchSystemNames() {
+        patcher.patch(
+            WidgetChatListAdapterItemSystemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val message = (call.args[1] as? MessageEntry ?: return@Hook).message
+                val view = WidgetChatListAdapterItemSystemMessage
+                    .`access$getBinding$p`(call.thisObject as WidgetChatListAdapterItemSystemMessage).h
+                val parts = SystemMessageNames.find(message, view.text, view.context).mapNotNull { name ->
+                    styleOf(name.user, name.user.id)?.fontOnly()?.let { NamePart(name.start, name.end, it) }
+                }
+                NamePainter.paintParts(view, parts)
             },
         )
     }

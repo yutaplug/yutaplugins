@@ -30,33 +30,43 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.mediagroups.MediaGrid
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
 /**
  * 126.21 draws a message as several rows of the chat list (its name and text, then a row per attachment, embed,
- * sticker, button row and the reactions), and each row plays its own ripple when pressed; some never do. Like newer
- * Discord, pressing a message lights up all of it at once: one highlight, drawn by the list behind every row of the
- * message ([Highlight]), while the touched row's own ripples are held back so nothing plays on top of it. A tap too
- * short to show as pressed flashes it when it ends, and touching an embed's or attachment's own parts (its title, its
- * image) counts too; links in text, buttons and reactions keep their own feedback.
+ * sticker, button row and the reactions) and highlights them one by one, if at all. Like newer Discord, this highlights
+ * the whole message, in three cases with an option each:
+ * - Pressing it ([PRESSES], here): one highlight, drawn by the list behind every row of the message ([Highlight]),
+ *   while the touched row's own ripples are held back so nothing plays on top of it. A tap too short to show as pressed
+ *   flashes it when it ends, and touching an embed's or attachment's own parts (its title, its image) counts too; links
+ *   in text, buttons and reactions keep their own feedback.
+ * - Jumping to it, like by tapping a reply ([JUMPS], [JumpHighlight]).
+ * - Replying to it, for as long as you are ([REPLYING], [ReplyingHighlight]).
  *
- * It only watches the touches the chat list already gets (one [RecyclerView.OnItemTouchListener] per list, which
- * never takes a touch), and does its work on a touch's start and end. Drawing does nothing while nothing is pressed.
+ * For presses it only watches the touches the chat list already gets (one [RecyclerView.OnItemTouchListener] per list,
+ * which never takes a touch), and does its work on a touch's start and end. Drawing does nothing while nothing is
+ * pressed.
  */
 internal class MessagePressFix :
     Fix(
         "WholeMessagePress",
-        "Whole message presses",
-        "Pressing a message lights up all of it at once (its text, attachments and embeds together), like newer Discord, " +
-            "instead of only the part you touched.",
+        "Highlighting",
+        "Highlights all of a message at once, with its images and embeds, instead of only a part of it: when you press it, " +
+            "when you tap a reply to it, and while you're replying to it. Pick which in its options.",
     ) {
     private val lists = WeakHashMap<RecyclerView, Boolean>()
     private val watcher = Watcher()
     private val handler = Handler(Looper.getMainLooper())
 
     private val highlight = Highlight()
+    private var jumps: JumpHighlight? = null
+    private var replying: ReplyingHighlight? = null
+    private var presses = false
+
+    override val fixOptions get() = listOf(PRESSES, JUMPS, REPLYING)
 
     private val selectableId by lazy { Utils.getResId("chat_list_adapter_item_selectable_background", "id") }
 
@@ -77,6 +87,10 @@ internal class MessagePressFix :
     }
 
     override fun start(context: Context) {
+        presses = isOptionOn(PRESSES)
+        if (isOptionOn(JUMPS)) jumps = JumpHighlight(patcher).also { it.start() }
+        if (isOptionOn(REPLYING)) replying = ReplyingHighlight(patcher).also { it.start() }
+        if (!presses && replying == null) return
         patcher.patch(
             WidgetChatListAdapterItemMessage::class.java,
             "onConfigure",
@@ -92,6 +106,10 @@ internal class MessagePressFix :
     }
 
     override fun stop(context: Context) {
+        jumps?.stop()
+        jumps = null
+        replying?.stop()
+        replying = null
         handler.removeCallbacksAndMessages(null)
         watcher.reset()
         for (list in ArrayList(lists.keys)) {
@@ -103,6 +121,8 @@ internal class MessagePressFix :
 
     private fun watch(list: RecyclerView) {
         if (lists.put(list, true) != null) return
+        replying?.watch(list)
+        if (!presses) return
         list.addOnItemTouchListener(watcher)
         list.addItemDecoration(highlight)
     }
@@ -321,6 +341,25 @@ internal class MessagePressFix :
     }
 
     private companion object {
+        val PRESSES = FixOption(
+            "highlightPresses",
+            "Whole message when pressed",
+            "Pressing a message lights up all of it, instead of only the part you touched.",
+            true,
+        )
+        val JUMPS = FixOption(
+            "highlightJumps",
+            "Whole message when you tap a reply",
+            "Jumping to a message, from a reply, a link, pins or search, highlights all of it, instead of only its text.",
+            true,
+        )
+        val REPLYING = FixOption(
+            "highlightReplying",
+            "Message you're replying to",
+            "The message you're replying to stays highlighted until you send the reply or cancel it.",
+            true,
+        )
+
         /** After the list's own delay, so the touched row has had its chance to show pressed. */
         const val PRESS_SLACK = 20L
 

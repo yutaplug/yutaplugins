@@ -1,6 +1,7 @@
 # Replaces the public Fixes beta (the fixes-beta pre-release the website links to) with the last built zip, and
 # writes the changes that aren't released yet in its notes. The website shows those notes as the beta's changelog
 # (assets/js/fixes-beta.js in the Aliucord repo reads the "## <version>" line and the "* " lines under it).
+# Once a version is bumped there are none, and the website hides the beta until a build has unreleased changes again.
 # The changes come from the zip's own manifest.json, so they always match the build. -DryRun only prints the notes.
 param([switch]$DryRun)
 $ErrorActionPreference = 'Stop'
@@ -33,6 +34,7 @@ $notes = "The newest build of Fixes, with changes that aren't released yet. The 
     "Changes are tested when possible, but you can still run into bugs, like ones that only happen on some devices. " +
     "How to install it and go back: https://yutaplug.github.io/Aliucord/#suggestions"
 if ($changes.Count) { $notes += "`n`n" + ($changes -join "`n") }
+else { $notes = "There are no unreleased changes right now: this is the same as Fixes $($manifest.version)." }
 if ($DryRun) { $notes; return }
 
 $notesFile = [IO.Path]::GetTempFileName()

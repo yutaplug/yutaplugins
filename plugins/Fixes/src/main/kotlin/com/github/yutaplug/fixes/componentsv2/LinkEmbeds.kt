@@ -14,6 +14,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.GsonFields
+import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import com.github.yutaplug.fixes.parsedExtras
 import com.google.gson.Gson
 import com.google.gson.JsonElement
@@ -104,7 +105,8 @@ internal class LinkEmbeds(private val fix: Fix) {
 
     /** The components in the card's place, with its margins. */
     private fun draw(item: WidgetChatListAdapterItemEmbed, root: ConstraintLayout, card: View, entry: EmbedEntry, parts: JSONArray) {
-        val views = V2Views(item.adapter, NoInteractions, entry.guildId, entry.message.attachments, root.context)
+        val indent = ForwardLook.indent(root.context, entry.message)
+        val views = V2Views(item.adapter, NoInteractions, entry.guildId, entry.message.attachments, root.context, indent)
         val column = LinearLayout(root.context)
         column.orientation = LinearLayout.VERTICAL
         column.tag = drawnTag

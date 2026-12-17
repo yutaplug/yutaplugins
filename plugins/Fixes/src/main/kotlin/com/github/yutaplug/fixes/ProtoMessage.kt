@@ -124,6 +124,18 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
             return join(key(number, FIXED64), bytes)
         }
 
+        /** A whole float field (fixed32, little-endian). */
+        fun float(number: Int, value: Float): ByteArray {
+            val bits = java.lang.Float.floatToIntBits(value)
+            val bytes = ByteArray(4)
+            var i = 0
+            while (i < 4) {
+                bytes[i] = (bits ushr (8 * i)).toByte()
+                i++
+            }
+            return join(key(number, FIXED32), bytes)
+        }
+
         /** A whole message (or bytes) field. */
         fun nested(number: Int, body: ByteArray): ByteArray = join(key(number, LENGTH), encode(body.size.toLong()), body)
 

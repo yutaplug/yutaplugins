@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.33"
+version = "1.2.34"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,51 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.34
+        * New in Essential, Names in system messages: tap a name in the messages about people joining a server, being added to or leaving a group, boosts, pins, threads and channel changes to open their profile. Tapping the rest of the message does what it did before
+        * New Backport, Search preview: tapping a message in search shows the messages around it on a page of their own, like in newer Discord, so you don't lose your search. Scroll for more, and tap Jump to Message to open the channel. Replaces the SearchPreview plugin
+        * New Backport, Vibrate on taps: a slight vibration when you open or close a server folder, tap Search in the bottom bar or tap a server's name above its channels, like in newer Discord. Pick where in its options, which also have the other tabs in the bottom bar
+        * New Backport, Go to the bottom when sending: sending a message while you're scrolled up in a chat takes you to the bottom. When you're far up you stay where you are, unless you turn on However far up in its options
+        * New in Other, Easier to swipe menus away: the menus that slide up from the bottom, like the one from holding a message, close with a short or quick swipe down. Pick how far you have to swipe in its options
+        * New in Other, Always animate: animated profile pictures play in chats, the member list, DMs and other lists, and animated server icons in the server list. Pick either or both in its options. Replaces the AlwaysAnimate plugin
+        * New in Other, Open the keyboard when replying: replying to a message opens the keyboard, so you can start typing right away. Works with Swipe to reply too
+        * New in Layout, Newer forwarded messages: forwarded messages look like in newer Discord, with a "Forwarded" line and a bar beside what was forwarded instead of the FORWARDED tag next to the name. With Message grouping on, they stay under the same name as the messages before them
+        * New in Layout, Newer icons: nearly 600 of Discord's icons are replaced with the ones from newer Discord, everywhere in the app, in the same colors and sizes. It also has the book icon for rules channels, so the Rules channel icon option is gone. Needs a restart, and Android 6 or newer. Replaces the NewIcons and UITweaks plugins
+        * Voice and video calls: the other person's camera is shown whole in a call of two, instead of zoomed in and blurry. The new option Fill the screen when sideways lets it fill the screen while you hold your phone sideways, like newer Discord. It's also a switch behind the call's ⋮ button
+        * Voice and video calls: cameras no longer show up sideways or upside down in some calls, depending on how you joined
+        * Voice and video calls: pinch to zoom into a camera or screen share that fills the call screen. Drag to move around, double-tap to go back. Needs Android 7 or newer
+        * Voice and video calls: sharing your screen asks with newer Discord's Stream Settings sheet, which has three modes (Default, Performance and High Quality) and a Share App Audio switch on Android 10 and newer. The full list of qualities is now the option Advanced screen share quality, highest first
+        * Voice and video calls: new option Floating camera window. After you leave the call screen, someone's camera or screen share stays in a small window you can drag around. Tap it to go back to the call. Another option keeps it over other apps too
+        * Voice and video calls: the voice changer is a sheet now, with a higher and a deeper voice to pick from and only the sliders you need. The rest is under More Options
+        * Profile effects: names in system messages, like the ones about people joining a server, show in their display name font, like in newer Discord. The new option Name fonts in system messages turns it off
+        * Profile effects: names in the line above a reply show their display name style or role gradient too, like the names above messages
+        * Modern channel list: the invite and Events buttons stay small when Search is turned off, instead of filling the whole width. The Events option is now called Events as a button: turn it off to have Events as a row in the list again. That row now says "2 Events" like newer Discord, with an option to keep the number in a circle at its end
+        * Voice and video calls: new option Sync who you mute. People you mute for yourself in a call are muted on your other devices too, and the other way around
+        * Voice and video calls: its options are in Discord's own Voice & Video settings too, under Video
+        * Hide top bar items: hiding the menu button no longer hides the unread count too. It goes before the channel's icon or on its corner, whichever you pick, and the Unread count option still hides it
+        * Hide top bar items: new option Search in the side menu. It puts Search in place of Threads in the menu you open by swiping left in servers. Hold it to open the threads
+        * Whole message presses is now called Highlighting, and is in Essential, so it's on unless you turned it off. It does two more things: jumping to a message, like by tapping a reply, highlights all of it with its images and embeds instead of only its text, and the message you're replying to stays highlighted until you send or cancel the reply. Each has its own option
+        * Collapsible settings: sections fold even when a plugin or theme changes how their headers look. Only User Settings did then
+        * Slash commands: typing after the / in a bot's DM lists the matching commands. The list used to disappear at the first letter
+        * Slash commands: the media picker no longer opens by itself when you come back to the app after using a command with an image option
+        * Slash commands: an image pasted or sent from your keyboard goes into the command's image option, even when you haven't added the option yet
+        * Search filters: the new exclude: filter leaves messages out of the results: ones with a link, embed, file, video, image, sound, sticker, poll or forward, or ones from bots, webhooks or users (exclude: bot). Use it more than once to leave out several
+        * Search filters: from: and mentions: work with just a username, like from:name, typed or filled in by your keyboard. They needed #0000 after it, which is no longer shown either
+        * Search filters: from: and mentions: take a user ID too, not just a name. The ID was searched for as text, which found messages mentioning that person
+        * Modern channel list: the member count under the server's name is the same as in the server's sheet. It could be wrong before
+        * Open at the first unread message: the red New Messages line is no longer hidden behind the bar that counts the new messages, and that bar no longer goes away by itself right after opening a channel
+        * Modern channel list: in the server's sheet, the member counts are no longer cut off next to Community Server. The label goes on its own line when they don't all fit
+        * Modern channel list: the house icon of Community servers is pink when the server has boosts, like in newer Discord
+        * Modern channel list: tapping anywhere on the banner, or beside the server's name and member count, opens the server's sheet, like in newer Discord. Only the top of the banner and the text itself did before
+        * Modern channel list: new option Name on the banner. In servers with a banner, the name is on it like before, with the members and the Community or Discoverable label under it
+        * New in Layout, Line beside the open server's folder: when the server you're in is in a closed folder, the folder has the line beside it that servers have
+        * New in Layout, under Hide elements, Hide chat scrollbar: hides the scrollbar at the side of a chat
+        * Fixes' settings: the card that offers to turn on the option replacing a plugin you have no longer shows for plugins you've disabled
+        * Fixes' settings: the filter button's menu can reset your "Don't ask again" answers, so Fixes asks about those things again
+        * Markdown: JSON and Go code blocks are colored like on desktop, in the same colors as the other languages
+        * Markdown also replaces the BetterCodeBlocks plugin, which took away the background and copy button of code blocks
+        * Message grouping: forwarded messages keep their name and FORWARDED tag when they come right after other messages from the same person, unless Newer forwarded messages is on
+
         # 1.2.33
         * Voice and video calls: the soundboard button, Voice Changer and Activities are back in the call controls. They were missing since 1.2.32
         * Voice and video calls: Ask before turning on the camera no longer asks when you tap Join Muted

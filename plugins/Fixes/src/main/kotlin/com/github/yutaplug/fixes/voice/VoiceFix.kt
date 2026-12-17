@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.voice
 
 import android.content.Context
+import com.aliucord.Utils
 import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
@@ -26,19 +27,47 @@ internal class VoiceFix :
         "Makes voice calls, server voice channels, camera video and screen sharing work again, with the " +
             "end-to-end encryption (DAVE) Discord now requires. Also adds the soundboard (its button is in the call " +
             "controls) and voice channel statuses (set yours by tapping the channel name at the top of the call " +
-            "screen), and asks for your screen share's resolution and frame rate when you start sharing (up to your " +
-            "screen's own and 60 FPS, instead of always 720p at 30). /davevoice shows the connection status.",
+            "screen). Pinch to zoom into a camera or screen share that fills the call screen. When you start sharing " +
+            "your screen it asks for the quality (up to your screen's own resolution and 60 FPS, instead of always 720p " +
+            "at 30) and whether to share your apps' sound. /davevoice shows the connection status. Its " +
+            "options are in Discord's Voice & Video settings too.",
     ) {
     private var channelStatus: ChannelStatus? = null
     private var soundboard: Soundboard? = null
     private var screenShare: ScreenShareQuality? = null
     private var callSwipe: CallSwipe? = null
+    private var pinchZoom: PinchZoom? = null
+    private var wholeCamera: WholeCamera? = null
+    private var floatingCamera: FloatingCamera? = null
+    private var muteSync: MuteSync? = null
 
-    override val fixOptions get() = listOf(ScreenShareQuality.ASK, CameraQuestion.ASK, CallSwipe.OPEN)
+    override val fixOptions: List<FixOption>
+        get() = listOfNotNull(
+            ScreenShareQuality.ASK,
+            ScreenShareQuality.ADVANCED,
+            ScreenShareQuality.AUDIO.takeIf { ScreenShareQuality.CAN_SHARE_AUDIO },
+            CameraQuestion.ASK,
+            MuteSync.SYNC,
+            CallSwipe.OPEN,
+            WholeCamera.FILL,
+            FloatingCamera.SHOW,
+            FloatingCamera.OVER_APPS,
+        )
     override val fixChoices get() = listOf(ScreenShareQuality.RESOLUTION, ScreenShareQuality.FRAME_RATE)
 
     // The options are read each time they're used: restarting would drop a call for nothing.
-    override fun onOptionChanged(option: FixOption) {}
+    override fun onOptionChanged(option: FixOption) {
+        when (option.key) {
+            WholeCamera.FILL.key -> wholeCamera?.refresh()
+            FloatingCamera.SHOW.key -> floatingCamera?.apply()
+            MuteSync.SYNC.key -> muteSync?.optionChanged()
+            FloatingCamera.OVER_APPS.key -> {
+                if (isOptionOn(option)) FloatingCamera.askToDrawOver(Utils.appContext)
+                floatingCamera?.apply()
+            }
+        }
+    }
+
     override fun onChoiceChanged(choice: FixChoice) {}
 
     private val gateways: MutableMap<b.a.q.n0.a, VoiceGateway> = Collections.synchronizedMap(WeakHashMap())
@@ -119,12 +148,22 @@ internal class VoiceFix :
 
         channelStatus = ChannelStatus(patcher, logger).also { it.start() }
         soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
-        screenShare = ScreenShareQuality(patcher, logger, settings).also { it.start() }
+        screenShare = ScreenShareQuality(patcher, logger, settings, resources).also { it.start() }
         CameraQuestion(patcher, settings).start()
+        val camera = WholeCamera(patcher, settings).also { it.start() }
+        wholeCamera = camera
+        floatingCamera = FloatingCamera(patcher, logger, settings, camera::focused).also { it.start() }
+        val inCalls = listOf(WholeCamera.FILL, FloatingCamera.SHOW)
+        CallMenuSwitches(patcher, settings, inCalls, ::onOptionChanged).start()
+        VoicePageOptions(patcher, settings, ::onOptionChanged).start()
+        pinchZoom = PinchZoom(patcher).also { it.start() }
+        muteSync = MuteSync(patcher, logger, settings).also { it.start() }
         callSwipe = CallSwipe(patcher, settings).also { it.start() }
     }
 
     override fun stop(context: Context) {
+        muteSync?.stop()
+        muteSync = null
         channelStatus?.stop()
         channelStatus = null
         soundboard?.stop()
@@ -133,6 +172,12 @@ internal class VoiceFix :
         screenShare = null
         callSwipe?.stop()
         callSwipe = null
+        pinchZoom?.stop()
+        pinchZoom = null
+        wholeCamera?.stop()
+        wholeCamera = null
+        floatingCamera?.stop()
+        floatingCamera = null
         plugin.commandsApi.unregisterCommand(COMMAND)
         val list = synchronized(gateways) { ArrayList(gateways.values).also { gateways.clear() } }
         for (g in list) g.close()

@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.searchfilters
 
 import android.content.Context
+import android.text.SpannableStringBuilder
 import android.view.View
 import android.view.ViewGroup
 import com.aliucord.Utils
@@ -18,6 +19,7 @@ import com.discord.utilities.search.query.FilterType
 import com.discord.utilities.search.query.node.QueryNode
 import com.discord.utilities.search.query.node.answer.AnswerNode
 import com.discord.utilities.search.query.node.answer.HasAnswerOption
+import com.discord.utilities.search.query.node.answer.UserNode
 import com.discord.utilities.search.query.node.content.ContentNode
 import com.discord.utilities.search.query.node.filter.FilterNode
 import com.discord.utilities.search.query.parsing.QueryParser
@@ -42,7 +44,8 @@ internal class SearchFiltersFix :
         "Scout",
         "Search filters",
         "Newer Discord's filters for searching messages: before, during and after a date, pinned, authorType, " +
-            "fileType, fileName, linkFrom, and has: poll or forward. Also sort: newest, oldest or relevant.",
+            "fileType, fileName, linkFrom, and has: poll or forward. Also exclude: link, file, bot and more, and sort: " +
+            "newest, oldest or relevant.",
     ) {
     // Made again with each search screen, for the language it's in.
     @Volatile private var filters = ExtraFilters { null }
@@ -55,6 +58,7 @@ internal class SearchFiltersFix :
             PreHook { call -> readWords((call.args[0] as View).context) },
         )
         wholeHasAnswers()
+        plainUsernames()
         addSuggestions()
         sendFilters()
     }
@@ -98,6 +102,45 @@ internal class SearchFiltersFix :
                 list[at] = makeRule.newInstance(words, pattern, pattern)
             },
         )
+    }
+
+    /** See [PlainUsernames]. The untyped methods are hooked, since those are the ones Rx calls. */
+    private fun plainUsernames() {
+        val any = Any::class.java
+        patcher.patch(
+            Class.forName("com.discord.stores.StoreSearchInput\$init\$1").getDeclaredMethod("call", any),
+            Hook { call ->
+                @Suppress("UNCHECKED_CAST")
+                val query = call.result as? List<QueryNode> ?: return@Hook
+                call.result = PlainUsernames.keepSpace(call.args[0] as? String ?: return@Hook, query)
+            },
+        )
+        // The text so far, on its way to the suggestions.
+        patcher.patch(
+            Class.forName("com.discord.widgets.search.suggestions.WidgetSearchSuggestions\$Model\$Companion\$get\$1")
+                .getDeclaredMethod("call", any, any, any),
+            PreHook { call -> resolveNames(call.args, 1, 0, true) },
+        )
+        // The search that's sent, before it's added to the recent ones.
+        patcher.patch(
+            Class.forName("com.discord.stores.StoreSearchQuery\$parseAndQuery\$2").getDeclaredMethod("call", any, any),
+            PreHook { call -> resolveNames(call.args, 0, 1, false) },
+        )
+        // Once per answer in a suggestion that was tapped or a recent search.
+        patcher.patch(
+            AnswerNode::class.java.getDeclaredMethod("render", SpannableStringBuilder::class.java, any),
+            PreHook { call ->
+                val name = (call.thisObject as? UserNode)?.let { PlainUsernames.shown(it) } ?: return@PreHook
+                (call.args[0] as SpannableStringBuilder).append(name).append(' ')
+                call.result = null
+            },
+        )
+    }
+
+    private fun resolveNames(args: Array<Any?>, query: Int, data: Int, typing: Boolean) {
+        @Suppress("UNCHECKED_CAST")
+        val nodes = args[query] as? List<QueryNode> ?: return
+        args[query] = PlainUsernames.resolve(nodes, args[data] as? SearchData ?: return, typing)
     }
 
     private fun addSuggestions() {
@@ -165,7 +208,7 @@ internal class SearchFiltersFix :
         val text = StringBuilder()
         var current: FilterType? = null
         for (node in query) {
-            if (node is FilterNode || (node is AnswerNode && node.validFilters.contains(current))) {
+            if (node is FilterNode || (node is AnswerNode && node.validFilters.contains(current) && !filters.awaitsValue(text.toString()))) {
                 takeFromText(text, result, params)
                 result.add(node)
                 if (node is FilterNode) current = node.filterType
@@ -186,13 +229,19 @@ internal class SearchFiltersFix :
         var typed = text.toString().trim()
         text.setLength(0)
         val before = result.lastOrNull()
-        if (before is FilterNode && before.filterType == FilterType.HAS) {
+        if (before is FilterNode) {
             val word = typed.substringBefore(" ")
-            val has = ExtraHas.values().firstOrNull { it.word == word.lowercase(Locale.ROOT) }
-            if (has != null) {
-                params.add("has", has.apiValue)
-                typed = typed.substring(word.length)
+            val taken = when (before.filterType) {
+                FilterType.HAS -> {
+                    val has = ExtraHas.values().firstOrNull { it.word == word.lowercase(Locale.ROOT) }
+                    has != null && params.add("has", has.apiValue)
+                }
+                // Discord only takes name#1234 here, and searched for an id as text: that finds messages mentioning it.
+                FilterType.FROM -> ExtraFilters.userId(word)?.let { params.add("author_id", it) } ?: false
+                FilterType.MENTIONS -> ExtraFilters.userId(word)?.let { params.add("mentions", it) } ?: false
+                else -> false
             }
+            if (taken) typed = typed.substring(word.length)
         }
         val rest = filters.extract(typed, params)
         if (rest.isNotEmpty()) result.add(ContentNode(rest))
@@ -204,7 +253,8 @@ internal class SearchFiltersFix :
             "filter_from", "filter_mentions", "filter_has", "filter_in", "filter_before", "filter_during", "filter_after",
             "filter_file_type", "filter_file_name", "filter_link_from", "answer_from", "answer_mentions", "answer_has",
             "answer_in", "answer_date", "answer_file_type", "answer_file_name", "answer_link_from", "shortcut_today",
-            "shortcut_yesterday", "shortcut_week", "shortcut_month", "shortcut_year", "pick_date",
+            "answer_has_link", "answer_has_embed", "answer_has_attachment", "answer_has_video", "answer_has_image",
+            "answer_has_sound", "answer_has_sticker", "shortcut_yesterday", "shortcut_week", "shortcut_month", "shortcut_year", "pick_date",
         )
     }
 }

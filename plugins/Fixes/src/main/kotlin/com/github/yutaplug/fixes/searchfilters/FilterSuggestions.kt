@@ -33,7 +33,7 @@ internal class FilterSuggestions(private val filters: ExtraFilters, private val 
         val typed = ArrayList<QueryNode>()
         var current: FilterType? = null
         for (node in query) {
-            if (node is FilterNode || (node is AnswerNode && node.validFilters.contains(current))) {
+            if (node is FilterNode || (node is AnswerNode && node.validFilters.contains(current) && !filters.awaitsValue(textOf(typed)))) {
                 kept.addAll(typed)
                 typed.clear()
                 kept.add(node)
@@ -43,12 +43,13 @@ internal class FilterSuggestions(private val filters: ExtraFilters, private val 
             }
         }
         val waiting = (kept.lastOrNull() as? FilterNode)?.filterType
-        val text = typed.joinToString(" ") { it.text.toString().trim() }
+        val text = textOf(typed)
 
         val open = filters.openIn(text)
         if (open != null) {
             addAnswers(items, kept, text.substring(0, open.start), open)
-            if (filters.isValid(open.filter, open.value)) addFilters(items, kept, text, "", true)
+            // Behind "exclude: link" Discord offers its own filters already: "link" isn't text to it.
+            if (filters.isValid(open.filter, open.value)) addFilters(items, kept, text, "", query.last() is ContentNode)
             return
         }
         if (waiting != null && typed.size <= 1) {
@@ -58,6 +59,8 @@ internal class FilterSuggestions(private val filters: ExtraFilters, private val 
         val partial = (typed.lastOrNull() as? ContentNode)?.text?.toString()?.trim() ?: ""
         addFilters(items, kept, text.substring(0, text.length - partial.length).trim(), partial, false)
     }
+
+    private fun textOf(nodes: List<QueryNode>) = nodes.joinToString(" ") { it.text.toString().trim() }
 
     /** What can follow the filter being typed. */
     private fun addAnswers(
@@ -74,7 +77,8 @@ internal class FilterSuggestions(private val filters: ExtraFilters, private val 
             for (answer in answers) {
                 if (!answer.lowercase(Locale.ROOT).contains(wanted)) continue
                 val next = kept + ContentNode(name + ExtraFilters.quoted(answer))
-                rows.add(FilterRow(answer, null, iconOf(open.filter), next))
+                val icon = if (open.filter == ExtraFilter.EXCLUDE) filters.excludedBy(answer)?.icon else null
+                rows.add(FilterRow(answer, null, icon ?: iconOf(open.filter), next))
             }
         }
         if (open.filter.isDate && wanted.isEmpty()) {
@@ -158,6 +162,8 @@ internal class FilterSuggestions(private val filters: ExtraFilters, private val 
         ExtraFilter.AUTHOR_TYPE -> "ic_profile_24dp"
         ExtraFilter.FILE_TYPE, ExtraFilter.FILE_NAME -> "ic_attachment_white_24dp"
         ExtraFilter.LINK_FROM -> "ic_diag_link_24dp"
+        // Red by itself; the row gives it the color of the others.
+        ExtraFilter.EXCLUDE -> "ic_remove_circle_outline_red_24dp"
         ExtraFilter.SORT -> "ic_sort_white_24dp"
     }
 

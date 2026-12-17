@@ -27,6 +27,7 @@ import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
 import com.github.yutaplug.fixes.forward.ForwardFix
+import com.github.yutaplug.fixes.forwardlook.ForwardLookFix
 import com.github.yutaplug.fixes.forumbrowse.ForumBrowseFix
 import com.github.yutaplug.fixes.forumtag.ForumTagsFix
 import com.github.yutaplug.fixes.emojisections.EmojiSectionsFix
@@ -48,6 +49,7 @@ import com.github.yutaplug.fixes.channellist.DmPinsFix
 import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
 import com.github.yutaplug.fixes.forumswipe.ForumPostSwipe
 import com.github.yutaplug.fixes.friendnicknames.FriendNicknamesFix
+import com.github.yutaplug.fixes.hapticfeedback.TapVibrationFix
 import com.github.yutaplug.fixes.identity.DisplayNamePronounsFix
 import com.github.yutaplug.fixes.imagedescriptions.AltText
 import com.github.yutaplug.fixes.instantmessages.InstantSend
@@ -60,6 +62,8 @@ import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
 import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
 import com.github.yutaplug.fixes.layout.HideCallButtonsFix
 import com.github.yutaplug.fixes.layout.HideCallLogsFix
+import com.github.yutaplug.fixes.layout.FolderLineFix
+import com.github.yutaplug.fixes.layout.HideChatScrollbarFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideChannelBannerFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
@@ -107,6 +111,7 @@ import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
+import com.github.yutaplug.fixes.newicons.NewIconsFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
@@ -123,6 +128,7 @@ import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
 import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
 import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
+import com.github.yutaplug.fixes.searchpreview.SearchPreviewFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
 import com.github.yutaplug.fixes.servernickname.NicknameWithoutNitro
 import com.github.yutaplug.fixes.serversettings.ServerSettingsLists
@@ -140,6 +146,8 @@ import com.github.yutaplug.fixes.inapppopups.InAppPopupsFix
 import com.github.yutaplug.fixes.policyupdates.PolicyUpdatesFix
 import com.github.yutaplug.fixes.voicemessages.VoiceMessagesFix
 import com.github.yutaplug.fixes.expandedsheets.ExpandedSheetsFix
+import com.github.yutaplug.fixes.easysheets.EasyDismissFix
+import com.github.yutaplug.fixes.sendscroll.SendScrollFix
 import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
 import com.github.yutaplug.fixes.pastegifs.PasteGifsFix
 import com.github.yutaplug.fixes.silenttyping.SilentTypingFix
@@ -179,16 +187,18 @@ import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
+import com.github.yutaplug.fixes.alwaysanimate.AlwaysAnimateFix
 import com.github.yutaplug.fixes.newmember.NewMemberBadgeFix
 import com.github.yutaplug.fixes.onboarding.OnboardingFix
 import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
 import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
-import com.github.yutaplug.fixes.rulesicon.RulesIconFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
 import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
+import com.github.yutaplug.fixes.replykeyboard.ReplyKeyboardFix
 import com.github.yutaplug.fixes.unreadpins.UnreadPinsFix
+import com.github.yutaplug.fixes.systemnames.SystemNamesFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.videodecoder.VideoDecoderFix
 import com.github.yutaplug.fixes.videoawake.VideoAwakeFix
@@ -206,6 +216,7 @@ class Fixes : Plugin() {
         UpdaterFix(),
         FirstUnreadFix(),
         ChatPositionFix(),
+        MessagePressFix(),
         StatusEmojiFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
@@ -222,6 +233,7 @@ class Fixes : Plugin() {
         ArchivedThreadsFix(),
         LockThreadFix(),
         WelcomeRepliesFix(),
+        SystemNamesFix(),
         VideoAwakeFix(),
         ThreadPermissionsFix(),
         MentionedUsersFix(),
@@ -335,12 +347,14 @@ class Fixes : Plugin() {
         CallMuteBadgesFix(),
         DmHeaderFix(),
         OnboardingFix(),
-        RulesIconFix(),
         ModernListFix(),
         DiscoverableLabelFix(),
         CloneChannelFix(),
         SearchFiltersFix(),
+        SearchPreviewFix(),
         MessageGroupingFix(),
+        TapVibrationFix(),
+        SendScrollFix(),
     )
 
     /** Optional changes. Off until turned on. */
@@ -351,6 +365,7 @@ class Fixes : Plugin() {
         MediaDimFix(),
         ChannelListScroll(),
         ExpandedSheetsFix(),
+        EasyDismissFix(),
         VideoZoomFix(),
         // Was Essential; made optional and off for everyone.
         GifPickerCacheFix(),
@@ -364,6 +379,7 @@ class Fixes : Plugin() {
         NoCopyEmbedsFix(),
         TapTapFix(),
         SwipeToReplyFix(),
+        ReplyKeyboardFix(),
         ReverseImageSearchFix(),
         MarkAllReadFix(),
         SkipLinkWarningFix(),
@@ -373,6 +389,7 @@ class Fixes : Plugin() {
         DeviceStatusFix(),
         ProfileImagesFix(),
         HideServerBannersFix(),
+        AlwaysAnimateFix(),
     )
 
     /** Layout fixes that hide a part of the app: listed behind one "Hide elements" row on the Layout tab. */
@@ -391,6 +408,7 @@ class Fixes : Plugin() {
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
         HideTopBarItemsFix(),
+        HideChatScrollbarFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -401,11 +419,13 @@ class Fixes : Plugin() {
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
+        FolderLineFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
         UncappedTimestampsFix(),
         EmptyTextGapFix(),
-        MessagePressFix(),
+        ForwardLookFix(),
+        NewIconsFix(),
         SpoilerBlurFix(),
     )
 
@@ -749,24 +769,25 @@ class Fixes : Plugin() {
     }
 
     /**
-     * The other way round from [conflicts]: installed plugins (enabled or not) that Fixes replaces while the fix
-     * replacing them is off, each with that fix. Nothing takes over from such a plugin, and one merged into Fixes no
-     * longer gets updates, so the settings suggest turning the fix on. Plugins dismissed with "Don't ask again" are
-     * left out, so one a later update replaces is still suggested.
+     * The other way round from [conflicts]: enabled plugins that Fixes replaces while the fix replacing them is off,
+     * each with that fix. Nothing takes over from such a plugin, and one merged into Fixes no longer gets updates, so
+     * the settings suggest turning the fix on. A disabled plugin isn't suggested: whoever turned it off doesn't want
+     * what it did. Plugins dismissed with "Don't ask again" are left out, so one a later update replaces is still
+     * suggested.
      */
     internal fun offReplacements(): List<Pair<String, Fix>> {
         val candidates = fixes.filter { it.disabledReason == null && !isFixEnabled(it) }
         if (candidates.isEmpty()) return emptyList()
-        val installed = LegacyPlugins.installed(candidates.flatMap { it.replacedPlugins }.distinct())
+        val enabled = LegacyPlugins.enabled(candidates.flatMap { it.replacedPlugins }.distinct())
             .map { it.lowercase(Locale.ROOT) }.toSet()
-        if (installed.isEmpty()) return emptyList()
+        if (enabled.isEmpty()) return emptyList()
         val dismissed = dismissedSuggestions()
         val found = ArrayList<Pair<String, Fix>>()
         val seen = HashSet<String>()
         for (fix in candidates) {
             for (name in fix.replacedPlugins) {
                 val key = name.lowercase(Locale.ROOT)
-                if (key in installed && key !in dismissed && seen.add(key)) found.add(name to fix)
+                if (key in enabled && key !in dismissed && seen.add(key)) found.add(name to fix)
             }
         }
         return found
@@ -784,6 +805,19 @@ class Fixes : Plugin() {
 
     /** Whether the user chose "Don't ask again", which hides the settings page's warning about [conflicts]. */
     internal val conflictWarningHidden: Boolean get() = settings.getBool(HIDE_CONFLICT_WARNING, false)
+
+    /** Whether any question was answered with "Don't ask again", or with keeping a plugin, for [askAgain]. */
+    internal val hasSilencedQuestions: Boolean
+        get() = settings.getBool(BACKPORTS_NEVER_ASK, false) || conflictWarningHidden ||
+            dismissedSuggestions().isNotEmpty() || keptPlugins().isNotEmpty()
+
+    /**
+     * Forgets every "Don't ask again": the settings' cards are back right away, the questions at the next start. The
+     * plugins kept in the replacement dialog are forgotten too, since "Don't ask again" there keeps them all.
+     */
+    internal fun askAgain() {
+        for (key in listOf(BACKPORTS_NEVER_ASK, HIDE_CONFLICT_WARNING, SUGGEST_DISMISSED, KEPT_PLUGINS)) settings.remove(key)
+    }
 
     /** Applies the replacement dialog's [answer] about [choices]. */
     internal fun answerReplace(answer: ReplacePluginsDialog.Answer, choices: List<ReplacePluginsDialog.Choice>) {

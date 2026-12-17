@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.messagegestures
 
 import android.app.Activity
+import android.view.View
 import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.lifecycle.ViewModelProvider
@@ -22,7 +23,9 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.OpenActivities
+import com.github.yutaplug.fixes.replykeyboard.ReplyKeyboardFix
 import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
+import java.lang.ref.WeakReference
 import java.lang.reflect.Proxy
 
 /**
@@ -99,6 +102,7 @@ internal object QuickActions {
             val mention = !message.isWebhook && !own
             val showToggle = !ChannelUtils.B(channel) && !message.isWebhook && !own
             replies.onCreatePendingReply(channel, message, mention, showToggle)
+            if (ReplyKeyboardFix.isOn) openKeyboard(null)
             true
         } catch (e: Throwable) {
             logger.error("Couldn't start a reply", e)
@@ -182,10 +186,25 @@ internal object QuickActions {
         }
     }
 
-    /** Opens the keyboard on the chat box, once the reply or edit has reached it. */
+    /**
+     * Opens the keyboard on the chat box, once the reply or edit has reached it and the chat is in front again: the
+     * keyboard can't open while the message menu is still closing.
+     */
     fun openKeyboard(activity: Activity?) {
         val screen = (activity ?: OpenActivities.front()) as? FragmentActivity ?: return
+        openWhenInFront(WeakReference(screen), KEYBOARD_TRIES)
+    }
+
+    private fun openWhenInFront(ref: WeakReference<FragmentActivity>, tries: Int) {
         Utils.mainThread.postDelayed({
+            val screen = ref.get()
+            if (screen == null || screen.isFinishing) return@postDelayed
+            if (!screen.hasWindowFocus()) {
+                if (tries > 0) openWhenInFront(ref, tries - 1)
+                return@postDelayed
+            }
+            // Not a screen with a chat box (the search preview).
+            if (screen.findViewById<View>(Utils.getResId("text_input", "id")) == null) return@postDelayed
             try {
                 ViewModelProvider(screen).get(AppFlexInputViewModel::class.java).showKeyboardAndHideExpressionTray()
             } catch (e: Throwable) {
@@ -194,5 +213,7 @@ internal object QuickActions {
         }, KEYBOARD_DELAY)
     }
 
+    /** How many more times it's tried, [KEYBOARD_DELAY] apart, while something is still in front of the chat. */
+    private const val KEYBOARD_TRIES = 8
     private const val KEYBOARD_DELAY = 150L
 }

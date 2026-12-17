@@ -42,6 +42,7 @@ internal class SettingsFiltersSheet(private val page: FixesSettings? = null) : B
         addSwitch("Uninstall replaced plugins", "Instead of disabling them when you turn on an option.", owner.uninstallsReplaced) {
             owner.uninstallsReplaced = it
         }
+        addAskAgainRow(owner)
     }
 
     private fun addSwitch(title: String, description: String, on: Boolean, changed: (Boolean) -> Unit) {
@@ -53,14 +54,38 @@ internal class SettingsFiltersSheet(private val page: FixesSettings? = null) : B
 
     /** All, Enabled or Disabled, in a row of Discord's Account settings with the picked one at its end. */
     private fun addShowRow(owner: FixesSettings) {
+        val (row, picked) = accountRow("Show", owner.shownLabel)
+        row.setOnClickListener { owner.pickShown { picked.text = owner.shownLabel } }
+    }
+
+    /** Forgets every "Don't ask again". Its end says whether there's any. */
+    private fun addAskAgainRow(owner: FixesSettings) {
+        val (row, state) = accountRow("\"Don't ask again\" answers", if (owner.hasSilencedQuestions) "Reset" else NONE_SAVED)
+        row.setOnClickListener {
+            if (!owner.hasSilencedQuestions) {
+                Utils.showToast("No question was answered with \"Don't ask again\"")
+                return@setOnClickListener
+            }
+            owner.askAgain()
+            state.text = NONE_SAVED
+            Utils.showToast("Reset, Fixes can ask again the next time Aliucord starts")
+        }
+    }
+
+    /** Adds a row of Discord's Account settings: [label], and [value] at its end. Returns it with the value's text. */
+    private fun accountRow(label: String, value: String): Pair<View, TextView> {
         val account = LayoutInflater.from(requireContext())
             .inflate(Utils.getResId("widget_settings_account", "layout"), null, false)
         val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
         (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = "Show"
+        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = label
         val picked = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
-        picked.text = owner.shownLabel
-        row.setOnClickListener { owner.pickShown { picked.text = owner.shownLabel } }
+        picked.text = value
         addView(row)
+        return row to picked
+    }
+
+    private companion object {
+        const val NONE_SAVED = "None saved"
     }
 }

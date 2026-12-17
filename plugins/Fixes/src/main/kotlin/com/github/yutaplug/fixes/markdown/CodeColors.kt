@@ -8,16 +8,19 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.text.style.TextAppearanceSpan
 import android.text.style.UnderlineSpan
 import androidx.core.graphics.ColorUtils
 import com.discord.simpleast.code.CodeNode
+import com.discord.simpleast.core.node.StyleNode
 import com.discord.utilities.textprocessing.node.BasicRenderContext
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.regex.Pattern
 
 /**
  * Colors for the code block languages 126.21 can't highlight, as Discord's web app shows them: `ansi` (escape codes
- * for colors, bold and underline) and `diff`/`patch` (added, removed and header lines).
+ * for colors, bold and underline) and `diff`/`patch` (added, removed and header lines). JSON and Go too
+ * ([CodeWords]), in the colors 126.21 gives the languages it knows.
  */
 internal object CodeColors {
     private val escapeCode = Pattern.compile("\u001B\\[([0-9;]*)m")
@@ -56,7 +59,10 @@ internal object CodeColors {
         when (code.a?.lowercase()) {
             "ansi" -> ansi(code, builder, context)
             "diff", "patch" -> diff(code, builder, context)
-            else -> return false
+            else -> {
+                val words = CodeWords.find(code.a, code.content) ?: return false
+                words(code, words, builder, context)
+            }
         }
         return true
     }
@@ -77,6 +83,49 @@ internal object CodeColors {
     private fun baseStyle(code: CodeNode<BasicRenderContext>, builder: SpannableStringBuilder, context: BasicRenderContext, codeStart: Int) {
         for (span in code.b.get(context)) builder.setSpan(span, codeStart, builder.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
     }
+
+    private fun words(
+        code: CodeNode<BasicRenderContext>,
+        words: List<CodeWord>,
+        builder: SpannableStringBuilder,
+        context: BasicRenderContext,
+    ) {
+        val codeStart = builder.length
+        builder.append(code.content)
+        if (builder.length == codeStart) return
+        baseStyle(code, builder, context, codeStart)
+        // Each color is read from the theme once per block.
+        val colors = HashMap<CodePart, Int?>()
+        for (word in words) {
+            val color = colors.getOrPut(word.part) { colorOf(word.part, context) } ?: continue
+            builder.setSpan(
+                ForegroundColorSpan(color),
+                codeStart + word.start,
+                codeStart + word.end,
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE,
+            )
+        }
+    }
+
+    /** The color Discord's own highlighting gives [part], from the styles its code block rule uses. */
+    private fun colorOf(part: CodePart, context: BasicRenderContext): Int? {
+        val style: StyleNode.a<BasicRenderContext> = when (part) {
+            CodePart.COMMENT -> style(2)
+            CodePart.LITERAL -> style(3)
+            CodePart.KEYWORD -> style(4)
+            CodePart.TYPE -> style(6)
+            CodePart.FUNCTION -> style(7)
+        }
+        for (span in style.get(context)) {
+            if (span is TextAppearanceSpan) return span.textColor?.defaultColor
+        }
+        return null
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun style(number: Int): StyleNode.a<BasicRenderContext> =
+        Class.forName("com.discord.utilities.textprocessing.Rules\$createCodeBlockRule\$codeStyleProviders\$$number")
+            .getField("INSTANCE").get(null) as StyleNode.a<BasicRenderContext>
 
     private fun ansi(code: CodeNode<BasicRenderContext>, builder: SpannableStringBuilder, context: BasicRenderContext) {
         val colors = ansiColors[darkness(context.context)]

@@ -174,6 +174,15 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             if (pageOpen) redraw()
         }
 
+    /** Whether there's a "Don't ask again" to forget. */
+    internal val hasSilencedQuestions get() = plugin.hasSilencedQuestions
+
+    /** Forgets every "Don't ask again", and shows the cards that were hidden with it. */
+    internal fun askAgain() {
+        plugin.askAgain()
+        if (pageOpen) showConflictWarning()
+    }
+
     /** Whether the tabs are hidden while there's text in the search box. */
     internal var hidesTabs: Boolean
         get() = plugin.settings.getBool(HIDE_TABS, false)
@@ -574,7 +583,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     }
 
     /**
-     * A card for installed plugins that Fixes replaces while the fix replacing them is off ([Fixes.offReplacements]):
+     * A card for enabled plugins that Fixes replaces while the fix replacing them is off ([Fixes.offReplacements]):
      * nothing takes over from them, so it offers to turn those fixes on (which disables or uninstalls the plugins).
      */
     private fun showOffSuggestion() {
