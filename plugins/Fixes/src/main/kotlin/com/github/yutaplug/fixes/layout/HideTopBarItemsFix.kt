@@ -28,7 +28,7 @@ internal class HideTopBarItemsFix :
         "NoBurnIn",
         "Hide top bar items",
         "Pick what to hide in the bar above a chat: the members, search, threads and call buttons, the menu button, " +
-            "or the channel's icon, name and the text under it. Search can go in the side menu instead.",
+            "the channel's icon, name and the text under it, or the whole bar. Search can go in the side menu instead.",
     ) {
     override val onlyOptions get() = true
 
@@ -72,6 +72,13 @@ internal class HideTopBarItemsFix :
     private val presence =
         FixOption("topBarHidePresence", "Online status", "The status dot next to the name in DMs.", false)
 
+    private val wholeBar = FixOption(
+        "topBarHideWhole",
+        "The whole bar",
+        "Hides the bar itself, so the chat starts at the top of the screen. Swiping still opens the channel and member lists.",
+        false,
+    )
+
     private val countSpot = FixChoice(
         "topBarUnreadSpot",
         "Unread count's place",
@@ -83,10 +90,13 @@ internal class HideTopBarItemsFix :
     override val fixChoices get() = listOf(countSpot)
 
     override val fixOptions
-        get() = listOf(members, search, sideSearch, threads, calls, menu, unread, icon, name, subtitle, presence)
+        get() = listOf(wholeBar, members, search, sideSearch, threads, calls, menu, unread, icon, name, subtitle, presence)
 
     /** The names hidden so far: the one part Discord never shows again itself. Weak, they belong to their screens. */
     private val hiddenNames: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
+
+    /** The bars hidden whole, shown again on stop. */
+    private val hiddenBars: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
 
     private var unreadSpot: UnreadCountSpot? = null
 
@@ -111,7 +121,9 @@ internal class HideTopBarItemsFix :
         val hideName = isOptionOn(name)
         val hideMenu = isOptionOn(menu)
         val hideUnread = isOptionOn(unread)
-        if (menuItems.isEmpty() && titleParts.isEmpty() && !hideName && !hideMenu && !hideUnread) return
+        val hideWhole = isOptionOn(wholeBar)
+        if (menuItems.isEmpty() && titleParts.isEmpty() && !hideName && !hideMenu && !hideUnread && !hideWhole) return
+        val wholeId = id("action_bar_toolbar_layout")
         val spot = if (hideMenu && !hideUnread) UnreadCountSpot(id("toolbar_icon")) else null
         unreadSpot = spot
         val onIcon = choiceOf(countSpot) == SPOT_ON_ICON
@@ -130,6 +142,15 @@ internal class HideTopBarItemsFix :
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val home = param.args[0] as WidgetHome
                     val bar = home.toolbar ?: return
+                    if (hideWhole) {
+                        // Discord never shows or hides this bar itself; the chat below is attached to it and moves up.
+                        var view: View? = bar
+                        while (view != null && view.id != wholeId) view = view.parent as? View
+                        if (view != null) {
+                            view.visibility = View.GONE
+                            hiddenBars.add(view)
+                        }
+                    }
                     for (item in menuItems) bar.menu.findItem(item)?.isVisible = false
                     if (hideUnread) home.unreadCountView.visibility = View.GONE
                     // In threads this is the back arrow, told apart by its description.
@@ -214,6 +235,8 @@ internal class HideTopBarItemsFix :
         unreadSpot = null
         for (view in ArrayList(hiddenNames)) view.visibility = View.VISIBLE
         hiddenNames.clear()
+        for (view in ArrayList(hiddenBars)) view.visibility = View.VISIBLE
+        hiddenBars.clear()
     }
 
     private fun id(name: String) = Utils.getResId(name, "id")

@@ -6,11 +6,15 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ReplacementSpan
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
@@ -37,8 +41,8 @@ import com.discord.widgets.chat.list.entries.StageInviteEntry
 import com.discord.widgets.chat.list.entries.StickerEntry
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.forward.ForwardFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
-import com.github.yutaplug.fixes.onboarding.PickRow
 import com.lytefast.flexinput.R
 import java.lang.reflect.Field
 import java.util.WeakHashMap
@@ -179,16 +183,26 @@ internal class ForwardLookFix :
         val color = ThemeUi.color(context, "colorTextMuted", FALLBACK_COLOR)
         val label = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
         label.id = labelId
-        label.text = "Forwarded"
+        // Discord's font has no italic, so Android slants it, and the top of the last letter reaches past the measured
+        // text, where TextView clips (padding doesn't help: it clips inside it). An invisible piece at the end widens it.
+        label.text = SpannableString("Forwarded.").apply {
+            setSpan(Gap(ThemeUi.dp(context, 4)), length - 1, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         label.setTextColor(color)
-        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        // Newer Discord's: body-sm/semibold (14px, weight 600), italic, muted, a 16px arrow 4px from the text.
+        label.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
         label.setTypeface(label.typeface, Typeface.ITALIC)
         label.gravity = Gravity.CENTER_VERTICAL
         label.setSingleLine()
         val size = ThemeUi.dp(context, 16)
-        PickRow.ownIcon(resources, "ic_forwarded", color)?.let {
-            it.setBounds(0, 0, size, size)
-            label.setCompoundDrawablesRelative(it, null, null, null)
+        // The forward arrow of the message menu's Forward row: the reply arrow turned the other way, like newer Discord.
+        val reply = Utils.getResId("ic_reply_24dp", "drawable")
+        val arrow = if (reply == 0) null else ContextCompat.getDrawable(context, reply)?.mutate()
+        arrow?.let {
+            it.setTint(color)
+            val icon = ForwardFix.Mirrored(it)
+            icon.setBounds(0, 0, size, size)
+            label.setCompoundDrawablesRelative(icon, null, null, null)
             label.compoundDrawablePadding = ThemeUi.dp(context, 4)
         }
 
@@ -375,5 +389,24 @@ internal class ForwardLookFix :
 
         /** How far a row can be from its message's own row. */
         const val MAX_ROWS = 20
+    }
+}
+
+/** Empty room of [width] pixels in place of its character, which isn't a space, so it's always measured. */
+private class Gap(private val width: Int) : ReplacementSpan() {
+    override fun getSize(paint: Paint, text: CharSequence?, start: Int, end: Int, fm: Paint.FontMetricsInt?) = width
+
+    override fun draw(
+        canvas: Canvas,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        x: Float,
+        top: Int,
+        y: Int,
+        bottom: Int,
+        paint: Paint,
+    ) {
+        // Nothing: it's only room.
     }
 }

@@ -217,6 +217,14 @@ internal abstract class Fix(
     }
 
     /**
+     * A view shown at the top of the fix's options page, like a preview of what its options change, or null for none.
+     * [refreshOptionsPreview] is called on it after any of its options changed.
+     */
+    open fun optionsPreview(context: Context): android.view.View? = null
+
+    open fun refreshOptionsPreview(preview: android.view.View) {}
+
+    /**
      * Copies the settings of the standalone plugin this fix replaces ([id]'s own settings file) into the
      * Fixes settings. Runs once, before the fix first starts.
      */

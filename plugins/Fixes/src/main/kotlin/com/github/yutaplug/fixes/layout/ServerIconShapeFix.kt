@@ -1,12 +1,15 @@
 package com.github.yutaplug.fixes.layout
 
 import android.content.Context
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
+import com.aliucord.patcher.Hook
+import com.discord.widgets.guilds.list.FolderItemDecoration
 import com.discord.widgets.guilds.list.GuildListViewHolder
 import com.discord.widgets.guilds.list.WidgetGuildListAdapter
 import com.facebook.drawee.view.SimpleDraweeView
@@ -28,7 +31,9 @@ import b.f.g.f.c as Rounding
  * Every row the server list binds is gone over afterwards: images get new corners (keeping the overlay color Fresco
  * rounds them with, so animated icons still look right; an image found unrounded is clipped instead), and circle or
  * rounded-square backgrounds
- * (Discord's shape drawables) become rectangles with the same corners. Smaller icons get proportionally smaller corners.
+ * (Discord's shape drawables) become rectangles with the same corners. Smaller icons get proportionally smaller corners,
+ * and the backgrounds the list draws behind folders get newer Discord's folder corners, with the small icons in a closed
+ * folder rounder on the corner that faces the folder's.
  */
 internal class ServerIconShapeFix :
     Fix(
@@ -62,7 +67,26 @@ internal class ServerIconShapeFix :
     )
 
     override val fixChoices get() = listOf(cornersChoice)
-    override val fixOptions get() = listOf(dmsOption)
+    private val folderIconsOption = FixOption(
+        "squareServersFolderIcons",
+        "Servers in folders like newer Discord",
+        "The small server icons in a closed folder are rounder on the corner that faces the folder's own, so the " +
+            "four follow the folder's outline. Off, each is evenly rounded like a small server icon.",
+        true,
+    )
+
+    private val foldersOption = FixOption(
+        "squareServersFolders",
+        "Folders like newer Discord",
+        "Folders get newer Discord's corners: a bit squarer when closed, and like the servers when open. Off, they " +
+            "keep this version's.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(dmsOption, folderIconsOption, foldersOption)
+
+    /** [folderIconsOption], read once per bound row instead of for each view in it. */
+    private var folderIconsOn = true
 
     /** The list's adapter, to redraw it when the options change or the fix is turned off. */
     private var adapter: WeakReference<WidgetGuildListAdapter>? = null
@@ -73,11 +97,23 @@ internal class ServerIconShapeFix :
     /** Each background this squared, with its shape before. */
     private val backgrounds = WeakHashMap<GradientDrawable, Reshaped>()
 
+    /** The server lists' folder painters, whose drawables are the folder backgrounds. */
+    private val decorations = WeakHashMap<FolderItemDecoration, Boolean>()
+
     /** Discord's server icon size, which [cornersChoice] is for. */
     private var iconSize = 0
 
+    /** Newer Discord's server corners ([NEWER_RADIUS_DP]) in pixels: what the folder icons' corners are made to fit. */
+    private var newerRadius = 0f
+
+    /** The ids of the four small icons in a closed folder, top left, top right, bottom left, bottom right. */
+    private var folderIconIds = IntArray(0)
+
     override fun start(context: Context) {
         iconSize = context.resources.getDimensionPixelSize(Utils.getResId("avatar_size_large", "dimen"))
+        folderIconIds = IntArray(4) { context.resources.getIdentifier("guild_view_${it + 1}", "id", "com.discord") }
+        newerRadius = ThemeUi.dp(context, NEWER_RADIUS_DP).toFloat()
+        running = true
         loggedUnrounded = false
         patcher.patch(
             WidgetGuildListAdapter::class.java.getDeclaredMethod("onBindViewHolder", GuildListViewHolder::class.java, Int::class.javaPrimitiveType),
@@ -92,10 +128,31 @@ internal class ServerIconShapeFix :
                             restore(holder.itemView)
                             return
                         }
-                        reshape(holder.itemView, radius(holder.itemView.context))
+                        val radius = radius(holder.itemView.context)
+                        folderIconsOn = isOptionOn(folderIconsOption)
+                        reshape(holder.itemView, radius)
                     } catch (e: Throwable) {
                         logger.error("Couldn't reshape a server icon", e)
                     }
+                }
+            },
+        )
+        // The list draws folder backgrounds itself, with the drawables it gives this once per screen. A row being bound
+        // isn't in the list yet, so they can't be reached from there.
+        patcher.patch(
+            FolderItemDecoration::class.java.getDeclaredConstructor(
+                Drawable::class.java,
+                Drawable::class.java,
+                Drawable::class.java,
+                Int::class.javaPrimitiveType,
+            ),
+            Hook { param ->
+                val decoration = param.thisObject as FolderItemDecoration
+                decorations[decoration] = true
+                try {
+                    reshapeFolderBackgrounds(decoration, radius(Utils.appContext))
+                } catch (e: Throwable) {
+                    logger.error("Couldn't reshape the folder backgrounds", e)
                 }
             },
         )
@@ -103,10 +160,12 @@ internal class ServerIconShapeFix :
     }
 
     override fun stop(context: Context) {
+        running = false
         for (image in ArrayList(images.keys)) giveBack(image)
         for (background in ArrayList(backgrounds.keys)) giveBack(background)
         images.clear()
         backgrounds.clear()
+        decorations.clear()
         redraw()
     }
 
@@ -135,28 +194,45 @@ internal class ServerIconShapeFix :
      */
     private fun redraw() {
         Utils.mainThread.post {
-            val known = adapter?.get() ?: findAdapter()?.also { adapter = WeakReference(it) }
+            val list = findList()
+            // A list made before the fix started (turned on in the settings) has a folder painter it never saw made.
+            if (list != null && running) {
+                var i = 0
+                while (i < list.itemDecorationCount) {
+                    (list.getItemDecorationAt(i++) as? FolderItemDecoration)?.let { decorations[it] = true }
+                }
+            }
+            if (running) {
+                val radius = radius(Utils.appContext)
+                for (decoration in ArrayList(decorations.keys)) reshapeFolderBackgrounds(decoration, radius)
+            }
+            val known = adapter?.get() ?: (list?.adapter as? WidgetGuildListAdapter)?.also { adapter = WeakReference(it) }
             known?.notifyDataSetChanged()
+            list?.invalidate()
         }
     }
 
-    private fun findAdapter(): WidgetGuildListAdapter? {
+    /** Whether the fix is on, so a redraw posted by [stop] doesn't reshape again. */
+    private var running = false
+
+    /** The server list in the open screens (the main one is behind the settings). */
+    private fun findList(): RecyclerView? {
         val screens = ArrayList<android.app.Activity>()
         OpenActivities.front()?.let { screens.add(it) }
         screens.addAll(OpenActivities.inBackground())
         for (screen in screens) {
             val root = screen.window?.peekDecorView() ?: continue
-            adapterIn(root)?.let { return it }
+            listIn(root)?.let { return it }
         }
         return null
     }
 
-    private fun adapterIn(view: View): WidgetGuildListAdapter? {
-        if (view is RecyclerView) (view.adapter as? WidgetGuildListAdapter)?.let { return it }
+    private fun listIn(view: View): RecyclerView? {
+        if (view is RecyclerView && view.adapter is WidgetGuildListAdapter) return view
         if (view is ViewGroup) {
             var i = 0
             while (i < view.childCount) {
-                adapterIn(view.getChildAt(i++))?.let { return it }
+                listIn(view.getChildAt(i++))?.let { return it }
             }
         }
         return null
@@ -167,23 +243,96 @@ internal class ServerIconShapeFix :
         return ThemeUi.dp(context, dp).toFloat()
     }
 
-    /** [view] and everything in it, with [radius] corners at the full icon size. */
-    private fun reshape(view: View, radius: Float) {
-        val scaled = radius * scaleOf(view)
-        if (view is SimpleDraweeView) reround(view, scaled)
-        (view.background as? GradientDrawable)?.let { square(it, scaled) }
+    /**
+     * [view] and everything in it, with [radius] corners at the full icon size. [corner] is which corner of a closed
+     * folder the view sits in (0 to 3, from [folderIconIds]), or -1 outside a folder's small icons.
+     */
+    private fun reshape(view: View, radius: Float, outerScale: Float = 1f, corner: Int = -1) {
+        val scale = scaleOf(view, outerScale)
+        val at = folderCorner(view).takeIf { it >= 0 } ?: corner
+        val corners = if (at >= 0 && folderIconsOn) folderIconCorners(radius, scale, at) else uniform(radius * scale)
+        if (view is SimpleDraweeView) reround(view, corners)
+        (view.background as? GradientDrawable)?.let { square(it, corners) }
         if (view is ViewGroup) {
             var i = 0
-            while (i < view.childCount) reshape(view.getChildAt(i++), radius)
+            while (i < view.childCount) reshape(view.getChildAt(i++), radius, scale, at)
         }
     }
 
-    /** How big [view] is next to a full server icon: the icons in a folder are a third of the size. */
-    private fun scaleOf(view: View): Float {
-        val width = view.layoutParams?.width ?: return 1f
-        if (width <= 0 || iconSize <= 0 || width >= iconSize) return 1f
+    /**
+     * How big [view] is next to a full server icon: the icons in a folder are a third of the size. A view without a
+     * size of its own (match_parent, like the image in each of a folder's small `GuildView`s) is as big as the one
+     * around it, [outerScale]; taking it as full size gave those images full-size corners, which made them circles.
+     */
+    private fun scaleOf(view: View, outerScale: Float): Float {
+        val width = view.layoutParams?.width ?: return outerScale
+        if (width <= 0) return outerScale
+        if (iconSize <= 0 || width >= iconSize) return 1f
         return width.toFloat() / iconSize
     }
+
+    private fun folderCorner(view: View): Int {
+        val id = view.id
+        if (id == View.NO_ID || id == 0) return -1
+        var i = 0
+        while (i < folderIconIds.size) {
+            if (folderIconIds[i] == id) return i
+            i++
+        }
+        return -1
+    }
+
+    /**
+     * Corners for the small icon in [corner] of a closed folder, like newer Discord's: the corner that faces the
+     * folder's own rounded corner is rounder, the three others less, so the four icons follow the folder's outline.
+     * Its web app rounds these 17px icons 10px and 4px (`folderPreviewGuildIcon`); this keeps those proportions to
+     * the icon's size, scaled with the picked corners ([radius] against newer Discord's [NEWER_RADIUS_DP]).
+     */
+    private fun folderIconCorners(radius: Float, scale: Float, corner: Int): FloatArray {
+        val size = iconSize * scale
+        if (newerRadius <= 0f) return uniform(radius * scale)
+        val picked = radius / newerRadius
+        val outer = size * OUTER_CORNER * picked
+        val inner = size * INNER_CORNER * picked
+        // Top left, top right, bottom right, bottom left, as Android and Fresco keep them.
+        val radii = floatArrayOf(inner, inner, inner, inner)
+        when (corner) {
+            0 -> radii[0] = outer
+            1 -> radii[1] = outer
+            2 -> radii[3] = outer
+            else -> radii[2] = outer
+        }
+        return floatArrayOf(radii[0], radii[0], radii[1], radii[1], radii[2], radii[2], radii[3], radii[3])
+    }
+
+    private fun uniform(radius: Float) = FloatArray(8) { radius }
+
+    /**
+     * The backgrounds the server list draws behind folders itself (its `FolderItemDecoration`, not a row's view):
+     * a closed folder's square and an open folder's tall one. Newer Discord rounds a closed folder a bit less than a
+     * server (12px on its 44px folders, `folderPreviewWrapper`), and an open folder like a server (16px on its 52px
+     * folder group). They follow the picked corners the same way the servers do.
+     */
+    private fun reshapeFolderBackgrounds(decoration: FolderItemDecoration, radius: Float) {
+        if (!isOptionOn(foldersOption)) {
+            // Turned off: this version's corners back (nothing happens to one this never changed).
+            (closedPlain.get(decoration) as? GradientDrawable)?.let { giveBack(it) }
+            (closedTinted.get(decoration) as? GradientDrawable)?.let { giveBack(it) }
+            (opened.get(decoration) as? GradientDrawable)?.let { giveBack(it) }
+            return
+        }
+        val closed = uniform(radius * CLOSED_FOLDER)
+        (closedPlain.get(decoration) as? GradientDrawable)?.let { square(it, closed) }
+        (closedTinted.get(decoration) as? GradientDrawable)?.let { square(it, closed) }
+        (opened.get(decoration) as? GradientDrawable)?.let { square(it, uniform(radius)) }
+    }
+
+    private val closedPlain by lazy { decorationField("drawableNoChildren") }
+    private val closedTinted by lazy { decorationField("tintableDrawableNoChildren") }
+    private val opened by lazy { decorationField("drawableWithChildren") }
+
+    private fun decorationField(name: String) =
+        FolderItemDecoration::class.java.getDeclaredField(name).apply { isAccessible = true }
 
     /**
      * New corners for an icon. Rows are reused for other servers, and Discord sets an icon's rounding again on each
@@ -193,18 +342,16 @@ internal class ServerIconShapeFix :
      * Discord rounds every icon in these rows, but an icon found with no rounding at all (another plugin may draw it
      * differently) still gets corners, clipped from the image itself, and is given back unrounded.
      */
-    private fun reround(image: SimpleDraweeView, radius: Float) {
+    private fun reround(image: SimpleDraweeView, corners: FloatArray) {
         val hierarchy = image.hierarchy ?: return
         val current: Rounding? = hierarchy.c
         val known = images[image]
         val stillOurs = known != null && current != null && current === known.ours
-        if (stillOurs) {
-            val corners = current.c
-            if (corners != null && corners.isNotEmpty() && corners[0] == radius) return
-        }
+        if (stillOurs && java.util.Arrays.equals(current.c, corners)) return
         val discords = if (stillOurs) known.discords else current
         // Fresco's default method: corners clipped from the image, for an icon Discord didn't round.
-        val rounding = Rounding.a(radius)
+        val rounding = Rounding.a(corners[0])
+        rounding.c = corners.copyOf()
         if (discords != null) {
             // Same method, overlay color and border as Discord's.
             rounding.a = discords.a
@@ -225,16 +372,16 @@ internal class ServerIconShapeFix :
     private var loggedUnrounded = false
 
     /**
-     * A circle or rounded-square background made a rectangle with [radius] corners. What it was is kept to give it
-     * back: Discord sets some of them only once, from the layout (the small icons in folders).
+     * A circle or rounded-square background made a rectangle with [corners]. What it was is kept to give it back:
+     * Discord sets some of them only once, from the layout (the small icons in folders, the folder backgrounds).
      */
-    private fun square(background: GradientDrawable, radius: Float) {
+    private fun square(background: GradientDrawable, corners: FloatArray) {
         val shape = background.mutate() as GradientDrawable
         if (!backgrounds.containsKey(shape) && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             backgrounds[shape] = Reshaped(shape.shape, shape.cornerRadius, cornersOf(shape))
         }
         shape.shape = GradientDrawable.RECTANGLE
-        shape.cornerRadius = radius
+        shape.cornerRadii = corners
     }
 
     /**
@@ -275,4 +422,16 @@ internal class ServerIconShapeFix :
     private class Rerounded(val discords: Rounding?, val ours: Rounding)
 
     private class Reshaped(val shape: Int, val radius: Float, val radii: FloatArray?)
+
+    private companion object {
+        /** The default corners, like newer Discord's server icons. */
+        const val NEWER_RADIUS_DP = 14
+
+        /** A closed folder's corners next to a server's: newer Discord's 12px on 44px, against 14dp on 46dp. */
+        const val CLOSED_FOLDER = (12f / 44f) / (14f / 46f)
+
+        /** The small icons' corners, to their size: newer Discord's 10px (facing the folder's corner) and 4px on 17px. */
+        const val OUTER_CORNER = 10f / 17f
+        const val INNER_CORNER = 4f / 17f
+    }
 }

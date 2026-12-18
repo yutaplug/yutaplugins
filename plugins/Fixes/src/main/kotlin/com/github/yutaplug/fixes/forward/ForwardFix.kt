@@ -143,8 +143,8 @@ internal class ForwardFix :
         }
     }
 
-    /** [inner] drawn mirrored left to right. */
-    private class Mirrored(private val inner: Drawable) : Drawable() {
+    /** [inner] drawn mirrored left to right: newer Discord's forward arrow, from the reply arrow. */
+    internal class Mirrored(private val inner: Drawable) : Drawable() {
         override fun draw(canvas: Canvas) {
             inner.bounds = bounds
             canvas.save()

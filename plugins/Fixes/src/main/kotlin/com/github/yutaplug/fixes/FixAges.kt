@@ -208,7 +208,7 @@ internal object FixAges {
         ),
         // 1.2.31
         listOf(
-            "LockThreads", "Onboarding", "ModernChannelList", "DiscoverableLabel", "CloneChannels",
+            "LockThreads", "Onboarding", "RulesIcon", "ModernChannelList", "DiscoverableLabel", "CloneChannels",
             "EmojiCache",
         ),
         // 1.2.32
@@ -220,6 +220,10 @@ internal object FixAges {
             "AlwaysAnimate", "systemNames", "forwardLook", "NewIcons", "HideChatScrollbar",
             "SearchPreview", "FolderLine", "ReplyKeyboard", "TapVibration",
             "SendScroll", "EasyDismiss",
+        ),
+        // 1.2.35
+        listOf(
+            "enableTwoFactor", "accountChanges", "mediaHold",
         ),
     )
 

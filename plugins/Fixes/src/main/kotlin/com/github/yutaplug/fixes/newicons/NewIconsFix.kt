@@ -26,7 +26,7 @@ internal class NewIconsFix :
         "NewIcons",
         "Newer icons",
         "Replaces Discord's icons with the ones from newer Discord, everywhere in the app. They keep the old icons' " +
-            "colors and sizes, and a server's rules channel gets the book icon. Icons newer Discord has no version of stay the same.",
+            "colors and sizes. Icons newer Discord has no version of stay the same.",
         requiresRestart = true,
         disabledReason = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) "Needs Android 6 or newer." else null,
     ) {
@@ -38,11 +38,11 @@ internal class NewIconsFix :
     private var cache: IconCache? = null
     private val screens = Screens()
 
-    /** The book for rules channels, which use the same drawable as every other text channel. */
-    private val rules = RulesIcon(this)
+    /** Channels with threads keep their own icon in the channel list, like newer Discord. */
+    private val threadIcons = ChannelThreadIcons(this)
 
     override fun start(context: Context) {
-        rules.start()
+        threadIcons.start()
         val own = resources ?: return
         val app = Utils.appContext
         load(own, app.resources)
@@ -53,7 +53,6 @@ internal class NewIconsFix :
     }
 
     override fun stop(context: Context) {
-        rules.stop()
         (Utils.appContext.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(screens)
         // What's in Android's cache goes with the restart.
         cache = null

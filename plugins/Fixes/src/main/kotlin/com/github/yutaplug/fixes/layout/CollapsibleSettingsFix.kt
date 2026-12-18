@@ -89,13 +89,29 @@ internal class CollapsibleSettingsFix :
 
     /**
      * A section header: one of Discord's [own], known by their ids however another plugin or theme changed their looks,
-     * or one a plugin added, in capitals and as big as any of Discord's.
+     * or one a plugin added. That is text in capitals and as big as any of Discord's, or text with no icon right after a
+     * divider: in Discord's layout every divider is followed by a header and every row has an icon, and Aliucord adds
+     * its own section the same way, but its header doesn't always look like Discord's, so its section never folded.
      */
     private fun isHeader(view: TextView, own: List<TextView>): Boolean {
         if (view in own) return true
-        return view.transformationMethod != null &&
+        if (view.transformationMethod != null &&
             own.any { it.textSize == view.textSize && it.transformationMethod?.javaClass == view.transformationMethod?.javaClass }
+        ) {
+            return true
+        }
+        return afterDivider(view) && view.compoundDrawablesRelative[0] == null && view.compoundDrawables[0] == null
     }
+
+    private fun afterDivider(view: View): Boolean {
+        val group = view.parent as? ViewGroup ?: return false
+        val at = group.indexOfChild(view)
+        if (at <= 0) return false
+        return isDivider(group.getChildAt(at - 1))
+    }
+
+    /** A plain view between sections, as Discord's and Aliucord's dividers are. */
+    private fun isDivider(view: View) = view !is ViewGroup && view !is TextView && view !is android.widget.ImageView
 
     private fun makeSection(group: ViewGroup, header: TextView, own: List<TextView>, folded: Set<String>) {
         val start = group.indexOfChild(header) + 1
