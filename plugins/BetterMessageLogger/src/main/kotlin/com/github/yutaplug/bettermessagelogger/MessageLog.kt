@@ -515,6 +515,19 @@ internal class MessageLog(
         mediaOptions = MediaOptions(settings)
     }
 
+    /** Adds another log's messages to this one (see [LogDatabase.importAsync]). [done] runs on the main thread. */
+    fun import(copy: () -> File, done: (Result<ImportResult>) -> Unit) {
+        val db = database?.takeIf { databaseReady } ?: return done(Result.failure(IllegalStateException("The log is still opening")))
+        db.importAsync(copy, { filters.verdict(it) != false }, ::guildOf) { result ->
+            if (result.isSuccess) {
+                // Open chats look their saved messages up again.
+                synchronized(lock) { windows.clear() }
+                redraw()
+            }
+            Utils.mainThread.post { done(result) }
+        }
+    }
+
     fun clear(done: (Boolean) -> Unit) {
         synchronized(lock) {
             logged.clear()
