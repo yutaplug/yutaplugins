@@ -2,6 +2,7 @@ package com.github.yutaplug.bettermessagelogger
 
 import android.content.ContentValues
 import android.database.Cursor
+import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
 import java.io.File
 import java.io.FileOutputStream
@@ -105,7 +106,7 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
             if ("messages" in old) db.execSQL("ALTER TABLE messages RENAME TO messages_old")
             createSchema(db)
             if ("messages" in old) {
-                importOld(db, db, "messages_old", if ("message_edits" in old) "message_edits" else null)
+                importOld(db, "messages_old", if ("message_edits" in old) "message_edits" else null) { upsert(db, it) }
                 if ("message_edits" in old) db.execSQL("DROP TABLE message_edits")
                 db.execSQL("DROP TABLE messages_old")
             }
@@ -155,7 +156,7 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
             val names = tables(legacy)
             if ("messages" in names) {
                 transaction(db) {
-                    importOld(legacy, db, "messages", if ("message_edits" in names) "message_edits" else null)
+                    importOld(legacy, "messages", if ("message_edits" in names) "message_edits" else null) { upsert(db, it) }
                 }
             }
         }
@@ -168,7 +169,7 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
     }
 
     /** Reads messages of an older schema: edits in a separate table, or packed into an `edits` column. */
-    private fun importOld(source: SQLiteDatabase, target: SQLiteDatabase, table: String, editsTable: String?) {
+    private fun importOld(source: SQLiteDatabase, table: String, editsTable: String?, save: (MessageRecord) -> Unit) {
         val editColumns = editsTable?.let { columns(source, it) }.orEmpty()
         val ordered = if ("position" in editColumns) "position" else "edit_timestamp"
         source.rawQuery("SELECT * FROM $table", null).use { cursor ->
@@ -184,7 +185,7 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
                 }
                 val deleted = cursor.long("deleted") == 1L
                 if (!deleted && edits.isEmpty()) continue
-                upsert(target, record.copy(deleted = deleted, edits = edits))
+                save(record.copy(deleted = deleted, edits = edits))
             }
         }
     }
@@ -208,6 +209,127 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
             while (cursor.moveToNext()) {
                 saveName(to, cursor.getLong(0), cursor.getString(1), cursor.long("parent_id"))
             }
+        }
+    }
+
+    // endregion
+
+    // region Import
+
+    /**
+     * Adds the messages of another log: a BetterMessageLogger database of any version, or MessageLogger's. [copy] makes
+     * the private copy that's read, which is deleted afterwards. Nothing changes when it fails.
+     */
+    fun importAsync(
+        copy: () -> File,
+        keep: (MessageRecord) -> Boolean,
+        guildOf: (Long, Long?) -> Long?,
+        done: (Result<ImportResult>) -> Unit,
+    ) = enqueue("import a database", done) {
+        val target = db()
+        val source = copy()
+        try {
+            // Android deletes a database it finds damaged, unless it's told what to do instead.
+            SQLiteDatabase.openDatabase(source.path, null, SQLiteDatabase.OPEN_READWRITE, DatabaseErrorHandler { }).use { other ->
+                val import = Import(target, keep)
+                transaction(target) { import.read(other, guildOf) }
+                import.result()
+            }
+        } finally {
+            SQLiteDatabase.deleteDatabase(source)
+        }
+    }
+
+    private inner class Import(private val target: SQLiteDatabase, private val keep: (MessageRecord) -> Boolean) {
+        private var added = 0
+        private var known = 0
+        private var ignored = 0
+        private var unreadable = 0
+
+        fun result() = ImportResult(added, known, ignored, unreadable)
+
+        fun read(other: SQLiteDatabase, guildOf: (Long, Long?) -> Long?) {
+            val names = tables(other)
+            val ours = "messages" in names && columns(other, "messages").containsAll(listOf("message_id", "channel_id", "content"))
+            when {
+                ours && "edits" in names -> readOurs(other)
+                ours -> importOld(other, "messages", if ("message_edits" in names) "message_edits" else null, ::merge)
+                "deleted_messages" in names && "edited_messages" in names -> readOtherLogger(other, guildOf)
+                else -> error("That isn't a BetterMessageLogger or MessageLogger database")
+            }
+            if (ours && "names" in names) readNames(other)
+        }
+
+        private fun readOurs(other: SQLiteDatabase) {
+            other.rawQuery("SELECT * FROM messages", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val record = readRecord(cursor)
+                    merge(record.copy(edits = edits(other, record.id)))
+                }
+            }
+        }
+
+        /** Names this log already has are newer. */
+        private fun readNames(other: SQLiteDatabase) {
+            other.rawQuery("SELECT id, name, parent_id FROM names", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val values = ContentValues().apply {
+                        put("id", cursor.getLong(0))
+                        put("name", cursor.getString(1))
+                        put("parent_id", cursor.long("parent_id"))
+                    }
+                    target.insertWithOnConflict("names", null, values, SQLiteDatabase.CONFLICT_IGNORE)
+                }
+            }
+        }
+
+        private fun readOtherLogger(other: SQLiteDatabase, guildOf: (Long, Long?) -> Long?) {
+            fun add(json: String?, deletedAt: Long?, deleted: Boolean) {
+                val record = json?.let { Json.read(it, OtherLoggerRecord::class.java) }?.toRecord(deletedAt, deleted, guildOf)
+                if (record == null) unreadable++ else merge(record)
+            }
+            // Edits first: a message that was also deleted is in both tables.
+            other.rawQuery("SELECT record FROM edited_messages", null).use { cursor ->
+                while (cursor.moveToNext()) add(cursor.string("record"), null, false)
+            }
+            other.rawQuery("SELECT delete_data, record FROM deleted_messages", null).use { cursor ->
+                while (cursor.moveToNext()) {
+                    val time = cursor.string("delete_data")?.let { Json.read(it, OtherLoggerRecord.Deletion::class.java) }?.time
+                    add(cursor.string("record"), time, true)
+                }
+            }
+        }
+
+        /** Saves [record], or adds what this log doesn't know about the message yet. */
+        private fun merge(record: MessageRecord) {
+            if (!record.logged) return
+            if (!keep(record)) {
+                ignored++
+                return
+            }
+            val mine = load(record.id)
+            if (mine == null) {
+                added++
+                upsert(target, record)
+                return
+            }
+            known++
+            // The other logger notes when it saw an edit, not when it was made: the same edit can differ by moments.
+            val fresh = record.edits.filter { edit ->
+                mine.edits.none { it.content == edit.content && Math.abs(it.timestamp - edit.timestamp) < SAME_EDIT_MS }
+            }
+            val newer = (record.editedTimestamp ?: 0L) > (mine.editedTimestamp ?: 0L)
+            if (fresh.isEmpty() && !newer && (mine.deleted || !record.deleted)) return
+            val latest = if (newer) record else mine
+            upsert(
+                target,
+                latest.copy(
+                    deleted = mine.deleted || record.deleted,
+                    deletedTimestamp = if (mine.deleted) mine.deletedTimestamp else record.deletedTimestamp,
+                    edits = fresh,
+                    payload = latest.payload ?: if (newer) mine.payload else record.payload,
+                ),
+            )
         }
     }
 
@@ -645,6 +767,7 @@ internal class LogDatabase(private val reportError: (String, Throwable) -> Unit)
 
     companion object {
         private const val SCHEMA_VERSION = 3
+        private const val SAME_EDIT_MS = 60_000L
         const val MAX_RANGE_RECORDS = 1024
         const val GROUP_GUILD = 0
         const val GROUP_CHANNEL = 1

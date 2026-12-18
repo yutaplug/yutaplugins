@@ -106,6 +106,7 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
 
         section("Data")
         ui.action(linearLayout, "Export as text", "ic_file_download_white_24dp") { export() }
+        ui.action(linearLayout, "Import database", "ic_file_upload_24dp") { chooseImport() }
         ui.action(linearLayout, "Clear logs", "ic_delete_24dp", ui.dangerColor) { confirmClear() }
         refresh()
     }
@@ -312,6 +313,45 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
                 Utils.showToast(if (result.isSuccess) "Saved as Aliucord/${file.name}" else "Export failed", true)
             }
         }
+    }
+
+    /** MessageLogger's log is offered by itself while it's on this phone; otherwise it's always a file. */
+    private fun chooseImport() {
+        val other = LogImport.otherLogger(requireContext()) ?: return pickImport()
+        val app = requireContext().applicationContext
+        choose("Import from", arrayOf("MessageLogger plugin on this phone", "A database file")) {
+            if (it == 0) import { LogImport.copyOf(app, other) } else pickImport()
+        }
+    }
+
+    private fun pickImport() {
+        val app = requireContext().applicationContext
+        val opened = LogImport.pick(requireContext()) { uri -> import { LogImport.copyOf(app, uri) } }
+        if (!opened) Utils.showToast("No files app available")
+    }
+
+    private fun import(copy: () -> File) {
+        val log = log
+        if (log == null || !log.databaseReady) return Utils.showToast("The log is still opening")
+        Utils.showToast("Importing…")
+        log.import(copy) { result ->
+            val error = result.exceptionOrNull()
+            Utils.showToast(
+                result.getOrNull()?.let(::describeImport) ?: "Import failed: ${error?.message ?: "that file can't be read"}",
+                true,
+            )
+            refreshLogs()
+        }
+    }
+
+    private fun describeImport(result: ImportResult): String {
+        val parts = ArrayList<String>()
+        parts.add("Imported ${result.added} ${if (result.added == 1) "message" else "messages"}")
+        if (result.known > 0) parts.add("${result.known} already logged")
+        if (result.ignored > 0) parts.add("${result.ignored} left out by your filters")
+        if (result.unreadable > 0) parts.add("${result.unreadable} couldn't be read")
+        val kept = if (Prefs.persist(settings)) "" else ". They're kept until Discord restarts, like Keep logs says"
+        return parts.joinToString(", ") + kept
     }
 
     private fun confirmClear() {
