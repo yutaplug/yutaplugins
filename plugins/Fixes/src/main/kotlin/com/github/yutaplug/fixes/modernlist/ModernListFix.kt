@@ -463,11 +463,15 @@ internal class ModernListFix :
 
     private fun rowsOf(appBar: View): RecyclerView? = (appBar.parent as? View)?.findViewById(listId)
 
-    /** The line under the Events or Channels & Roles row: as wide as the header's, and closer to its row. */
+    /**
+     * The line under the Events or Channels & Roles row: as wide as the header's, and halfway between that row's text and
+     * the first channel's (12dp each side: the row above ends in 8dp of padding and a 4dp margin, the channel below
+     * starts with 8dp of padding).
+     */
     private fun alignLine(line: View) {
         val params = line.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val side = ThemeUi.dp(line.context, 16)
-        params.setMargins(side, ThemeUi.dp(line.context, 4), side, 0)
+        params.setMargins(side, 0, side, ThemeUi.dp(line.context, 4))
         line.layoutParams = params
     }
 

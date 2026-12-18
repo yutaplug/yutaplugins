@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.34"
+version = "1.2.35"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -10,6 +10,21 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.35
+        * Rules channel icon is back as its own Backport, so the book on a server's rules channel no longer needs Newer icons. Pick the new or the old book, or let it match Newer icons. If you had it on before 1.2.34, it comes back as you left it
+        * Newer icons: channels with threads keep their # in the channel list, like newer Discord, instead of showing the threads icon
+        * Newer forwarded messages: the "Forwarded" line has the forward arrow from the message menu and newer Discord's text size, and the bar beside a forward follows it when you swipe to reply
+        * Swipe to reply and edit: the line under a forward that says where it's from slides with the message, along with invites, gifts and other rows of the message, and swiping on one of those rows works too
+        * DM header profile: options for the avatar in DMs, the group icon, the status under the name and a new server icon in channels (off), with a preview of the header at the top of its options, where you can pick which kind of status its DM shows
+        * Collapsible settings: the Aliucord section folds too, also when its header looks different from Discord's
+        * GitHub updater: the update popup no longer shows on the login screen, it waits until you're logged in
+        * Hide top bar items: a new option, The whole bar, hides the bar above a chat completely so the messages start at the top, like the NoBurnIn plugin did
+        * Modern channel list: the line under the Channels & Roles and Events rows sits halfway between them and the channels below, instead of right on top of the first channel
+        * Square server icons: the small server icons in a closed folder are no longer round. Two new options, both on: "Servers in folders like newer Discord" shapes them to follow the folder's corners, and "Folders like newer Discord" gives folders newer Discord's corners, a bit squarer than before
+        * New in Essential, Username changes: fixes changing your username or email failing with a message asking you to update the app. It shows the captcha Discord asks for, like newer Discord
+        * New in Essential, Turning on 2FA: fixes turning on two-factor authentication failing with "You are unauthorized to perform this request". It confirms with the password you typed, like newer Discord, uses the longer and safer key Discord now asks for, and other errors show what Discord actually said
+        * New in Essential, Hold images for the message menu: holding an image, video, file or an embed's picture in chat opens the message's menu, like holding the rest of the message
+
         # 1.2.34
         * New in Essential, Names in system messages: tap a name in the messages about people joining a server, being added to or leaving a group, boosts, pins, threads and channel changes to open their profile. Tapping the rest of the message does what it did before
         * New Backport, Search preview: tapping a message in search shows the messages around it on a page of their own, like in newer Discord, so you don't lose your search. Scroll for more, and tap Jump to Message to open the channel. Replaces the SearchPreview plugin

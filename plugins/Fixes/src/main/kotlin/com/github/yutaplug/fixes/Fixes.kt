@@ -23,6 +23,8 @@ import com.github.yutaplug.fixes.dmheader.DmHeaderFix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
+import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
+import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
 import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
@@ -57,6 +59,7 @@ import com.github.yutaplug.fixes.ipv4first.IPv4FirstFix
 import com.github.yutaplug.fixes.keepchannelscroll.ChannelListScroll
 import com.github.yutaplug.fixes.layout.FixesShortcutFix
 import com.github.yutaplug.fixes.messageapps.MessageAppsFix
+import com.github.yutaplug.fixes.mediahold.MediaHoldFix
 import com.github.yutaplug.fixes.messagepress.MessagePressFix
 import com.github.yutaplug.fixes.discovery.ServerDiscoveryFix
 import com.github.yutaplug.fixes.superreactions.SuperReactionsFix
@@ -190,6 +193,7 @@ import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
 import com.github.yutaplug.fixes.alwaysanimate.AlwaysAnimateFix
 import com.github.yutaplug.fixes.newmember.NewMemberBadgeFix
 import com.github.yutaplug.fixes.onboarding.OnboardingFix
+import com.github.yutaplug.fixes.rulesicon.RulesIconFix
 import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
 import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
@@ -217,6 +221,7 @@ class Fixes : Plugin() {
         FirstUnreadFix(),
         ChatPositionFix(),
         MessagePressFix(),
+        MediaHoldFix(),
         StatusEmojiFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
@@ -243,6 +248,8 @@ class Fixes : Plugin() {
         NicknameWithoutNitro(),
         ServerSettingsLists(),
         DeleteServerFix(),
+        EnableTwoFactorFix(),
+        AccountChangesFix(),
         ServerHoldFix(),
         ServerRulesFix(),
         QrLoginFix(),
@@ -347,6 +354,7 @@ class Fixes : Plugin() {
         CallMuteBadgesFix(),
         DmHeaderFix(),
         OnboardingFix(),
+        RulesIconFix(),
         ModernListFix(),
         DiscoverableLabelFix(),
         CloneChannelFix(),

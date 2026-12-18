@@ -6,6 +6,7 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
+import com.discord.stores.StoreStream
 import com.discord.widgets.notice.NoticePopup
 import com.github.yutaplug.fixes.OpenActivities
 import java.lang.ref.WeakReference
@@ -124,6 +125,11 @@ internal object UpdatePopups {
         if (popup.attempts >= 5 || System.currentTimeMillis() - popup.queuedAt > 10 * 60_000L) {
             Updater.logger.info("Gave up on popup \"${popup.title}\" after ${popup.attempts} attempts")
             popups.pollFirst()
+            return
+        }
+        // Not over the login screens: waits until you're logged in, like Discord's own popups, which only show in the app.
+        if (!StoreStream.getAuthentication().isAuthed) {
+            stableFront = null
             return
         }
         val front = OpenActivities.front() as? FragmentActivity

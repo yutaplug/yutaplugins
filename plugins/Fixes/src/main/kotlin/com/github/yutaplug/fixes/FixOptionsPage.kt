@@ -21,6 +21,13 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
     /** Each value row, with how to read what it shows. */
     private val values = ArrayList<Pair<TextView, () -> String>>()
 
+    /** The fix's [Fix.optionsPreview], redrawn after each change. */
+    private var preview: View? = null
+
+    private fun refreshPreview() {
+        preview?.let { fix.refreshOptionsPreview(it) }
+    }
+
     override fun onViewBound(view: View) {
         super.onViewBound(view)
         setActionBarTitle(fix.title)
@@ -29,6 +36,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         fix.optionsPage = java.lang.ref.WeakReference(this)
         val context = linearLayout.context
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
+        preview = fix.optionsPreview(context)?.also { addView(it) }
 
         for (option in fix.fixOptions) {
             addView(
@@ -41,6 +49,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
                     setOnCheckedListener { checked ->
                         plugin.settings.setBool(option.key, checked)
                         if (fix.started) fix.onOptionChanged(option)
+                        refreshPreview()
                         plugin.refreshOptionRows()
                     }
                 },
@@ -120,6 +129,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
                     plugin.settings.setString(choice.key, value)
                     shown.text = choice.choices[which].first
                     if (fix.started) fix.onChoiceChanged(choice)
+                    refreshPreview()
                 }
             }
         }.show(manager, "FixesChoice")

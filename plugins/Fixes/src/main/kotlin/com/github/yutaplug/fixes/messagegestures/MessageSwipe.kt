@@ -10,6 +10,12 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.discord.models.message.Message
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
+import com.discord.widgets.chat.list.entries.GameInviteEntry
+import com.discord.widgets.chat.list.entries.GiftEntry
+import com.discord.widgets.chat.list.entries.GuildTemplateEntry
+import com.discord.widgets.chat.list.entries.InviteEntry
+import com.discord.widgets.chat.list.entries.SpotifyListenTogetherEntry
+import com.discord.widgets.chat.list.entries.StageInviteEntry
 import com.github.yutaplug.fixes.ThemeUi
 
 /**
@@ -174,11 +180,56 @@ internal class MessageSwipe(
         var i = 0
         while (i < list.childCount) {
             val child = list.getChildAt(i++)
-            if (messageOf(child)?.id == target.id) rows.add(child)
+            if (partOf(child, target.id)) rows.add(child)
         }
     }
 
-    private fun messageAt(x: Float, y: Float): Message? = list.findChildViewUnder(x, y)?.let { messageOf(it) }
+    /**
+     * Whether [child] is one of the rows of message [id]: those [messageOf] knows, the rows of invites, gifts and
+     * the like, which only keep the message's id, and Aliucord's row under a forward that opens the original (its
+     * key is its type and the message's id). They all slide together, or that row stayed behind.
+     */
+    private fun partOf(child: View, id: Long): Boolean = messageOf(child)?.id == id || otherRowOf(child) == id
+
+    /** The message id of a row [messageOf] doesn't know, from [partOf]'s list, or null. */
+    private fun otherRowOf(child: View): Long? {
+        val position = list.getChildAdapterPosition(child)
+        if (position == RecyclerView.NO_POSITION) return null
+        val adapter = list.adapter as? WidgetChatListAdapter ?: return null
+        val entry = try {
+            adapter.getItem(position)
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+        return when (entry) {
+            is InviteEntry -> entry.messageId
+            is GiftEntry -> entry.messageId
+            is GuildTemplateEntry -> entry.messageId
+            is GameInviteEntry -> entry.messageId
+            is StageInviteEntry -> entry.messageId
+            is SpotifyListenTogetherEntry -> entry.messageId
+            else -> {
+                if (entry.javaClass.name != FORWARD_SOURCE) return null
+                entry.key.substringAfter('-').toLongOrNull()
+            }
+        }
+    }
+
+    /**
+     * The message under the finger. A row that only keeps its message's id (a forward's footer, an invite) starts a
+     * swipe too, for the message it belongs to, found among the rows on screen.
+     */
+    private fun messageAt(x: Float, y: Float): Message? {
+        val child = list.findChildViewUnder(x, y) ?: return null
+        messageOf(child)?.let { return it }
+        val id = otherRowOf(child) ?: return null
+        var i = 0
+        while (i < list.childCount) {
+            val message = messageOf(list.getChildAt(i++))
+            if (message?.id == id) return message
+        }
+        return null
+    }
 
     private fun messageOf(child: View): Message? {
         val position = list.getChildAdapterPosition(child)
@@ -207,7 +258,24 @@ internal class MessageSwipe(
     }
 
     private fun slideBack() {
-        for (row in rows) row.animate().translationX(0f).setDuration(SLIDE_BACK_MS).start()
+        // Moving a row only redraws the row, so the list is redrawn with it, for what the list draws beside the message
+        // (a forward's bar). One row is enough to do it; the listener is taken off again at the end.
+        var first = true
+        for (row in rows) {
+            val slide = row.animate().translationX(0f).setDuration(SLIDE_BACK_MS)
+            if (first) {
+                val owner = list
+                slide.setUpdateListener { owner.invalidate() }
+                slide.withEndAction {
+                    row.animate().setUpdateListener(null)
+                    owner.invalidate()
+                }
+                first = false
+            } else {
+                slide.setUpdateListener(null)
+            }
+            slide.start()
+        }
         rows.clear()
         list.invalidate()
     }
@@ -224,5 +292,8 @@ internal class MessageSwipe(
 
     private companion object {
         const val SLIDE_BACK_MS = 150L
+
+        /** Aliucord's row under a forward that says where it's from and opens the original. */
+        const val FORWARD_SOURCE = "com.aliucord.coreplugins.forwardedmessages.ForwardSourceChatEntry"
     }
 }
