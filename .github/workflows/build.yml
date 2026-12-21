@@ -4,12 +4,18 @@ on:
   workflow_dispatch:
   pull_request:
     paths-ignore:
+      - AGENTS.md
       - CLAUDE.md
+      - PLAN.md
+      - docs/agents/**
   push:
     branches-ignore:
       - main
     paths-ignore:
+      - AGENTS.md
       - CLAUDE.md
+      - PLAN.md
+      - docs/agents/**
 
 jobs:
   build:

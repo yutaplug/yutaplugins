@@ -10,7 +10,10 @@ on:
     branches:
       - main
     paths-ignore:
+      - AGENTS.md
       - CLAUDE.md
+      - PLAN.md
+      - docs/agents/**
 
 permissions:
   contents: write
