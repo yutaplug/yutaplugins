@@ -27,6 +27,7 @@ import com.discord.widgets.settings.WidgetSettings
 import com.google.gson.Gson
 import com.google.gson.JsonElement
 import com.google.gson.stream.JsonReader
+import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONObject
 import java.io.StringReader
 import java.lang.ref.WeakReference
@@ -87,34 +88,38 @@ class CustomTypingIndicator : Plugin() {
     private fun patchTypingBar() {
         val holder = WidgetChatOverlay.TypingIndicatorViewHolder::class.java
         val bindingField = holder.getDeclaredField("binding").apply { isAccessible = true }
+        // After-hooks run lowest priority first, and in a random order at the same one. A phrase replaces the whole
+        // text, so set it before other plugins (like RoleColorEverywhere) color the names in it.
         patcher.patch(
             holder,
             "configureTyping",
             arrayOf(ChatTypingModel.Typing::class.java),
-            Hook { frame ->
-                val binding = bindingField.get(frame.thisObject) as WidgetChatOverlayBinding
-                val typing = frame.args[0] as ChatTypingModel.Typing
-                if (bars.none { it.get() === binding }) {
-                    bars.removeAll { it.get() == null }
-                    bars += WeakReference(binding)
-                }
-                val name = typing.typingUsers.singleOrNull()
-                val showStyles = settings.getBool(KEY_SHOW_OTHERS, true)
-                try {
-                    render(binding.c, binding.d, binding.g, name?.takeIf { showStyles }?.let { soleTyperStyle() }, name)
-                } catch (error: Throwable) {
-                    logger.error("Failed to show custom typing indicator", error)
-                }
-                try {
-                    val ids = if (typing.typingUsers.isEmpty()) emptySet() else channelTypers()
-                    TypingNames.decorate(
-                        binding.g,
-                        ids,
-                        settings.getBool(KEY_SHOW_AVATARS, false),
-                        settings.getBool(KEY_CLICKABLE_PROFILES, false),
-                    )
-                } catch (error: Throwable) {
-                    logger.error("Failed to add avatars or profile links to the typing bar", error)
+            object : XC_MethodHook(PRIORITY_LOWEST) {
+                override fun afterHookedMethod(frame: MethodHookParam) {
+                    val binding = bindingField.get(frame.thisObject) as WidgetChatOverlayBinding
+                    val typing = frame.args[0] as ChatTypingModel.Typing
+                    if (bars.none { it.get() === binding }) {
+                        bars.removeAll { it.get() == null }
+                        bars += WeakReference(binding)
+                    }
+                    val name = typing.typingUsers.singleOrNull()
+                    val showStyles = settings.getBool(KEY_SHOW_OTHERS, true)
+                    try {
+                        render(binding.c, binding.d, binding.g, name?.takeIf { showStyles }?.let { soleTyperStyle() }, name)
+                    } catch (error: Throwable) {
+                        logger.error("Failed to show custom typing indicator", error)
+                    }
+                    try {
+                        val ids = if (typing.typingUsers.isEmpty()) emptySet() else channelTypers()
+                        TypingNames.decorate(
+                            binding.g,
+                            ids,
+                            settings.getBool(KEY_SHOW_AVATARS, false),
+                            settings.getBool(KEY_CLICKABLE_PROFILES, false),
+                        )
+                    } catch (error: Throwable) {
+                        logger.error("Failed to add avatars or profile links to the typing bar", error)
+                    }
                 }
             },
         )

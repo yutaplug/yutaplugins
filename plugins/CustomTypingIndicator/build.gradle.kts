@@ -1,8 +1,11 @@
-version = "1.0.4"
+version = "1.0.5"
 description = "Backports Discord's custom typing indicators: see other people's emojis and phrases in the typing bar, and pick your own."
 aliucord {
     changelog.set(
         """
+        # 1.0.5
+        * Role colors from RoleColorEverywhere no longer go missing in the typing bar when someone has a custom phrase
+
         # 1.0.4
         * Add an option to turn off other people's custom typing indicators in the typing bar (on by default)
 
