@@ -272,6 +272,7 @@ Discord's own in-app message notifications go through `enqueue` with the default
   - When the code was made by another person, remove every indicator that it was theirs (`author`, "ported from" comments, credits in changelogs or descriptions).
   - "Rewrite" about text (a description, changelog entry, website section, commit message) only means rewording it.
 - When adding a feature to the `Fixes` plugin that already exists as a standalone plugin (in this repo or elsewhere), write it completely from scratch. Don't keep its features or settings, forget the existing plugin, and never look at its code or use it as a reference at all. Design and write the feature fully from scratch, from Discord's docs and 126.21's own code. The only tie to it is the replacement: name the plugin in the fix's `id` or `alsoReplaces`, so users who have it are offered to disable it. Don't import its settings (`importLegacySettings`).
+- When a Fixes feature replaces a plugin from this repo (its `id` or `alsoReplaces`), always delete that plugin's folder under `plugins/` in the same release, without asking, and take it out of `README.md` and the website's plugin sections. Say so in the release's commit message ("remove IRC and QuickDownload"). Do it at the bump, not before, so the plugin stays available until its replacement is out. Before a bump, check every plugin the release replaces against the folders in `plugins/`.
 
 ## Changelogs, betas, bumps and releases
 
