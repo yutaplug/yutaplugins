@@ -231,6 +231,10 @@ internal object FixAges {
             "EditMessagesLocally", "GroupIcons", "ChannelFlash", "UnreadWhileAway", "ReadOnSend",
             "NotificationText", "SearchKept", "ReplyEdits", "DmListTop", "ThemeSchedule", "LetMeRead", "IRC",
         ),
+        // 1.2.37
+        listOf(
+            "ModernMessageMenu", "ModernChatBox", "ModernChannelMenu", "ChannelMenu", "CopyLinks", "CopyToast",
+        ),
     )
 
     private val places = HashMap<String, Int>().apply {

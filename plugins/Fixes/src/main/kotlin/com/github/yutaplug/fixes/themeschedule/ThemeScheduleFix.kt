@@ -118,6 +118,11 @@ internal class ThemeScheduleFix :
         if (active != null) settings.setString(USUAL_KEY, legacy)
     }
 
+    /** The user's own gradient changed: while it's the scheduled one showing, that's the new one from now on. */
+    fun gradientChanged() {
+        if (active?.value == ScheduledTheme.OWN_GRADIENT) active = theme()
+    }
+
     /** Says that a theme picked now shows later, if a scheduled one is showing. */
     fun tellPicked(): Boolean {
         val theme = active ?: return false
@@ -127,7 +132,8 @@ internal class ThemeScheduleFix :
 
     // region time
 
-    private fun theme(): ScheduledTheme = ScheduledTheme.byValue(settings.getString(THEME_KEY, ScheduledTheme.ONYX.value))
+    private fun theme(): ScheduledTheme = 
+        ScheduledTheme.byValue(settings.getString(THEME_KEY, ScheduledTheme.ONYX.value), plugin.newThemes.own())
 
     private fun period() = DayPeriod(settings.getInt(FROM_KEY, 0), settings.getInt(UNTIL_KEY, 7 * 60))
 
@@ -271,7 +277,7 @@ internal class ThemeScheduleFix :
     // region options
 
     private fun choices(): List<ScheduledTheme> =
-        if (plugin.isFixActive(plugin.newThemes)) ScheduledTheme.ALL else ScheduledTheme.OWN
+        if (plugin.isFixActive(plugin.newThemes)) ScheduledTheme.all(plugin.newThemes.own()) else ScheduledTheme.OWN
 
     /** What [theme] is called; one of New themes' while that's off is shown as the one of Discord's it becomes. */
     private fun labelOf(theme: ScheduledTheme): String {

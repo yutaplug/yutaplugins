@@ -18,6 +18,7 @@ import com.aliucord.views.Button
 import com.discord.models.message.Message
 import com.discord.models.user.CoreUser
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 import com.google.android.material.button.MaterialButton
 import com.lytefast.flexinput.R
 
@@ -111,7 +112,7 @@ internal class RawMessagePage(private val message: Message) : SettingsPage() {
             if (copy() == false) {
                 Utils.showToast("Still loading")
             } else {
-                Utils.showToast("Copied $label")
+                CopiedMessage.show("Copied $label")
             }
         }
         return button

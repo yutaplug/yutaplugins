@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 
 /** Where a finished log text goes: the share sheet, a file in Downloads, or the clipboard. Secrets are hidden first. */
 internal object LogOutput {
@@ -37,7 +38,11 @@ internal object LogOutput {
             while (true) {
                 try {
                     clipboard.setPrimaryClip(ClipData.newPlainText(label, text.substring(text.length - size)))
-                    Utils.showToast(if (size == text.length) "Copied" else "Copied the newest part (all of it is too big for the clipboard)")
+                    if (size == text.length) {
+                        CopiedMessage.show("Copied")
+                    } else {
+                        Utils.showToast("Copied the newest part (all of it is too big for the clipboard)")
+                    }
                     return@produce
                 } catch (e: Throwable) {
                     if (size <= CLIPBOARD_SMALLEST) throw e
@@ -52,7 +57,7 @@ internal object LogOutput {
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText("Log entry", LogSecrets.hide(record.text())))
-            Utils.showToast("Copied")
+            CopiedMessage.show("Copied")
         } catch (e: Throwable) {
             Utils.showToast("Couldn't copy it: ${e.message ?: e.javaClass.simpleName}", true)
         }

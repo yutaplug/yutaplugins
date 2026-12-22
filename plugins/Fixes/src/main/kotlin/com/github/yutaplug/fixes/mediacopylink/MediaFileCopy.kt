@@ -3,13 +3,13 @@ package com.github.yutaplug.fixes.mediacopylink
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.FileProvider
 import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 import java.io.File
 import java.io.FileOutputStream
 
@@ -47,8 +47,7 @@ internal object MediaFileCopy {
                     val uri = FileProvider.getUriForFile(context, context.packageName + ".file-provider", result)
                     val clip = ClipData.newUri(context.contentResolver, result.name, uri)
                     (context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(clip)
-                    // Android 13 and later show their own message when something is copied.
-                    if (Build.VERSION.SDK_INT < 33) Utils.showToast("Copied to clipboard")
+                    CopiedMessage.show("Copied to clipboard")
                 } catch (e: Throwable) {
                     logger.error("Couldn't put the media on the clipboard", e)
                     Utils.showToast("Couldn't copy this media")

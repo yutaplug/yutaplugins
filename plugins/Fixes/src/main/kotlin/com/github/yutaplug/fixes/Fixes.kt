@@ -25,6 +25,7 @@ import com.github.yutaplug.fixes.dmheader.DmHeaderFix
 import com.github.yutaplug.fixes.dmlist.DmListTopFix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
+import com.github.yutaplug.fixes.copytoast.CopyToastFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
 import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
 import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
@@ -117,7 +118,10 @@ import com.github.yutaplug.fixes.messagelink.InAppLinks
 import com.github.yutaplug.fixes.localedits.LocalEditsFix
 import com.github.yutaplug.fixes.memberlookup.MemberLookupFix
 import com.github.yutaplug.fixes.messagelinkcopy.CopyLinkFix
+import com.github.yutaplug.fixes.messagemenu.MenuFix
 import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
+import com.github.yutaplug.fixes.channelmenu.ChannelLinkFix
+import com.github.yutaplug.fixes.channelmenu.ChannelMenuFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
 import com.github.yutaplug.fixes.themeschedule.ThemeScheduleFix
 import com.github.yutaplug.fixes.themeshortcut.ThemeShortcutFix
@@ -213,6 +217,9 @@ import com.github.yutaplug.fixes.onboarding.OnboardingFix
 import com.github.yutaplug.fixes.rulesicon.RulesIconFix
 import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
 import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
+import com.github.yutaplug.fixes.modernlayout.ModernChannelMenuFix
+import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
+import com.github.yutaplug.fixes.modernlayout.ModernMessageMenuFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
@@ -300,6 +307,8 @@ class Fixes : Plugin() {
         ReplyEditsFix(),
         CopyRawFix(),
         CopyLinkFix(),
+        ChannelLinkFix(),
+        CopyToastFix(),
         PluginBrowserFix(),
         PluginInstallFix(),
         ThemeShortcutFix(),
@@ -384,7 +393,6 @@ class Fixes : Plugin() {
         DmHeaderFix(),
         OnboardingFix(),
         RulesIconFix(),
-        ModernListFix(),
         DiscoverableLabelFix(),
         CloneChannelFix(),
         SearchFiltersFix(),
@@ -452,11 +460,20 @@ class Fixes : Plugin() {
         HideChatScrollbarFix(),
     )
 
+    /** Newer Discord's look for parts of the app, one fix per part: behind one "Modern layout" row on the Layout tab. */
+    private val modern: List<Fix> = listOf(
+        ModernListFix(),
+        ModernChatBoxFix(),
+        ModernMessageMenuFix(),
+        ModernChannelMenuFix(),
+    )
+
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
-    private val layout: List<Fix> = hiding + listOf(
+    private val layout: List<Fix> = hiding + modern + listOf(
         ReactionsSheetFix(),
         FixesShortcutFix(),
         BiggerMediaPickerFix(),
+        ChannelMenuFix(),
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
@@ -493,6 +510,7 @@ class Fixes : Plugin() {
         for (fix in other) fix.category = Category.OTHER
         for (fix in layout) fix.category = Category.LAYOUT
         for (fix in hiding) fix.group = FixGroup.HIDE
+        for (fix in modern) fix.group = FixGroup.MODERN
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 
@@ -513,7 +531,7 @@ class Fixes : Plugin() {
         copyMediaMerged()
         ImageLoadLog.patch(patcher)
         GuildListDrag.patch(patcher)
-        for (fix in fixes) if (fix is MessageMenuFix) fix.watchRows(patcher)
+        for (fix in fixes) if (fix is MenuFix) fix.watchRows(patcher)
         RestartBar.patch(patcher)
         followConflicts()
 

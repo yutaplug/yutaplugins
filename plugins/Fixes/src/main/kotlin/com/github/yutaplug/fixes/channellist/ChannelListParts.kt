@@ -70,15 +70,13 @@ internal object ChannelListParts {
         val red = ContextCompat.getColor(row.context, Utils.getResId("status_red", "color"))
         if (danger) row.setTextColor(red) else row.setTextColor(normal)
         val drawable = Utils.getResId(icon, "drawable").takeIf { it != 0 }?.let { ContextCompat.getDrawable(row.context, it) }?.mutate()
-        drawable?.setTint(
-            when {
-                danger -> red
-                StoreStream.getUserSettingsSystem().theme == "light" -> 0x994F545C.toInt()
-                else -> 0x99FFFFFF.toInt()
-            },
-        )
+        drawable?.setTint(if (danger) red else iconColor())
         row.setCompoundDrawablesRelativeWithIntrinsicBounds(drawable, null, null, null)
     }
+
+    /** The color of the sheet's own icons. */
+    fun iconColor(): Int =
+        if (StoreStream.getUserSettingsSystem().theme == "light") 0x994F545C.toInt() else 0x99FFFFFF.toInt()
 
     /** The screen [context] belongs to (views' contexts are often wrapped), for showing dialogs on it. */
     fun activityOf(context: Context): androidx.fragment.app.FragmentActivity? {

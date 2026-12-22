@@ -67,6 +67,12 @@ internal object LookTables {
             val id = Utils.getResId(SPOILER_ATTR, "attr")
             if (id != 0) items.add(id to table.color(cover)) else logger.warn("No attribute $SPOILER_ATTR")
         }
+        val previewCover = look.spoilerPreviewCover()
+        if (previewCover != null && !look.leavesAttr(SPOILER_PREVIEW_ATTR)) {
+            val id = Utils.getResId(SPOILER_PREVIEW_ATTR, "attr")
+            val color = Utils.getResId(previewCover, "color")
+            if (id != 0 && color != 0) items.add(id to table.reference(color)) else logger.warn("No attribute $SPOILER_PREVIEW_ATTR")
+        }
         table.putStyle(style, "fixes_new_themes", items)
         return table.toBytes()
     }

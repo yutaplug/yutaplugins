@@ -17,7 +17,9 @@ import com.discord.utilities.textprocessing.node.EditedMessageNode
 import com.discord.utilities.textprocessing.node.UrlNode
 import com.discord.utilities.textprocessing.node.ZeroSpaceWidthNode
 import com.facebook.drawee.span.DraweeSpanStringBuilder
+import com.aliucord.Utils
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.serverlinks.GuideProgress
 import com.github.yutaplug.fixes.serverlinks.ServerLinkIcons
 import java.io.File
@@ -48,6 +50,13 @@ internal class ModernMarkdown :
     private val chatTextBuilder by lazy {
         ChatTextView::class.java.getDeclaredField("mDraweeStringBuilder").apply { isAccessible = true }
     }
+
+    override val fixActions
+        get() = listOf(
+            FixAction("Markdown appearance", "How Markdown looks in chat.", isPage = true) {
+                Utils.openPageWithProxy(it, MarkdownPage(settings, this))
+            },
+        )
 
     override fun start(context: Context) {
         val mentions = GameMentions(File(context.cacheDir, "MarkdownFix-games")) { refresh() }

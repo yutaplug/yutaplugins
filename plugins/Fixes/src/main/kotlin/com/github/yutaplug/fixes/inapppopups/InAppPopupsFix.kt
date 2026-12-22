@@ -6,9 +6,11 @@ import android.os.Looper
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.models.guild.Guild
 import com.discord.models.member.GuildMember
 import com.discord.models.message.Message
 import com.discord.stores.StoreStream
+import com.discord.utilities.icon.IconUtils
 import com.discord.widgets.notice.NoticePopup
 import com.discord.widgets.notice.NoticePopupChannel
 import com.github.yutaplug.fixes.Fix
@@ -27,6 +29,10 @@ import java.util.concurrent.ConcurrentHashMap
  * the one handling the message. That copy is only renewed once the message is fully handled, so when the popup is
  * quicker, someone whose member data only came with this message shows with their username instead of their server
  * nickname. The names are looked up in the live members instead.
+ *
+ * A message in a voice or stage channel's chat gets no picture: Discord uses the server's icon only for the channel
+ * types it counts as text, and asks for the channel's own icon (which only group DMs have) for the others. The popup
+ * then keeps its placeholder, a default profile picture. Those get the server's icon too.
  */
 internal class InAppPopupsFix :
     Fix(
@@ -34,7 +40,7 @@ internal class InAppPopupsFix :
         "In-app notifications",
         "Fixes the notifications shown at the top of the screen while you use the app: tapping one opens the " +
             "message, they no longer close right away with Battery saver or animations turned off, and people always " +
-            "show with their server nickname.",
+            "show with their server nickname. Messages from the chat of a voice or stage channel show the server's icon.",
     ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -57,6 +63,7 @@ internal class InAppPopupsFix :
 
     override fun start(context: Context) {
         patchNames()
+        patchServerIcon()
         patcher.patch(
             NoticePopup::class.java.getDeclaredMethod(
                 "enqueue",
@@ -112,6 +119,30 @@ internal class InAppPopupsFix :
         )
     }
 
+    /** Gives a server message's popup that got no picture the server's icon, as text channels have. */
+    private fun patchServerIcon() {
+        patcher.patch(
+            NoticePopupChannel::class.java.declaredMethods.single { it.name == "createModel" },
+            Hook { call ->
+                val model = call.result as? NoticePopupChannel.Model ?: return@Hook
+                if (model.noticeIconUrl != null) return@Hook
+                val guild = call.args[GUILD_ARG] as? Guild ?: return@Hook
+                call.result = NoticePopupChannel.Model(
+                    model.noticeTitle,
+                    model.noticeSubtitle,
+                    model.noticeBody,
+                    IconUtils.getForGuild(guild, IconUtils.DEFAULT_ICON_BLURPLE),
+                    model.noticeBodyBackgroundDrawable,
+                    model.noticeBodyImageUrl,
+                    model.noticeBodyImageDrawable,
+                    model.noticeIconTopRight,
+                    model.onClickTopRightIcon,
+                    model.noticeStickers,
+                )
+            },
+        )
+    }
+
     override fun stop(context: Context) {
         main.removeCallbacks(close)
         showing = null
@@ -122,8 +153,9 @@ internal class InAppPopupsFix :
         /** enqueue's auto-close period in seconds (null: stays until dismissed). */
         const val PERIOD_ARG = 11
 
-        /** createModel's message, and the server's members by user id. */
+        /** createModel's message, its server (null in DMs), and the server's members by user id. */
         const val MESSAGE_ARG = 1
+        const val GUILD_ARG = 2
         const val MEMBERS_ARG = 4
     }
 }

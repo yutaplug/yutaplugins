@@ -50,11 +50,20 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
     }
 
     /** The fixed64 in field [number] (little-endian), or null. */
-    fun fixed64(number: Int): Long? = last(number, FIXED64)?.let { field ->
-        var value = 0L
-        var i = 7
-        while (i >= 0) value = (value shl 8) or (field.value[i--].toLong() and 0xFF)
-        value
+    fun fixed64(number: Int): Long? = last(number, FIXED64)?.let { littleEndian(it.value, 0) }
+
+    /** Every fixed64 in field [number], in order: a repeated field, packed or not. */
+    fun fixed64s(number: Int): List<Long> {
+        val out = ArrayList<Long>()
+        for (field in fields) {
+            if (field.number != number || (field.wireType != FIXED64 && field.wireType != LENGTH)) continue
+            var start = 0
+            while (start + 8 <= field.value.size) {
+                out.add(littleEndian(field.value, start))
+                start += 8
+            }
+        }
+        return out
     }
 
     /** This message with every field [number] taken out and [field] (whole encoded fields) added at the end. */
@@ -151,6 +160,24 @@ internal class ProtoMessage private constructor(private val fields: List<Field>)
             val body = ByteArrayOutputStream()
             for (value in values) body.write(encode(value))
             return nested(number, body.toByteArray())
+        }
+
+        /** A whole packed repeated fixed64 field (nothing when [values] is empty). */
+        fun packedFixed64(number: Int, values: List<Long>): ByteArray {
+            if (values.isEmpty()) return ByteArray(0)
+            val body = ByteArrayOutputStream()
+            for (value in values) {
+                var i = 0
+                while (i < 8) body.write((value ushr (8 * i++)).toInt())
+            }
+            return nested(number, body.toByteArray())
+        }
+
+        private fun littleEndian(bytes: ByteArray, start: Int): Long {
+            var value = 0L
+            var i = 7
+            while (i >= 0) value = (value shl 8) or (bytes[start + i--].toLong() and 0xFF)
+            return value
         }
 
         private fun fieldsOf(bytes: ByteArray): List<Field> {

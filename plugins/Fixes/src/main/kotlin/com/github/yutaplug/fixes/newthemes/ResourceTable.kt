@@ -21,7 +21,7 @@ internal class ResourceTable(
     private val packageName: String,
     private val sdkVersion: Int = 0,
 ) {
-    /** A value: [type] is `Res_value`'s data type ([COLOR] or [STRING]), [data] the color or the string's index. */
+    /** A value: [type] is `Res_value`'s data type ([COLOR], [REFERENCE] or [STRING]), [data] the color, resource id or string's index. */
     class Value(val type: Int, val data: Int)
 
     private class Entry(val index: Int, val key: String, val value: Value?, val bag: List<Pair<Int, Value>>?)
@@ -32,6 +32,9 @@ internal class ResourceTable(
     private val strings = ArrayList<String>()
 
     fun color(argb: Int) = Value(COLOR, argb)
+
+    /** A reference to the app's resource [id], for what's looked up as a resource and not only as a color. */
+    fun reference(id: Int) = Value(REFERENCE, id)
 
     /** A string value, kept in the table's own string pool. */
     fun string(text: String): Value {
@@ -226,6 +229,7 @@ internal class ResourceTable(
 
     companion object {
         const val COLOR = 0x1c // TYPE_INT_COLOR_ARGB8
+        const val REFERENCE = 0x01
         const val STRING = 0x03
 
         private const val TABLE_CHUNK: Short = 0x0002

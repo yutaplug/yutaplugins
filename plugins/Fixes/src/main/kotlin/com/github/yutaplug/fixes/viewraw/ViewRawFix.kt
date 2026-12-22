@@ -12,6 +12,7 @@ import com.aliucord.patcher.Hook
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 
 /**
  * "Copy Raw" and "View Raw" rows in the message long-press menu, each with an option to hide it. View Raw opens
@@ -73,7 +74,7 @@ internal class ViewRawFix :
         copyRow?.visibility = if (isOptionOn(copyOption) && text.isNotEmpty()) View.VISIBLE else View.GONE
         copyRow?.setOnClickListener {
             Utils.setClipboard("Message", text)
-            Utils.showToast("Copied raw text")
+            CopiedMessage.show("Copied raw text")
             menu.dismiss()
         }
 

@@ -64,6 +64,7 @@ internal class CustomTheme(
             "colorSurface" to Source("primary_dark_800", "white"),
             "colorPrimaryDark" to Source("primary_660", "primary_light_200", "primary_800"),
             SPOILER_ATTR to Source("primary_700", "primary_300"),
+            SPOILER_PREVIEW_ATTR to Source("primary_600", "primary_300"),
             "colorInteractiveMuted" to Source("primary_dark_500", "primary_light_300"),
         )
 

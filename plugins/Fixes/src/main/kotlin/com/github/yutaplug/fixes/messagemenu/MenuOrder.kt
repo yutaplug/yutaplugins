@@ -1,6 +1,6 @@
 package com.github.yutaplug.fixes.messagemenu
 
-/** Where a row of the message menu goes, and what putting it there is called. */
+/** Where a row of a menu goes, and what putting it there is called. */
 internal enum class Place(val title: String, val action: String) {
     MENU("In the menu", "Show in the menu"),
     MORE("Behind Show more", "Put behind Show more"),
@@ -39,5 +39,56 @@ internal object MenuOrder {
             ranks.add(if (key == null) ranks.lastOrNull() ?: -1 else rank[key] ?: order.size)
         }
         return positions.sortedBy { ranks[it] }
+    }
+
+    /**
+     * The card to show each of a menu's rows on, given the cards they belong to ([own], from the top) in the user's
+     * order. As many rows as possible stay on their own card, with the cards in their usual order; a row moved away from
+     * its card is on the one it was put in, so an order never splits a card in two.
+     */
+    fun cardsOf(own: List<Int>): List<Int> {
+        val size = own.size
+        // The longest run of rows whose cards only go down: how long it is up to each row, and the row before it there.
+        val length = IntArray(size)
+        val before = IntArray(size)
+        var last = -1
+        var i = 0
+        while (i < size) {
+            length[i] = 1
+            before[i] = -1
+            var j = 0
+            while (j < i) {
+                if (own[j] <= own[i] && length[j] + 1 > length[i]) {
+                    length[i] = length[j] + 1
+                    before[i] = j
+                }
+                j++
+            }
+            if (last < 0 || length[i] > length[last]) last = i
+            i++
+        }
+        val stays = BooleanArray(size)
+        while (last >= 0) {
+            stays[last] = true
+            last = before[last]
+        }
+        // Moved above the first card: on that one.
+        var card = 0
+        i = 0
+        while (i < size) {
+            if (stays[i]) {
+                card = own[i]
+                break
+            }
+            i++
+        }
+        val cards = ArrayList<Int>(size)
+        i = 0
+        while (i < size) {
+            if (stays[i]) card = own[i]
+            cards.add(card)
+            i++
+        }
+        return cards
     }
 }

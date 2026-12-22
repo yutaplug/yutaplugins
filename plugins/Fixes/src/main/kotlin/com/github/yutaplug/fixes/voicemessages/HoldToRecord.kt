@@ -20,6 +20,7 @@ import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import com.github.yutaplug.fixes.modernlayout.ChatBoxCard
 import com.lytefast.flexinput.R
 
 /**
@@ -138,6 +139,9 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
         private val leftVisibility = leftButtons?.visibility ?: View.VISIBLE
         private var over = false
 
+        /** With Modern chat box its text is hidden instead of covered: the card under this is see-through. */
+        private val faded: View? = if (ChatBoxCard.of(bar) != null) input else null
+
         private val tick = object : Runnable {
             override fun run() {
                 if (over) return
@@ -159,7 +163,9 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
             overlay = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
-                Utils.getResId("drawable_flex_input_bg", "drawable").takeIf { it != 0 }?.let { setBackgroundResource(it) }
+                if (faded == null) {
+                    Utils.getResId("drawable_flex_input_bg", "drawable").takeIf { it != 0 }?.let { setBackgroundResource(it) }
+                }
                 setPaddingRelative(ThemeUi.dp(context, 16), 0, ThemeUi.dp(context, 16), 0)
                 // Only shows: the held button keeps the gesture.
                 isClickable = false
@@ -188,6 +194,7 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
                 },
             )
             if (leftVisibility == View.VISIBLE) leftButtons?.visibility = View.INVISIBLE
+            faded?.alpha = 0f
             main.post(tick)
         }
 
@@ -211,6 +218,7 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
             main.removeCallbacks(tick)
             (overlay.parent as? ViewGroup)?.removeView(overlay)
             leftButtons?.visibility = leftVisibility
+            faded?.alpha = 1f
             if (!send) {
                 Utils.threadPool.execute { recorder.cancel() }
                 return

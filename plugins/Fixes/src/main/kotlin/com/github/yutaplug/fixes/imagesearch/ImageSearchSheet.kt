@@ -17,6 +17,7 @@ import com.discord.utilities.images.MGImages
 import com.discord.utilities.uri.UriHandler
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 
 /** An image that can be searched: its address, a name for it, and a smaller address to show it with. */
 internal class SearchableImage(val url: String, val name: String, val previewUrl: String = url)
@@ -375,7 +376,7 @@ internal class ImageSearchSheet(
     private fun copy(context: Context, url: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
         clipboard.setPrimaryClip(ClipData.newPlainText("Link", url))
-        Utils.showToast("Copied link")
+        CopiedMessage.show("Copied link")
     }
 
     // endregion

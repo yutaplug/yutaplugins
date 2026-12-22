@@ -23,6 +23,7 @@ Already built and released.
 - [ ] **Voice changer sheet** (`voice/VoiceChangerSheet`): a look at it.
 - [ ] **Custom emojis in your status** (`customstatus/StatusEmojiFix`): toxy to confirm it works.
 - [ ] **Compact messages** (`compactmessages/`, replaces `IRC`): a look at it, with forwards, replies, long names, big emojis and system messages, and with profile pictures on and off.
+- [ ] **Modern layout** (`modernlayout/`, `channelmenu/`): a look at Modern channel menu on channels, categories and DMs, sorting it and the message menu with the modern look on and off, and Unfollow Channel Category in a server with onboarding.
 
 ## To build
 

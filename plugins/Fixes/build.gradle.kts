@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.36"
+version = "1.2.37"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,22 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.37
+        * New in Layout, Modern layout: gives parts of the app the look of newer Discord, each with its own switch. It's experimental for now. Modern channel list is there now too, and keeps your settings
+        * New in Modern layout, Modern message menu: the options in the menu from holding a message are on rounded cards, with the ones that delete or report in red at the bottom, and bigger emojis to react with. With "React to messages" on in Tap tap, it also shows the emoji a double tap reacts with, and tapping that picks another one. It works with options from Fixes and other plugins, and with Message menu: sort the options there while it's on, and the cards follow your order
+        * New in Modern layout, Modern channel menu: the menu from holding a channel, a category or a DM has its options grouped on rounded cards, with newer Discord's icons and names
+        * New in Layout, Channel menu: hide the options you don't use in the menu from holding a channel, a category or a DM, drag the others into the order you want, put the ones you rarely need behind "Show more", and pick how many show before you swipe the menu up. It works with options from Fixes and other plugins, with or without Modern channel menu
+        * New in Essential, Copy channel link: adds Copy Link to the menu from holding a channel. Before, only voice channels had it, with Voice channel menu on. Replaces the CopyLinks plugin
+        * New in Essential, Copied message: fixes "Copied to clipboard" showing twice on Android 13 and newer, like after holding the text of an embed, where Android shows it too
+        * Onboarding and Browse Channels: holding a channel shows Unfollow Channel Category, or Add to or Remove from Channel List, in servers where you picked which channels to see. Categories have it too. Unfollowing a channel also unpins it, like in newer Discord
+        * New in Modern layout, Modern chat box: the chat box is one rounded card with its buttons inside, and the + stays while you type. It works with the Apps, voice message and silent typing buttons
+        * Fixes' settings: options with settings of their own have a cog after their switch that opens them, instead of a second row under it, so the lists are shorter. The voice changer is behind the cog of its option too
+        * New themes: make your own gradient theme. "Custom gradient" under the Nitro themes on the Appearance page lets you pick up to 5 colors, their direction and intensity, and a light or dark theme, with a preview. Colors that are too bright or too dark for the text are adjusted, so it stays readable. With Nitro it's synced with the custom theme of newer Discord, and without it, it stays on this device. Scheduled theme can use it too
+        * New themes: hidden spoilers can be seen in the Onyx theme, instead of being black on black until you tap them
+        * Synced favorites and recents: favorite stickers, synced with your account. They come first in the sticker picker, in their own Favorites category. Hold a sticker in the picker, or tap one in the chat, to add it to your favorites or remove it
+        * In-app notifications: messages from the chat of a voice or stage channel show the server's icon, instead of a default profile picture
+        * Paste stickers: fixes stickers sometimes not sending with "Cannot send an empty message", or being left out of your message, when a plugin that changes how messages are sent is on, like AnonymousFiles
+
         # 1.2.36
         * New in Layout, Message menu: hide the options you don't use in the menu from holding a message, drag the others into the order you want, and put the ones you rarely need behind "Show more". It also has newer Discord's Message and Mention, hidden until you add them, and you can pick how many options show before you swipe the menu up. Works with options added by Fixes and other plugins too, and replaces the HideMessageChatActions plugin
         * New in Layout, Download button on media: a download button on images, videos and GIFs in chat, so you don't have to open them first. Works on media groups and bot messages too. Its options pick what shows it: images, videos, GIFs, and images or videos in embeds. Replaces the QuickDownload plugin

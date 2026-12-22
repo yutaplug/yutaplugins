@@ -59,7 +59,8 @@ internal enum class BaseTheme(
 /**
  * A Nitro theme (`background_gradient_preset_id`): a gradient drawn behind the app, light or dark, as newer Discord
  * defines it. [stops] are fractions along the gradient line, [angle] is in CSS degrees (0 up, turning clockwise), and
- * [midpoint] is where along the line its middle color is taken, for surfaces that can't show the gradient.
+ * [midpoint] is where along the line its middle color is taken, for surfaces that can't show the gradient. [fade] is how
+ * much of it is hidden (0 for all of these; an [OwnGradient] can have more), and [key] tells two themes apart.
  */
 internal class NitroTheme(
     val id: Int,
@@ -69,6 +70,8 @@ internal class NitroTheme(
     val midpoint: Float,
     val colors: IntArray,
     val stops: FloatArray,
+    val fade: Float = 0f,
+    val key: String = id.toString(),
 ) {
     /** The gradient's color at [fraction] along its line, opaque. */
     fun colorAt(fraction: Float): Int {

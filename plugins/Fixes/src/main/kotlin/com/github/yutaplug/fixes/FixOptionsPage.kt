@@ -48,8 +48,8 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
 
         for (option in fix.fixOptions) {
             addView(
-                Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, option.title, option.description).apply {
-                    isChecked = fix.isOptionOn(option)
+                makeSwitch(context, fix, option).apply {
+                    if (fix.blockedReason(option) != null) return@apply
                     if (fix.onlyOptions) {
                         toggleOnly(this, option)
                         return@apply
@@ -171,6 +171,17 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
     private fun subtext(text: String) = addView(makeSubtext(linearLayout.context, text))
 
     companion object {
+        /** Discord's switch row for [option], greyed out and off while it does nothing ([Fix.blockedReason]). */
+        fun makeSwitch(context: Context, fix: Fix, option: FixOption): CheckedSetting {
+            val blocked = fix.blockedReason(option)
+            val text = if (blocked == null) option.description else "⚠ $blocked\n\n${option.description}"
+            val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, option.title, text)
+            row.isChecked = blocked == null && fix.isOptionOn(option)
+            // Discord's own disabled switch: a tap shows the reason.
+            if (blocked != null) row.c(blocked)
+            return row
+        }
+
         /** A row from Discord's Account settings: [title] on the left, a value (returned too) and an arrow on the right. */
         fun makeValueRow(context: Context, title: String, onClick: (TextView) -> Unit): Pair<View, TextView> {
             val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), null)

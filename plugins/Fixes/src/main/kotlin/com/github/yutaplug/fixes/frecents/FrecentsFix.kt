@@ -30,6 +30,7 @@ import com.discord.widgets.chat.input.gifpicker.WidgetGifCategory
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import de.robv.android.xposed.XC_MethodHook
 import rx.Observable
@@ -41,7 +42,8 @@ import java.util.WeakHashMap
  *
  * - Emoji picker: Favorites and Frequently Used are your account's, in Discord's order. Favoriting an emoji in 126.21's
  *   emoji sheet (tap an emoji in a message) saves it to your account, and emojis you use count for your recents.
- * - Sticker picker: Recent stickers are your account's, and stickers you send count for them.
+ * - Sticker picker: Recent stickers are your account's, and stickers you send count for them. Your favorite stickers
+ *   come first ([FavoriteStickers]).
  * - GIF picker: a Favorites category comes first, with your favorite GIFs, newest first.
  * - A GIF opened in the chat (the fullscreen viewer) has a star in its top bar to favorite or unfavorite it.
  *
@@ -51,9 +53,10 @@ internal class FrecentsFix :
     Fix(
         "Frecents",
         "Synced favorites and recents",
-        "Your favorite emojis and GIFs and your most used emojis and stickers come from your Discord account, like " +
+        "Your favorite emojis, stickers and GIFs and your most used emojis and stickers come from your Discord account, like " +
             "on newer Discord and desktop, and what you use or favorite here is saved there too. The GIF picker gets " +
-            "a Favorites category, and a GIF opened in the chat has a star in the top bar to favorite it.",
+            "a Favorites category, and a GIF opened in the chat has a star in the top bar to favorite it. Favorite " +
+            "stickers come first in the sticker picker: hold a sticker there, or tap one in the chat, to add it.",
     ) {
     /** Set while `onEmojiUsed(Emoji)` runs, so its call to `onEmojiUsed(String)` doesn't count the use twice. */
     private val countingEmoji = ThreadLocal<Boolean>()
@@ -96,6 +99,8 @@ internal class FrecentsFix :
     private var mirrored: List<String>? = null
 
     private val onChange: () -> Unit = { changed() }
+
+    private val favoriteStickers by lazy { FavoriteStickers(patcher, logger) }
 
     /**
      * Whether the chat's expression tray (emoji, GIF and sticker pickers) is open. While it is, the recents each picker
@@ -154,6 +159,11 @@ internal class FrecentsFix :
         patchEmojis()
         patchStickers()
         try {
+            favoriteStickers.start()
+        } catch (e: Throwable) {
+            logger.error("Couldn't add favorite stickers", e)
+        }
+        try {
             patchTray()
         } catch (e: Throwable) {
             logger.warn("Couldn't follow the expression tray, recents may move while it's open: $e")
@@ -178,6 +188,7 @@ internal class FrecentsFix :
 
     override fun stop(context: Context) {
         FrecencyStore.removeListener(onChange)
+        favoriteStickers.stop()
         FrecencyStore.stop(id)
         VideoStills.stop()
         AttachmentLinks.stop()
@@ -580,7 +591,7 @@ internal class FrecentsFix :
             return
         }
         Utils.setClipboard("GIF link", link)
-        Utils.showToast("Link copied")
+        CopiedMessage.show("Link copied")
     }
 
     /** The activity the tile is in (not `Utils.appActivity`, which can be a closed screen; see CLAUDE.md). */

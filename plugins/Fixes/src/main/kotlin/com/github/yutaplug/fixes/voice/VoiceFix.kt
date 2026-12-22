@@ -6,8 +6,10 @@ import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.channellist.ChannelListParts
 import okhttp3.Request
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
@@ -54,6 +56,21 @@ internal class VoiceFix :
             FloatingCamera.OVER_APPS,
         )
     override val fixChoices get() = listOf(ScreenShareQuality.RESOLUTION, ScreenShareQuality.FRAME_RATE)
+
+    override val fixActions
+        get() = listOf(
+            FixAction(
+                "Voice changer",
+                "Changes how you sound to others in calls.",
+                shows = {
+                    VoiceChanger.load(settings)
+                    VoiceChanger.tuning.title()
+                },
+            ) { context ->
+                val manager = ChannelListParts.activityOf(context)?.supportFragmentManager
+                if (manager != null) VoiceChangerSheet.show(manager, settings, resources) { refreshOptionsPage() }
+            },
+        )
 
     // The options are read each time they're used: restarting would drop a call for nothing.
     override fun onOptionChanged(option: FixOption) {

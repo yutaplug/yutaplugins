@@ -43,11 +43,13 @@ internal class FrecencyView(
     val recentCommands: List<String> = emptyList(),
     /** Most used apps first (activities started, apps opened from the app launcher), by id. */
     val recentApps: List<Long> = emptyList(),
+    /** Favorite stickers' ids in Discord's order. */
+    val favoriteStickers: List<Long> = emptyList(),
 )
 
 /**
  * Your account's frecency settings (`FrecencyUserSettings`, `/users/@me/settings-proto/2`), which newer Discord keeps
- * favorite emojis and GIFs and the most used emojis and stickers in. 126.21 only knows its own local lists.
+ * favorite emojis, GIFs and stickers and the most used emojis and stickers in. 126.21 only knows its own local lists.
  *
  * Read when the fix starts and on each READY, then kept up to date from USER_SETTINGS_PROTO_UPDATE. Changes made here
  * are shown at once and sent in batches: favorites after a moment, uses after half a minute (Discord rate limits this
@@ -156,7 +158,7 @@ internal object FrecencyStore {
                     logger.info(
                         "Loaded your favorites and recents: ${it.favoriteGifs.size} favorite GIFs, " +
                             "${it.favoriteEmojis.size} favorite emojis, ${it.recentEmojis.size} recent emojis, " +
-                            "${it.recentStickers.size} recent stickers",
+                            "${it.recentStickers.size} recent stickers, ${it.favoriteStickers.size} favorite stickers",
                     )
                     // Favorites the picker can't draw (its preview is a video, not a picture) show as blank tiles.
                     var reported = 0
@@ -304,6 +306,7 @@ internal object FrecencyStore {
             gifs,
             firstKeys(commandScores, MAX_RECENT_COMMANDS),
             firstKeys(appScores, MAX_RECENT_APPS),
+            root.child(FAVORITE_STICKERS)?.fixed64s(1)?.distinct() ?: emptyList(),
         )
     }
 
@@ -381,6 +384,27 @@ internal object FrecencyStore {
             val out = ByteArrayOutputStream()
             for (each in keys) out.write(ProtoMessage.text(1, each))
             section.replacing(1, out.toByteArray())
+        }
+    }
+
+    /** The most favorite stickers Discord's own clients let an account have. */
+    const val MAX_FAVORITE_STICKERS = 250
+
+    fun isFavoriteSticker(id: Long): Boolean = view?.favoriteStickers?.contains(id) == true
+
+    fun canAddFavoriteSticker(): Boolean = (view?.favoriteStickers?.size ?: 0) < MAX_FAVORITE_STICKERS
+
+    /** Adds a favorite sticker at the end, like Discord's own clients, or removes it. */
+    fun setFavoriteSticker(id: Long, favorite: Boolean) {
+        edit(FAVORITE_STICKERS, FAVORITE_DELAY_MS) { section ->
+            val ids = ArrayList(section.fixed64s(1))
+            if (favorite) {
+                if (ids.contains(id) || ids.size >= MAX_FAVORITE_STICKERS) return@edit section
+                ids.add(id)
+            } else {
+                ids.removeAll(listOf(id))
+            }
+            section.replacing(1, ProtoMessage.packedFixed64(1, ids))
         }
     }
 
@@ -594,6 +618,7 @@ internal object FrecencyStore {
     private const val VERSIONS = 1
     private const val DATA_VERSION = 3
     private const val FAVORITE_GIFS = 2
+    private const val FAVORITE_STICKERS = 3
     private const val STICKER_FRECENCY = 4
     private const val FAVORITE_EMOJIS = 5
     private const val EMOJI_FRECENCY = 6

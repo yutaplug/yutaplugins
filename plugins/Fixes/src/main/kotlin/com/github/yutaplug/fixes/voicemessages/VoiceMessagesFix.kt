@@ -33,6 +33,8 @@ import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.ChatBoxScroll
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import com.github.yutaplug.fixes.modernlayout.ChatBoxCard
+import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import java.lang.ref.WeakReference
 
@@ -87,6 +89,15 @@ internal class VoiceMessagesFix :
     )
 
     override val fixOptions get() = listOf(previewOption, holdOption, listenOption, insideOption, hiddenOption)
+
+    private val modernChatBox by lazy { plugin.fixes.firstOrNull { it is ModernChatBoxFix } }
+
+    override fun blockedReason(option: FixOption): String? =
+        if (option === insideOption && modernChatBox?.started == true) {
+            "Modern chat box is on, so the microphone is always inside the chat box."
+        } else {
+            null
+        }
 
     val qualityChoice = FixChoice(
         "voiceMessageQuality",
@@ -259,7 +270,8 @@ internal class VoiceMessagesFix :
     private fun update(box: ChatBox) {
         val usable = !isOptionOn(hiddenOption) && box.send.visibility != View.VISIBLE &&
             canSendVoice(StoreStream.getChannelsSelected().selectedChannel)
-        val inside = isOptionOn(insideOption)
+        // Modern chat box has its own place for it.
+        val inside = isOptionOn(insideOption) && ChatBoxCard.of(box.bar) == null
         show(box.outside, usable && !inside)
         show(box.inside, usable && inside)
         placeInput(box, usable && !inside)

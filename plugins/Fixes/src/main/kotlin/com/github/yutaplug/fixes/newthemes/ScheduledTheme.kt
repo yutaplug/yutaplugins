@@ -14,6 +14,9 @@ internal class ScheduledTheme private constructor(val value: String, val label: 
         private const val OLD_DARK = "OLD_DARK"
         private const val NITRO = "NITRO_"
 
+        /** The user's own gradient, whatever it is by then. */
+        const val OWN_GRADIENT = "NITRO_OWN"
+
         val ONYX = of(BaseTheme.ONYX)
 
         /** Everything New themes has. */
@@ -34,7 +37,25 @@ internal class ScheduledTheme private constructor(val value: String, val label: 
             )
         }
 
-        fun byValue(value: String): ScheduledTheme = ALL.firstOrNull { it.value == value } ?: ONYX
+        /** [ALL], with the user's [gradient] first among the Nitro themes when there is one. */
+        fun all(gradient: OwnGradient?): List<ScheduledTheme> {
+            if (gradient == null) return ALL
+            val out = ArrayList(ALL)
+            out.add(ALL.size - NitroTheme.ALL.size, of(gradient))
+            return out
+        }
+
+        /** The theme saved as [value]; [gradient] is the user's own now. */
+        fun byValue(value: String, gradient: OwnGradient?): ScheduledTheme {
+            if (value == OWN_GRADIENT && gradient != null) return of(gradient)
+            return ALL.firstOrNull { it.value == value } ?: ONYX
+        }
+
+        private fun of(gradient: OwnGradient) = ScheduledTheme(
+            OWN_GRADIENT,
+            "Custom gradient",
+            Look(if (gradient.dark) BaseTheme.ASH else BaseTheme.LIGHT, gradient.theme),
+        )
 
         private fun of(base: BaseTheme) = ScheduledTheme(base.name, base.label, Look(base, null))
     }

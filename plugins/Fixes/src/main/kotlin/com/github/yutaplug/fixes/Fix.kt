@@ -132,11 +132,15 @@ internal abstract class Fix(
             "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
+            "CopyLinks",
         )
     }
 
-    /** Switches shown on this fix's options page ([FixOptionsPage]), opened from its row in the settings. */
+    /** Switches shown on this fix's options page ([FixOptionsPage]), opened from the cog after its switch. */
     open val fixOptions: List<FixOption> get() = emptyList()
+
+    /** Why [option] does nothing right now, or null. It's then shown off and greyed out, and keeps what was saved. */
+    open fun blockedReason(option: FixOption): String? = null
 
     /**
      * Whether the fix is nothing but its [fixOptions], all off by default: the settings show a row that opens them
@@ -195,6 +199,10 @@ internal abstract class Fix(
 
     /** Whether the fix has an options page at all. */
     val hasOptionsPage: Boolean get() = fixOptions.isNotEmpty() || fixChoices.isNotEmpty() || fixActions.isNotEmpty()
+
+    /** The page its cog opens right away: its only action, when that's a page and there are no other options. */
+    internal val onlyPage: FixAction?
+        get() = if (fixOptions.isEmpty() && fixChoices.isEmpty()) fixActions.singleOrNull()?.takeIf { it.isPage } else null
 
     fun choiceOf(choice: FixChoice): String = settings.getString(choice.key, choice.default)
 
@@ -273,10 +281,25 @@ internal class FixAction(
     val under: FixOption? = null,
     /** Draws the row's picture (an emoji), shown before its arrow, if it has one. */
     val picture: ((com.facebook.drawee.view.SimpleDraweeView) -> Unit)? = null,
+    /** Whether it opens a page of options, which the fix's cog can open directly ([Fix.onlyPage]). */
+    val isPage: Boolean = false,
     val run: (android.content.Context) -> Unit,
 )
 
 /** Fixes listed together behind one row on their tab, on a page of their own. Search still lists them one by one. */
-internal enum class FixGroup(val title: String, val description: String) {
+internal enum class FixGroup(
+    val title: String,
+    val description: String,
+    /** Shown before the description, on the group's row and its page. */
+    val warning: String? = null,
+) {
     HIDE("Hide elements", "Hide buttons and other parts of the app you don't use."),
+    MODERN(
+        "Modern layout",
+        "Gives parts of the app the look they have in newer Discord.",
+        "This is experimental: some things may look wrong or change in later updates.",
+    ),
+    ;
+
+    val explanation: String get() = if (warning == null) description else "⚠ $warning\n\n$description"
 }

@@ -93,7 +93,8 @@ internal class VoiceSheet(
         val refresh = {
             hold.isEnabled = !hidden.isChecked
             listen.isEnabled = !hidden.isChecked && hold.isChecked
-            inside.isEnabled = !hidden.isChecked
+            // Enabling it would undo its greyed out look.
+            if (fix.blockedReason(fix.insideOption) == null) inside.isEnabled = !hidden.isChecked
         }
         refresh()
         hold.setOnCheckedListener { on ->
@@ -127,9 +128,8 @@ internal class VoiceSheet(
 
     /** Discord's switch row for one of the fix's options, saved as soon as it's flipped. */
     private fun toggle(context: Context, option: FixOption): CheckedSetting {
-        val row = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, option.title, option.description)
-        row.isChecked = fix.isOptionOn(option)
-        row.setOnCheckedListener { on -> fix.setOption(option, on) }
+        val row = FixOptionsPage.makeSwitch(context, fix, option)
+        if (fix.blockedReason(option) == null) row.setOnCheckedListener { on -> fix.setOption(option, on) }
         addView(row)
         return row
     }

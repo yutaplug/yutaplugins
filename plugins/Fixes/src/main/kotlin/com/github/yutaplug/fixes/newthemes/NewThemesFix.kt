@@ -37,12 +37,15 @@ import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.PreloadedSettings
 import com.github.yutaplug.fixes.ProtoMessage
 import com.github.yutaplug.fixes.RestartBar
+import com.github.yutaplug.fixes.channellist.ChannelListParts
+import java.lang.ref.WeakReference
 
 /**
  * Newer Discord's themes: Light, Ash, Dark and Onyx, and the Nitro themes (gradients), picked on Discord's Appearance
  * page. The base theme is saved to the account like newer Discord does (`appearance.theme` of the settings protobuf);
  * a Nitro theme too (`client_theme_settings.background_gradient_preset_id`) with Nitro, and only on this device
- * without it. Both follow 126.21's own "Sync across clients" switch.
+ * without it. Both follow 126.21's own "Sync across clients" switch. The user's own gradient ([OwnGradient]) is one more
+ * Nitro theme, saved to the account's `custom_user_theme_settings` the same way.
  *
  * 126.21 only knows "light", "dark" and its black "pureEvil", and restarts every screen whose theme name differs from
  * the saved one, so it's always given "light" or "dark" ([BaseTheme.legacy]); the real choice is kept here, and the
@@ -55,7 +58,7 @@ internal class NewThemesFix :
         "NewThemes",
         "New themes",
         "Newer Discord's themes on the Appearance page: Light, Ash, Dark and Onyx, and the Nitro themes with their " +
-            "gradients, and a switch for the old dark theme. Synced with your account (Nitro themes only with Nitro; " +
+            "gradients or one you make from your own colors, and a switch for the old dark theme. Synced with your account (Nitro themes only with Nitro; " +
             "without it they stay on this device). " +
             "Works with the Themes plugin (1.0.11 or later): your custom theme's colors and background win, and this " +
             "colors the rest. Stays off while the Themer plugin or an older Themes is enabled.",
@@ -270,7 +273,26 @@ internal class NewThemesFix :
     // region the look
 
     /** The theme picked: the Nitro theme if there is one, else the base theme. */
-    private fun picked(): Look = Look(savedBase(), NitroTheme.byId(settings.getInt(NITRO_KEY, -1)))
+    private fun picked(): Look {
+        val id = settings.getInt(NITRO_KEY, -1)
+        return Look(savedBase(), if (id == OwnGradient.ID) own()?.theme else NitroTheme.byId(id))
+    }
+
+    /** The last gradient read by [own], as it's asked for each time something is colored. */
+    @Volatile private var lastOwn: OwnGradient? = null
+
+    /** The user's own gradient, also while another theme is picked, or null while there's none. */
+    fun own(): OwnGradient? {
+        val saved = settings.getString(OWN_KEY, "")
+        if (saved.isEmpty()) return null
+        lastOwn?.let { if (it.value == saved) return it }
+        return OwnGradient.parse(saved)?.also { lastOwn = it }
+    }
+
+    private fun saveOwn(gradient: OwnGradient) {
+        settings.setString(OWN_KEY, gradient.value)
+        plugin.themeSchedule.gradientChanged()
+    }
 
     /** Whether 126.21's own dark theme is used instead of the picked one, on this device only. */
     private fun classic(): Boolean = settings.getBool(CLASSIC_KEY, false)
@@ -497,10 +519,9 @@ internal class NewThemesFix :
         patcher.patch(
             WidgetSettingsAppearance::class.java.getDeclaredMethod("onViewBound", View::class.java),
             Hook {
-                val page = it.thisObject as WidgetSettingsAppearance
                 val root = it.args[0] as View
                 try {
-                    addPicker(page, root)
+                    addPicker(root)
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the themes to Appearance", e)
                 }
@@ -509,38 +530,64 @@ internal class NewThemesFix :
     }
 
     /** Puts [ThemePicker] where Discord's Light, Dark and black theme rows were, and takes those away. */
-    private fun addPicker(page: WidgetSettingsAppearance, root: View) {
+    private fun addPicker(root: View) {
         val light = root.findViewById<View>(Utils.getResId("settings_appearance_theme_light_radio", "id")) ?: return
         val parent = light.parent as? ViewGroup ?: return
-        val look = picked()
-        val picker = ThemePicker(
-            root.context,
-            if (look.nitro == null) look.base else null,
-            look.nitro,
-            classic(),
-            loader != null,
-            { on -> setClassic(on, page) },
-        ) { base, nitro -> pick(base, nitro, page) }.build()
-        parent.addView(picker, parent.indexOfChild(light))
+        parent.addView(makePicker(root.context), parent.indexOfChild(light))
         for (name in OLD_ROWS) root.findViewById<View>(Utils.getResId(name, "id"))?.let { parent.removeView(it) }
     }
 
+    private fun makePicker(context: Context): View {
+        val look = picked()
+        val view = ThemePicker(
+            context,
+            if (look.nitro == null) look.base else null,
+            look.nitro,
+            own()?.theme,
+            classic(),
+            loader != null,
+            { on -> setClassic(on, context) },
+            {
+                val manager = ChannelListParts.activityOf(context)?.supportFragmentManager
+                if (manager != null) OwnGradientSheet().show(manager, OwnGradientSheet.TAG)
+            },
+        ) { base, nitro -> pick(base, nitro, context) }.build()
+        pickerShown = WeakReference(view)
+        return view
+    }
+
+    /** The themes on the Appearance page opened last. */
+    private var pickerShown: WeakReference<View>? = null
+
+    /** [gradient] was made or changed in its editor, over the Appearance page: saves it and shows it. */
+    fun useOwn(gradient: OwnGradient, context: Context) {
+        val before = picked().key
+        saveOwn(gradient)
+        pick(null, gradient.theme, context, before)
+        // The page is only made again with the screen, which stays when its colors didn't change.
+        val old = pickerShown?.get() ?: return
+        val parent = old.parent as? ViewGroup ?: return
+        val at = parent.indexOfChild(old)
+        parent.removeViewAt(at)
+        parent.addView(makePicker(old.context), at)
+    }
+
     /** Goes to 126.21's own dark theme, or back to the theme picked before. The account's theme stays as it is. */
-    private fun setClassic(on: Boolean, page: WidgetSettingsAppearance) {
+    private fun setClassic(on: Boolean, context: Context) {
         // A theme never picked here is read from Discord's own, which becomes dark now: noted first, to go back to it.
         if (on) settings.setString(BASE_KEY, savedBase().name)
         settings.setBool(CLASSIC_KEY, on)
         refresh()
-        showUpdated(page)
+        showUpdated(context)
     }
 
-    private fun showUpdated(page: WidgetSettingsAppearance) {
+    private fun showUpdated(context: Context) {
         if (plugin.themeSchedule.tellPicked()) return
-        page.context?.let { Utils.showToast(it.getString(Utils.getResId("theme_updated", "string"))) }
+        Utils.showToast(context.getString(Utils.getResId("theme_updated", "string")))
     }
 
-    private fun pick(base: BaseTheme?, nitro: NitroTheme?, page: WidgetSettingsAppearance) {
-        val before = picked().key
+    /** [before] is the key of the look picked until now. */
+    private fun pick(base: BaseTheme?, nitro: NitroTheme?, context: Context, before: String = picked().key) {
         val wasClassic = classic()
         if (wasClassic) settings.setBool(CLASSIC_KEY, false)
         if (nitro != null) {
@@ -552,16 +599,17 @@ internal class NewThemesFix :
         val look = picked()
         if (look.key == before && !wasClassic) return
         refresh()
-        showUpdated(page)
+        showUpdated(context)
         if (look.key == before) return
 
         if (!StoreStream.getUserSettingsSystem().getIsThemeSyncEnabled()) return
         val nitroSync = hasNitro()
         // Without Nitro a Nitro theme is this device's only, and the account's theme stays as it was.
         if (nitro != null && !nitroSync) return
+        val own = if (nitro?.id == OwnGradient.ID) own() else null
         Utils.threadPool.execute {
             try {
-                PreloadedSettings.update { appearanceWith(it, look, nitroSync) }
+                PreloadedSettings.update { appearanceWith(it, look, own, nitroSync) }
             } catch (e: Throwable) {
                 logger.warn("Couldn't save the theme to your account", e)
                 Utils.mainThread.post { Utils.showToast("Couldn't save the theme to your account: ${e.message}", true) }
@@ -569,15 +617,21 @@ internal class NewThemesFix :
         }
     }
 
-    /** The appearance section with [look] in it, and everything else in it kept. */
-    private fun appearanceWith(settings: ProtoMessage, look: Look, nitroSync: Boolean): ByteArray {
+    /**
+     * The appearance section with [look] in it ([own] when that's the user's own gradient), and everything else in it
+     * kept. Newer Discord has a preset or a custom theme, never both, and shows the custom one if it finds both.
+     */
+    private fun appearanceWith(settings: ProtoMessage, look: Look, own: OwnGradient?, nitroSync: Boolean): ByteArray {
         val appearance = settings.child(APPEARANCE) ?: ProtoMessage.EMPTY
         val base = look.nitro?.let { if (it.dark) BaseTheme.ASH else BaseTheme.LIGHT } ?: look.base
         var updated = appearance.replacing(THEME, ProtoMessage.varint(THEME, base.proto.toLong()))
         if (nitroSync) {
             val client = appearance.child(CLIENT_THEME) ?: ProtoMessage.EMPTY
-            val preset = look.nitro?.let { ProtoMessage.nested(PRESET, ProtoMessage.varint(1, it.id.toLong())) } ?: ByteArray(0)
-            updated = updated.replacing(CLIENT_THEME, ProtoMessage.nested(CLIENT_THEME, client.replacing(PRESET, preset).toBytes()))
+            val preset = look.nitro?.takeIf { own == null }
+                ?.let { ProtoMessage.nested(PRESET, ProtoMessage.varint(1, it.id.toLong())) } ?: ByteArray(0)
+            val custom = own?.let { ProtoMessage.nested(CUSTOM, it.toProto()) } ?: ByteArray(0)
+            val changed = client.replacing(PRESET, preset).replacing(CUSTOM, custom)
+            updated = updated.replacing(CLIENT_THEME, ProtoMessage.nested(CLIENT_THEME, changed.toBytes()))
         }
         return ProtoMessage.nested(APPEARANCE, updated.toBytes())
     }
@@ -628,20 +682,23 @@ internal class NewThemesFix :
                 else -> base.legacy
             }
             holder.set(model, shown)
-            accountChanged(base, null, false)
+            accountChanged(base, null, null, false)
         } catch (e: Throwable) {
             logger.error("Couldn't read the theme from your settings", e)
         }
     }
 
     /**
-     * The account's theme changed (or was read): [base], and with [hasPreset] its Nitro theme [nitro] (only taken
-     * with Nitro: without it, the one picked on this device stays).
+     * The account's theme changed (or was read): [base], and with [hasPreset] its Nitro theme [nitro] or custom one
+     * [own] (only taken with Nitro: without it, the one picked on this device stays).
      */
-    private fun accountChanged(base: BaseTheme, nitro: NitroTheme?, hasPreset: Boolean) {
+    private fun accountChanged(base: BaseTheme, nitro: NitroTheme?, own: OwnGradient?, hasPreset: Boolean) {
         val before = picked().key
         settings.setString(BASE_KEY, base.name)
-        if (hasPreset && hasNitro()) settings.setInt(NITRO_KEY, nitro?.id ?: -1)
+        if (hasPreset && hasNitro()) {
+            if (own != null) saveOwn(own)
+            settings.setInt(NITRO_KEY, if (own != null) OwnGradient.ID else nitro?.id ?: -1)
+        }
         if (picked().key != before) Utils.mainThread.post { if (running) refresh() }
     }
 
@@ -673,9 +730,10 @@ internal class NewThemesFix :
 
     private fun fromAppearance(appearance: ProtoMessage?) {
         val section = appearance ?: ProtoMessage.EMPTY
-        val preset = section.child(CLIENT_THEME)?.child(PRESET)
-        val nitro = preset?.let { NitroTheme.byId((it.number(1) ?: 0L).toInt()) }
-        accountChanged(BaseTheme.fromProto(section.number(THEME) ?: 0L), nitro, true)
+        val client = section.child(CLIENT_THEME)
+        val nitro = client?.child(PRESET)?.let { NitroTheme.byId((it.number(1) ?: 0L).toInt()) }
+        val base = BaseTheme.fromProto(section.number(THEME) ?: 0L)
+        accountChanged(base, nitro, client?.child(CUSTOM)?.let { OwnGradient.fromProto(it, base.dark) }, true)
     }
 
     private fun listenForChanges() {
@@ -715,32 +773,38 @@ internal class NewThemesFix :
         @SerializedName("partial") val partial: Boolean = false,
     )
 
-    private companion object {
-        const val BASE_KEY = "newThemesBase"
-        const val NITRO_KEY = "newThemesNitro"
-        const val CLASSIC_KEY = "newThemesClassic"
-        const val APPEARANCE = 13
-        const val THEME = 1
-        const val CLIENT_THEME = 3
-        const val PRESET = 2
-        const val PRELOADED = 1
-        const val LOAD_TRIES = 4
-        const val RESTART_ASK_DELAY = 1_500L
-        val OLD_ROWS = listOf(
+    companion object {
+        private const val BASE_KEY = "newThemesBase"
+
+        /** The Nitro theme's id, [OwnGradient.ID] for the user's own gradient, or -1. */
+        private const val NITRO_KEY = "newThemesNitro"
+        private const val OWN_KEY = "newThemesOwn"
+        private const val CLASSIC_KEY = "newThemesClassic"
+        private const val APPEARANCE = 13
+        private const val THEME = 1
+        private const val CLIENT_THEME = 3
+        private const val PRESET = 2
+        private const val CUSTOM = 4
+        private const val PRELOADED = 1
+        private const val LOAD_TRIES = 4
+        private const val RESTART_ASK_DELAY = 1_500L
+        private val OLD_ROWS = listOf(
             "settings_appearance_theme_light_radio",
             "settings_appearance_theme_dark_radio",
             "settings_appearance_theme_pure_evil_switch",
         )
 
         /** Gateway listeners can't be removed: one is added, and it hands updates to the fix while it runs. */
-        var listening = false
+        private var listening = false
 
+        /** The fix while it runs. */
         @Volatile var active: NewThemesFix? = null
+            private set
 
-        val sheetId by lazy { Utils.getResId("design_bottom_sheet", "id") }
+        private val sheetId by lazy { Utils.getResId("design_bottom_sheet", "id") }
 
         /** The home screen's frame and its left and right panels ([WidgetHome]'s layout). */
-        val homeFrames by lazy {
+        private val homeFrames by lazy {
             intArrayOf(
                 Utils.getResId("widget_home_container", "id"),
                 Utils.getResId("panel_left", "id"),
@@ -749,7 +813,7 @@ internal class NewThemesFix :
         }
 
         /** The chat panel, which slides over the side panels. */
-        val centerPanelId by lazy { Utils.getResId("panel_center", "id") }
-        val tierField by lazy { MeUser::class.java.getDeclaredField("premiumTier").apply { isAccessible = true } }
+        private val centerPanelId by lazy { Utils.getResId("panel_center", "id") }
+        private val tierField by lazy { MeUser::class.java.getDeclaredField("premiumTier").apply { isAccessible = true } }
     }
 }

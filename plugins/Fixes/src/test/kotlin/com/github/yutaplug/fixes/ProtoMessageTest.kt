@@ -30,6 +30,16 @@ class ProtoMessageTest {
         for (value in values) assertEquals(value, ProtoMessage.read(ProtoMessage.fixed64(1, value)).fixed64(1))
     }
 
+    @Test
+    fun repeatedFixed64ReadsPackedAndSingleOnes() {
+        val ids = listOf(1140967757647716374L, 1L, -1L)
+        assertArrayEquals(bytes("0A 08 08 07 06 05 04 03 02 01"), ProtoMessage.packedFixed64(1, listOf(0x0102030405060708L)))
+        assertEquals(ids, ProtoMessage.read(ProtoMessage.packedFixed64(1, ids)).fixed64s(1))
+        val mixed = join(ProtoMessage.packedFixed64(1, ids), ProtoMessage.fixed64(1, 5L))
+        assertEquals(ids + 5L, ProtoMessage.read(mixed).fixed64s(1))
+        assertEquals(0, ProtoMessage.packedFixed64(1, emptyList()).size)
+    }
+
     /** A favorites section: two map entries (channel id → FavoriteChannel), then `muted`. */
     private fun favorites(): ByteArray {
         fun entry(id: Long, position: Long) = ProtoMessage.nested(

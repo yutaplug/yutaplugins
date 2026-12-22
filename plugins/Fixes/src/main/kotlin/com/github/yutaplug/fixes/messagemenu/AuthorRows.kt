@@ -29,14 +29,14 @@ internal class AuthorRows(private val layout: MenuLayout) {
         val someoneElse = author != null && !message.isWebhook && !QuickActions.isOwn(message)
         // Where you can reply, there's a chat box to write in.
         val canWrite = list.findViewById<View>(replyId)?.visibility == View.VISIBLE
-        val mention = row(list, mentionId, MenuLayout.MENTION, someoneElse && canWrite)
+        val mention = row(list, mentionId, MessageRows.MENTION, someoneElse && canWrite)
         mention?.setOnClickListener {
             StoreStream.getChat().appendMention(CoreUser(author), model.channel?.i() ?: 0L)
             menu.dismiss()
             QuickActions.openKeyboard(null)
         }
         val inTheirDm = model.channel?.D() == DM
-        val direct = row(list, messageId, MenuLayout.MESSAGE, someoneElse && !inTheirDm && !message.isLocal)
+        val direct = row(list, messageId, MessageRows.MESSAGE, someoneElse && !inTheirDm && !message.isLocal)
         direct?.setOnClickListener {
             ChannelSelector.getInstance().findAndSetDirectMessage(Utils.appContext, CoreUser(author).id)
             menu.dismiss()

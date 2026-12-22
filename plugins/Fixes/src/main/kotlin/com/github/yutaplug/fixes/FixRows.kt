@@ -9,7 +9,9 @@ import android.text.style.StyleSpan
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentManager
 import com.aliucord.Utils
@@ -18,20 +20,11 @@ import com.aliucord.views.Divider
 import com.discord.utilities.drawable.DrawableCompat
 import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.channellist.ChannelListParts
-import com.github.yutaplug.fixes.markdown.MarkdownPage
-import com.github.yutaplug.fixes.markdown.ModernMarkdown
-import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
-import com.github.yutaplug.fixes.messagemenu.MessageMenuPage
-import com.github.yutaplug.fixes.searchfilters.FilterOrderPage
-import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
-import com.github.yutaplug.fixes.voice.VoiceChanger
-import com.github.yutaplug.fixes.voice.VoiceChangerSheet
-import com.github.yutaplug.fixes.voice.VoiceFix
 import com.lytefast.flexinput.R
 
 /**
- * Makes a fix's rows (its switch, then its options and tools) into [target], the same on the settings page's tabs and
+ * Makes a fix's rows (its switch, with a cog for its options) into [target], the same on the settings page's tabs and
  * on a group's page ([FixGroupPage]). [fragments] gives the manager for the confirmation dialogs, and [changed] runs
  * after a change that can change what the rows say (a replaced plugin turned off).
  */
@@ -112,7 +105,9 @@ internal class FixRows(
         }
         if (reason == null) fix.addSwitch(switch)
         target.addView(switch)
-        addExtraRows(fix)
+        if (fix.hasOptionsPage) addCog(switch, fix)
+        // Not one of its options, so it keeps its own row.
+        if (fix is UpdaterFix) row("Open updater", "ic_file_download_white_24dp") { UpdaterFix.openUpdater(context) }
     }
 
     /** What has to be confirmed before turning [fix] on, or null. */
@@ -129,40 +124,32 @@ internal class FixRows(
         return if (parts.isEmpty()) null else parts.joinToString("\n\n")
     }
 
-    /** A fix's own rows under its switch: its options and tools. */
-    private fun addExtraRows(fix: Fix) {
-        if (fix.hasOptionsPage) {
-            row("${fix.title} options", "ic_settings_grey_a60_24dp") {
-                Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix))
-            }
+    /**
+     * A cog after [switch] that opens the fix's options, or its only page when that's all there is. The switch row is a
+     * RelativeLayout around its container, which makes room for the cog.
+     */
+    private fun addCog(switch: CheckedSetting, fix: Fix) {
+        val container = switch.findViewById<ViewGroup>(Utils.getResId("setting_container", "id")) ?: return
+        val side = ThemeUi.dp(context, 16)
+        val width = 2 * side + ThemeUi.dp(context, 24)
+        container.setPaddingRelative(container.paddingStart, container.paddingTop, width, container.paddingBottom)
+        val cog = ImageView(context)
+        cog.scaleType = ImageView.ScaleType.CENTER
+        val tint = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
+        cog.setImageDrawable(DrawableCompat.getDrawable(context, Utils.getResId("ic_settings_24dp", "drawable"), tint))
+        cog.contentDescription = "${fix.title} options"
+        val ripple = TypedValue()
+        if (context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true) && ripple.resourceId != 0) {
+            cog.background = context.getDrawable(ripple.resourceId)
         }
-        when (fix) {
-            is ModernMarkdown -> row("Markdown appearance", "ic_theme_24dp") {
-                Utils.openPageWithProxy(context, MarkdownPage(plugin.settings, plugin.markdown))
-            }
-            is MessageMenuFix -> row("Choose and sort the options", "ic_edit_24dp") {
-                Utils.openPageWithProxy(context, MessageMenuPage(fix.layout))
-            }
-            is SearchFiltersFix -> row("Sort the filters", "ic_sort_grey_24dp") {
-                Utils.openPageWithProxy(context, FilterOrderPage(fix.order))
-            }
-            is UpdaterFix -> row("Open updater", "ic_file_download_white_24dp") { UpdaterFix.openUpdater(context) }
-            is VoiceFix -> {
-                lateinit var label: TextView
-                label = row(voiceChangerTitle(), "ic_mic_grey_24dp") { pickVoiceChanger(label) }
-            }
+        cog.setOnClickListener {
+            val page = fix.onlyPage
+            if (page != null) page.run(context) else Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix))
         }
-    }
-
-    private fun voiceChangerTitle(): String {
-        VoiceChanger.load(plugin.settings)
-        return "Voice changer: " + VoiceChanger.tuning.title()
-    }
-
-    /** [VoiceChanger]'s sheet; the row shows the effect picked there. */
-    private fun pickVoiceChanger(label: TextView) {
-        val manager = ChannelListParts.activityOf(context)?.supportFragmentManager ?: return
-        VoiceChangerSheet.show(manager, plugin.settings, plugin.resources) { label.text = voiceChangerTitle() }
+        val place = RelativeLayout.LayoutParams(width, ThemeUi.dp(context, 48))
+        place.addRule(RelativeLayout.ALIGN_PARENT_END)
+        place.addRule(RelativeLayout.CENTER_VERTICAL)
+        switch.addView(cog, place)
     }
 
     /**
@@ -173,7 +160,7 @@ internal class FixRows(
         var on = 0
         for (fix in fixes) if (fix.disabledReason == null && plugin.isFixActive(fix)) on++
         linkRow(group.title) { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }.text = "$on of ${fixes.size} on"
-        subtext("${group.description} Search finds these too.")
+        subtext("${group.explanation} Search finds these too.")
         target.addView(Divider(context))
     }
 

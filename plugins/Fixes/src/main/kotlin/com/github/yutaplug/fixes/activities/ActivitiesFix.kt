@@ -395,7 +395,8 @@ internal class ActivitiesFix :
      */
     private fun addChatButton(root: View) {
         val gift = root.findViewById<View>(Utils.getResId("gift_btn", "id")) ?: return
-        val row = gift.parent as? LinearLayout ?: return
+        // Not the gift button's parent: Modern chat box moves that one next to the emoji button.
+        val row = root.findViewById<LinearLayout>(Utils.getResId("left_btns_container", "id")) ?: return
         if (row.findViewById<View>(chatButtonId) != null) return
         val template = LayoutInflater.from(root.context).inflate(Utils.getResId("flex_input_widget", "layout"), null)
         val button = template.findViewById<ImageView>(Utils.getResId("gift_btn", "id")) ?: return
@@ -426,8 +427,15 @@ internal class ActivitiesFix :
 
     /** Puts the button right of the gift button, or left of it with [chatBeforeGift]. */
     private fun place(chat: ChatButton) {
-        val row = chat.gift.parent as? ViewGroup ?: return
+        val row = chat.leader.parent as? ViewGroup ?: return
         val current = chat.button.parent as? ViewGroup
+        if (chat.gift.parent !== row) {
+            // Moved into the text field (Modern chat box): last on the left.
+            if (current === row) return
+            current?.removeView(chat.button)
+            row.addView(chat.button)
+            return
+        }
         val before = isOptionOn(chatBeforeGift)
         if (current === row) {
             val gap = row.indexOfChild(chat.button) - row.indexOfChild(chat.gift)

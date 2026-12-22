@@ -19,6 +19,7 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.stores.StoreStream
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 
 /**
  * The Copy User Info sheet: Discord's own profile ⋮ menu (`user_actions_dialog`), with its avatar and name at the
@@ -104,7 +105,7 @@ internal class CopyInfoSheet(private val info: ProfileInfo? = null) : BottomShee
         try {
             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             clipboard.setPrimaryClip(ClipData.newPlainText(label, value))
-            Utils.showToast("Copied ${label.lowercase()}")
+            CopiedMessage.show("Copied ${label.lowercase()}")
         } catch (e: Throwable) {
             logger.error("Couldn't copy", e)
             Utils.showToast("Couldn't copy it")

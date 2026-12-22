@@ -18,6 +18,7 @@ import com.aliucord.fragments.SelectDialog
 import com.discord.views.CheckedSetting
 import com.discord.widgets.mobile_reports.ReportsMenuNode
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.copytoast.CopiedMessage
 import org.json.JSONObject
 import java.util.Locale
 import b.a.k.b as DiscordText
@@ -128,7 +129,7 @@ internal class ReportQuestions(
         column.addView(
             choice(number) {
                 Utils.setClipboard(number, number)
-                Utils.showToast("Copied")
+                CopiedMessage.show("Copied")
             },
         )
     }

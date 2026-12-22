@@ -16,6 +16,7 @@ import com.discord.views.CheckedSetting
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
+import com.discord.widgets.channels.list.WidgetChannelsListItemChannelActions
 import com.discord.widgets.channels.list.items.ChannelListBottomNavSpaceItem
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemCategory
@@ -51,7 +52,7 @@ internal class OnboardingFix :
         "Community servers get a Browse Channels row in their channel list (Channels & Roles when the server has " +
             "questions), where you pick the channels and categories you want to see and answer the server's " +
             "questions. Servers also ask their questions when you join. To see every channel again, tap the server's " +
-            "name and turn on Show All Channels.",
+            "name and turn on Show All Channels. While some are hidden, holding a channel or category can unfollow it too.",
         // Which servers hide channels only comes when Discord connects.
         requiresRestart = true,
     ) {
@@ -62,6 +63,7 @@ internal class OnboardingFix :
     private var gate: ChatGate? = null
 
     private val sheetSwitchId = View.generateViewId()
+    private val followRowId = View.generateViewId()
 
     /** Servers whose onboarding was looked at since the app started. Only touched on the main thread. */
     private val checkedServers = HashSet<Long>()
@@ -113,6 +115,19 @@ internal class OnboardingFix :
                     showAllSwitch(call.thisObject as WidgetGuildProfileSheet, guildId)
                 } catch (e: Throwable) {
                     logger.error("Couldn't add Show All Channels to the server sheet", e)
+                }
+            },
+        )
+
+        patcher.patch(
+            WidgetChannelsListItemChannelActions::class.java
+                .getDeclaredMethod("configureUI", WidgetChannelsListItemChannelActions.Model::class.java),
+            Hook { call ->
+                val channel = (call.args[0] as? WidgetChannelsListItemChannelActions.Model ?: return@Hook).channel
+                try {
+                    followRow(call.thisObject as WidgetChannelsListItemChannelActions, channel)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add following to the channel's menu", e)
                 }
             },
         )
@@ -279,6 +294,39 @@ internal class OnboardingFix :
         row.setOnCheckedListener(null)
         row.isChecked = !followed.hidesOthers(guildId)
         row.setOnCheckedListener { on -> followed.setHidesOthers(guildId, !on) }
+    }
+
+    /**
+     * Newer Discord's row to follow or unfollow a channel or category in its menu, where a server only lists what you
+     * follow. A channel that's shown because you follow its category offers to unfollow that.
+     */
+    private fun followRow(sheet: WidgetChannelsListItemChannelActions, channel: Channel) {
+        val row = ChannelListParts.sheetRow(sheet, followRowId, Utils.getResId("text_action_mark_as_read", "id")) ?: return
+        val guildId = channel.i()
+        val guild = if (guildId == 0L) null else StoreStream.getGuilds().getGuild(guildId)
+        val isCategory = channel.D() == Channel.CATEGORY
+        val fits = guild != null && ServerChannels.canBrowse(guild) && followed.hidesOthers(guildId) &&
+            (isCategory || ServerChannels.canSee(channel, StoreStream.getPermissions().permissionsByChannel))
+        if (!fits) {
+            row.visibility = View.GONE
+            return
+        }
+        row.visibility = View.VISIBLE
+        val followedIds = followed.followedIn(guildId)
+        val byCategory = !isCategory && channel.u() in followedIds
+        val id = if (byCategory) channel.u() else channel.k()
+        val follows = id in followedIds
+        val text = when {
+            byCategory -> "Unfollow Channel Category"
+            follows -> "Remove from Channel List"
+            else -> "Add to Channel List"
+        }
+        ChannelListParts.label(row, text, if (follows) "ic_close_24dp" else "ic_add_24dp")
+        row.setOnClickListener {
+            sheet.dismiss()
+            // The menu may have been open for a while, and Fixes may have stopped the fix since.
+            if (current === this) followed.set(guildId, id, !follows)
+        }
     }
 
     // region joining

@@ -8,6 +8,7 @@ import com.aliucord.patcher.Hook
 import com.discord.models.message.Message
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
+import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
@@ -99,14 +100,24 @@ internal class TapTapFix :
                 under = reactOption,
                 picture = { image -> QuickReactions.show(image, reactionEmoji()) },
             ) { context ->
-                QuickReactions.pick(context) { picked ->
-                    settings.setString(EMOJI_KEY, picked)
-                    refreshOptionsPage()
-                }
+                pickReaction(context) {}
             },
         )
 
     private fun reactionEmoji() = ReactionEmoji.parse(settings.getString(EMOJI_KEY, ReactionEmoji.DEFAULT))
+
+    /** Whether double-tapping [message] reacts to it. */
+    fun reactsTo(message: Message): Boolean = started && actionFor(message) == TapAction.REACT
+
+    /** Draws the emoji a double tap reacts with in [image]. */
+    fun showReaction(image: SimpleDraweeView) = QuickReactions.show(image, reactionEmoji())
+
+    /** Lets the user pick that emoji. */
+    fun pickReaction(context: Context, onPicked: () -> Unit) = QuickReactions.pick(context) { picked ->
+        settings.setString(EMOJI_KEY, picked)
+        refreshOptionsPage()
+        onPicked()
+    }
 
     /** Options are read at each double tap and each opened menu. */
     override fun onOptionChanged(option: FixOption) {}

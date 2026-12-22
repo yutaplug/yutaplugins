@@ -4,11 +4,14 @@ import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
-import androidx.recyclerview.widget.RecyclerView
-import com.discord.widgets.chat.list.actions.WidgetChatListActions
+import com.discord.app.AppBottomSheet
 
-/** Opens one message menu just high enough for a number of its rows. Kept with the menu, whose rows can change. */
-internal class StartHeight(private val menu: WidgetChatListActions, private val list: LinearLayout) : View.OnLayoutChangeListener {
+/** Opens one menu just high enough for a number of its [rows]. Kept with the menu, whose rows can change. */
+internal class StartHeight(
+    private val sheet: AppBottomSheet,
+    private val list: LinearLayout,
+    private val rows: MenuRows,
+) : View.OnLayoutChangeListener {
     /** The last row to show at first. */
     private var last: View? = null
 
@@ -19,7 +22,8 @@ internal class StartHeight(private val menu: WidgetChatListActions, private val 
         var i = 0
         while (i < list.childCount && left > 0) {
             val child = list.getChildAt(i++)
-            if (child is RecyclerView || child.visibility != View.VISIBLE) continue
+            // Without a key it's a line between rows.
+            if (child.visibility != View.VISIBLE || rows.isTop(child) || rows.keyOf(child) == null) continue
             row = child
             left--
         }
@@ -31,13 +35,13 @@ internal class StartHeight(private val menu: WidgetChatListActions, private val 
     }
 
     override fun onLayoutChange(row: View, l: Int, top: Int, r: Int, bottom: Int, ol: Int, oldTop: Int, or: Int, oldBottom: Int) {
-        if (bottom > top) menu.updatePeekHeightPx(list.top + bottom + underSystemBar())
+        if (bottom > top) sheet.updatePeekHeightPx(list.top + bottom + underSystemBar())
     }
 
     /** How much of the menu's bottom is behind Android's navigation bar. */
     private fun underSystemBar(): Int {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return 0
-        val area = (menu.view?.parent as? ViewGroup)?.parent as? View ?: return 0
+        val area = (sheet.view?.parent as? ViewGroup)?.parent as? View ?: return 0
         @Suppress("DEPRECATION")
         val bar = area.rootWindowInsets?.stableInsetBottom ?: return 0
         val place = IntArray(2)

@@ -43,4 +43,25 @@ class MenuOrderTest {
         assertEquals(listOf(3, 0, 1, 2), MenuOrder.sort(listOf("reply", null, "copy", "pin"), listOf("pin", "reply", "copy")))
         assertEquals(listOf(0, 2, 3, 1), MenuOrder.sort(listOf(null, "pin", "link", "link"), listOf("link", "pin")))
     }
+
+    @Test
+    fun rowsInTheirUsualOrderStayOnTheirCards() {
+        assertEquals(emptyList<Int>(), MenuOrder.cardsOf(emptyList()))
+        assertEquals(listOf(0, 0, 1, 2, 3), MenuOrder.cardsOf(listOf(0, 0, 1, 2, 3)))
+    }
+
+    @Test
+    fun aMovedRowGoesOnTheCardItWasPutIn() {
+        assertEquals(listOf(0, 0, 0, 1, 1), MenuOrder.cardsOf(listOf(0, 2, 0, 1, 1)))
+        assertEquals(listOf(0, 0, 0, 1), MenuOrder.cardsOf(listOf(1, 0, 0, 1)))
+        assertEquals(listOf(0, 0, 1, 1, 1, 2), MenuOrder.cardsOf(listOf(0, 0, 1, 1, 0, 2)))
+    }
+
+    @Test
+    fun placesPutUnknownRowsLastOnTheirCardAndShowMoreUnderAll() {
+        val places = CardPlaces(listOf(listOf("reply"), listOf("copy", "pin"), listOf("delete")), others = 1)
+        val rows = listOf(MenuRows.SHOW_MORE, "delete", "text:New", "pin", "copy", "reply")
+        assertEquals(listOf("reply", "copy", "pin", "text:New", "delete", MenuRows.SHOW_MORE), rows.sortedBy { places.placeOf(it) })
+        assertEquals(listOf(0, 1, 1, 1, 2, 3), rows.map { places.cardOf(it) }.sorted())
+    }
 }

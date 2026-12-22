@@ -215,7 +215,9 @@ internal class FollowedChannels(private val settings: SettingsAPI, private val l
             val overrides = JSONObject()
             // Also those Discord's store seems to have: an answer to an earlier request may still be on its way to it.
             for ((id, followed) in changes) {
-                val others = (stored[id] ?: 0) and FOLLOWED.inv()
+                var others = (stored[id] ?: 0) and FOLLOWED.inv()
+                // Unfollowing a channel also unpins it, like in newer Discord.
+                if (!followed) others = others and ChannelListParts.FAVORITED.inv()
                 overrides.put(id.toString(), JSONObject().put("flags", if (followed) others or FOLLOWED else others))
             }
             body.put("channel_overrides", overrides)

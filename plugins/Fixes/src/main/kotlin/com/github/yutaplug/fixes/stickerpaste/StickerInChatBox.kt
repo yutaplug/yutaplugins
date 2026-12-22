@@ -12,7 +12,6 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
-import com.aliucord.patcher.PreHook
 import com.discord.api.sticker.Sticker
 import com.discord.stores.StoreStream
 import com.discord.utilities.dimen.DimenUtils
@@ -32,8 +31,12 @@ import java.lang.ref.WeakReference
  * even an empty one.
  *
  * Both ways of sending end in [MessageManager.sendMessage], too big for ART to inline, so its hook always runs. While the
- * sticker picker sends (after Discord checked permissions, Nitro and slowmode), its sticker is kept instead; while the
+ * sticker picker sends (after Discord checked permissions, Nitro and slowmode), its sticker is kept instead; when the
  * chat box sends, the kept sticker is added to the message.
+ *
+ * The chat box's sends are told by the result handler only they pass, not by hooking [ChatInputViewModel.sendMessage]:
+ * plugins replace that one (AnonymousFiles does), and hooks that run after a replacing one are skipped. Which runs first
+ * is random on each start, so the sticker sometimes stayed behind and an empty message was sent.
  */
 internal class StickerInChatBox :
     Fix(
@@ -50,9 +53,8 @@ internal class StickerInChatBox :
     /** The sticker waiting in each channel's chat box. */
     private val waiting = HashMap<Long, Pending>()
 
-    /** Which of Discord's two sends is running now (main thread only). */
+    /** Whether the sticker picker is sending now (main thread only). */
     private var fromPicker = false
-    private var fromChatBox = false
 
     /** The sticker the message being sent took along, to put back if the message is refused. */
     private var sentWith: Pair<Long, Pending>? = null
@@ -66,25 +68,36 @@ internal class StickerInChatBox :
 
     override fun start(context: Context) {
         // Loaded before hooking: ART can lose hooks on a class it loads afterwards.
-        for (type in arrayOf(MessageManager::class.java, ChatInputViewModel::class.java, StickerPickerViewModel::class.java)) {
+        for (type in arrayOf(MessageManager::class.java, StickerPickerViewModel::class.java)) {
             Class.forName(type.name, true, type.classLoader)
         }
         val pick = StickerPickerViewModel::class.java.getDeclaredMethod("onStickerSelected", Sticker::class.java)
-        patcher.patch(pick, PreHook { fromPicker = true })
-        patcher.patch(pick, Hook { fromPicker = false })
-        val chatSend = ChatInputViewModel::class.java.declaredMethods.first { it.name == "sendMessage" && it.parameterTypes.size == 6 }
-        patcher.patch(chatSend, PreHook { fromChatBox = true })
-        patcher.patch(chatSend, Hook { fromChatBox = false })
+        // Both at the highest priority, so a plugin that replaces the method can't skip them.
+        patcher.patch(
+            pick,
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    fromPicker = true
+                }
+
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    fromPicker = false
+                }
+            },
+        )
 
         val send = MessageManager::class.java.declaredMethods.first { it.name == "sendMessage" && it.parameterTypes.size == 9 }
-        patcher.patch(send, PreHook { call -> onSend(call) })
         patcher.patch(
             send,
-            Hook { call ->
-                val took = sentWith ?: return@Hook
-                sentWith = null
-                // Refused (too long, slowmode...): the sticker goes back in the chat box.
-                if (call.result != true) put(took.first, took.second)
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(call: MethodHookParam) = onSend(call)
+
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    val took = sentWith ?: return
+                    sentWith = null
+                    // Refused (too long, slowmode...): the sticker goes back in the chat box.
+                    if (call.result != true) put(took.first, took.second)
+                }
             },
         )
 
@@ -115,7 +128,6 @@ internal class StickerInChatBox :
         waiting.clear()
         sentWith = null
         fromPicker = false
-        fromChatBox = false
         show()
         card?.detach()
         card = null
@@ -132,7 +144,7 @@ internal class StickerInChatBox :
             call.result = true
             return
         }
-        if (!fromChatBox) {
+        if (call.args[8]?.javaClass?.name != CHAT_BOX_HANDLER) {
             fakeSticker(call, stickers)?.let { pending ->
                 put(StoreStream.getChannelsSelected().id, pending)
                 call.result = true
@@ -299,6 +311,10 @@ internal class StickerInChatBox :
     }
 
     private companion object {
+        /** The result handler the chat box gives its sends (the last argument of [MessageManager.sendMessage]). */
+        const val CHAT_BOX_HANDLER =
+            "com.discord.widgets.chat.input.ChatInputViewModel\$sendMessage\$sendMessage\$1\$synchronousValidationSucceeded\$1"
+
         /** FakeStickers' message: a sticker image link and nothing else ("https://media.discordapp.net/stickers/<id>.<ext>?size=160"). */
         val FAKE_LINK: java.util.regex.Pattern =
             java.util.regex.Pattern.compile("https://media\\.discordapp\\.net/stickers/(\\d+)\\.[a-z]+(\\?size=\\d+)?")

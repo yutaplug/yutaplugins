@@ -29,6 +29,7 @@ import com.discord.widgets.search.WidgetSearch
 import com.discord.widgets.search.suggestions.WidgetSearchSuggestions
 import com.discord.widgets.search.suggestions.WidgetSearchSuggestionsAdapter
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import rx.Observable
 import java.util.Locale
 import java.util.regex.Pattern
@@ -49,6 +50,13 @@ internal class SearchFiltersFix :
     ) {
     /** Also used by the settings page while the fix is off. */
     val order by lazy { FilterOrder(settings) }
+
+    override val fixActions
+        get() = listOf(
+            FixAction("Sort the filters", "Drag the search filters into the order you want.", isPage = true) {
+                Utils.openPageWithProxy(it, FilterOrderPage(order))
+            },
+        )
 
     // Made again with each search screen, for the language it's in.
     @Volatile private var filters = ExtraFilters { null }
