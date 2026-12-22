@@ -52,7 +52,8 @@ internal class CopyTokenFix :
             .setDescription(
                 "Anyone with your token can get into your account without your password or two-factor code. They can read " +
                     "your messages, and send messages as you.\n\nNever share it or paste it anywhere you don't trust. " +
-                    "Nobody from Discord or Aliucord will ask for it.\n\nIf someone got it, change your password: that " +
+                    "Nobody from Discord or Aliucord will ask for it.\n\nUsing it in another app can log you out here, and make " +
+                    "the token stop working. It's safer to log in separately in that app.\n\nIf someone got it, change your password: that " +
                     "makes a new token.",
             )
             .setIsDangerous(true)

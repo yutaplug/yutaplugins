@@ -52,6 +52,13 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?, private val cus
         }
     }
 
+    /**
+     * What covers a hidden spoiler ([SPOILER_ATTR]), or null to leave Discord's color. Discord's dark theme takes it
+     * from `primary_700`, a panel's color: see-through with a Nitro theme, so the image, embed or file under it
+     * showed. It gets the same shade, opaque. The light theme's own (`primary_300`) isn't changed by a look.
+     */
+    fun spoilerCover(): Int? = if (nitro?.dark == true) color(Surface.BAR) else null
+
     private fun alpha(opacity: Float): Int = Math.round(Math.max(0f, Math.min(1f, opacity)) * 255f) shl 24
 
     private fun solid(surface: Surface): Int = when (surface) {
@@ -65,6 +72,9 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?, private val cus
         Surface.CARD -> base.highest
     }
 }
+
+/** The color of a hidden spoiler's cover. Its `_inapp` twin must stay a resource: Discord loads it as a drawable. */
+internal const val SPOILER_ATTR = "theme_chat_spoiler_bg"
 
 /**
  * Where 126.21 draws each kind of background: the theme attributes its layouts use ([attrs]), and the colors some

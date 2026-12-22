@@ -20,6 +20,10 @@ import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.markdown.MarkdownPage
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
+import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
+import com.github.yutaplug.fixes.messagemenu.MessageMenuPage
+import com.github.yutaplug.fixes.searchfilters.FilterOrderPage
+import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
 import com.github.yutaplug.fixes.voice.VoiceChanger
 import com.github.yutaplug.fixes.voice.VoiceChangerSheet
@@ -135,6 +139,12 @@ internal class FixRows(
         when (fix) {
             is ModernMarkdown -> row("Markdown appearance", "ic_theme_24dp") {
                 Utils.openPageWithProxy(context, MarkdownPage(plugin.settings, plugin.markdown))
+            }
+            is MessageMenuFix -> row("Choose and sort the options", "ic_edit_24dp") {
+                Utils.openPageWithProxy(context, MessageMenuPage(fix.layout))
+            }
+            is SearchFiltersFix -> row("Sort the filters", "ic_sort_grey_24dp") {
+                Utils.openPageWithProxy(context, FilterOrderPage(fix.order))
             }
             is UpdaterFix -> row("Open updater", "ic_file_download_white_24dp") { UpdaterFix.openUpdater(context) }
             is VoiceFix -> {

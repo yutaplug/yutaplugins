@@ -61,7 +61,7 @@ internal class QuestionCards(
         val row = PickRow(context, answer.title, answer.description)
         row.title.maxLines = 3
         row.check.visibility = View.GONE
-        val image = emoji(answer)
+        val image = emojiImage(context, answer.emojiId, answer.emojiName, answer.emojiAnimated)
         if (image == null) row.icon.visibility = View.GONE else MGImages.setImage(row.icon, image)
         row.view.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
             .apply { topMargin = ThemeUi.dp(context, 8) }
@@ -100,21 +100,20 @@ internal class QuestionCards(
         }
     }
 
-    private fun emoji(answer: Answer): String? {
-        val size = ThemeUi.dp(context, 24)
-        if (answer.emojiId != 0L) {
-            return ModelEmojiCustom.getImageUri(answer.emojiId, answer.emojiAnimated, IconUtils.getMediaProxySize(size))
-        }
-        if (answer.emojiName.isEmpty()) return null
-        return try {
-            StoreStream.getEmojis().unicodeEmojiSurrogateMap[answer.emojiName]?.getImageUri(false, size, context)
-        } catch (_: Throwable) {
-            null
-        }
-    }
-
     private companion object {
         const val BRAND = 0xFF5865F2.toInt()
         const val BRAND_TINT = 0x265865F2
+    }
+}
+
+/** The image of a row's emoji: a custom one by [id], or (with id 0) a Unicode one by its characters, or null. */
+internal fun emojiImage(context: Context, id: Long, name: String, animated: Boolean): String? {
+    val size = ThemeUi.dp(context, 24)
+    if (id != 0L) return ModelEmojiCustom.getImageUri(id, animated, IconUtils.getMediaProxySize(size))
+    if (name.isEmpty()) return null
+    return try {
+        StoreStream.getEmojis().unicodeEmojiSurrogateMap[name]?.getImageUri(false, size, context)
+    } catch (_: Throwable) {
+        null
     }
 }

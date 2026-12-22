@@ -6,7 +6,11 @@ import android.os.Looper
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.models.member.GuildMember
+import com.discord.models.message.Message
+import com.discord.stores.StoreStream
 import com.discord.widgets.notice.NoticePopup
+import com.discord.widgets.notice.NoticePopupChannel
 import com.github.yutaplug.fixes.Fix
 import java.util.concurrent.ConcurrentHashMap
 
@@ -18,13 +22,19 @@ import java.util.concurrent.ConcurrentHashMap
  *
  * Each popup is given no auto-close period (so Discord makes no animator, and a tap goes through to its click), and
  * is closed after the same period by a Handler timer instead, once it's actually on screen.
+ *
+ * A server message's popup also takes its names from the published copy of the server's members, on another thread than
+ * the one handling the message. That copy is only renewed once the message is fully handled, so when the popup is
+ * quicker, someone whose member data only came with this message shows with their username instead of their server
+ * nickname. The names are looked up in the live members instead.
  */
 internal class InAppPopupsFix :
     Fix(
         "InAppPopupsFix",
         "In-app notifications",
         "Fixes the notifications shown at the top of the screen while you use the app: tapping one opens the " +
-            "message, and they no longer close right away with Battery saver or animations turned off.",
+            "message, they no longer close right away with Battery saver or animations turned off, and people always " +
+            "show with their server nickname.",
     ) {
     private val main = Handler(Looper.getMainLooper())
 
@@ -46,6 +56,7 @@ internal class InAppPopupsFix :
     }
 
     override fun start(context: Context) {
+        patchNames()
         patcher.patch(
             NoticePopup::class.java.getDeclaredMethod(
                 "enqueue",
@@ -77,6 +88,30 @@ internal class InAppPopupsFix :
         )
     }
 
+    /** Makes a server message's popup with the current members (once per popup, on a computation thread). */
+    private fun patchNames() {
+        patcher.patch(
+            NoticePopupChannel::class.java.declaredMethods.single { it.name == "createModel" },
+            PreHook { call ->
+                val message = call.args[MESSAGE_ARG] as Message
+                val guildId = message.guildId ?: return@PreHook
+                @Suppress("UNCHECKED_CAST")
+                val published = call.args[MEMBERS_ARG] as Map<Long, GuildMember>
+                val live = StoreStream.getGuilds().`getGuildMembersComputedInternal$app_productionGoogleRelease`()[guildId]
+                    ?: return@PreHook
+                // Only the people the popup names: a server can have thousands of members loaded.
+                val members = HashMap<Long, GuildMember>()
+                fun add(id: Long) {
+                    (live[id] ?: published[id])?.let { members[id] = it }
+                }
+                message.author?.let { add(it.id) }
+                message.mentions?.forEach { add(it.id) }
+                message.interaction?.c()?.let { add(it.id) }
+                call.args[MEMBERS_ARG] = members
+            },
+        )
+    }
+
     override fun stop(context: Context) {
         main.removeCallbacks(close)
         showing = null
@@ -86,5 +121,9 @@ internal class InAppPopupsFix :
     private companion object {
         /** enqueue's auto-close period in seconds (null: stays until dismissed). */
         const val PERIOD_ARG = 11
+
+        /** createModel's message, and the server's members by user id. */
+        const val MESSAGE_ARG = 1
+        const val MEMBERS_ARG = 4
     }
 }

@@ -22,6 +22,9 @@ internal class CopyLinkFix :
         "Replaces Share in the message menu with Copy Message Link, which copies the message's link like newer " +
             "Discord.",
     ) {
+    /** Adds a row of its own with the same text, so the menu had it twice. */
+    override val alsoReplaces get() = listOf("MessageLinkContext")
+
     override fun start(context: Context) {
         patcher.patch(
             WidgetChatListActions::class.java.getDeclaredMethod("configureUI", WidgetChatListActions.Model::class.java),

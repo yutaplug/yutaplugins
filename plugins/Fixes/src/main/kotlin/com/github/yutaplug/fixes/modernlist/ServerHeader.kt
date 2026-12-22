@@ -101,7 +101,9 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         name.visibility = visibleIf(!server.onBanner)
         about.visibility = visibleIf(server.about.isNotEmpty() && !server.onBanner)
         val hasButtons = server.canSearch || server.canInvite || server.events >= 0
-        top.setPadding(dp(16), dp(14), dp(16), if (hasButtons && !server.onBanner) dp(8) else 0)
+        // With the name on the banner, the room above the buttons is the banner's (ModernListFix).
+        top.visibility = visibleIf(!server.onBanner)
+        top.setPadding(dp(16), dp(TOP_DP), dp(16), if (hasButtons) dp(8) else 0)
         search.visibility = visibleIf(server.canSearch)
         invite.visibility = visibleIf(server.canInvite)
         events.visibility = visibleIf(server.events >= 0)
@@ -215,6 +217,9 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
 
     companion object {
         const val TAG = "fixes_server_header"
+
+        /** The room between the banner and what's under it. */
+        const val TOP_DP = 14
 
         fun line(context: Context) = View(context).apply { setBackgroundColor(ThemeUi.faint(context)) }
     }

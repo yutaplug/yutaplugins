@@ -5,6 +5,7 @@ import android.os.Bundle
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import android.text.Spannable
@@ -34,8 +35,10 @@ import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.discord.widgets.user.usersheet.WidgetUserSheet
 import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.compactmessages.CompactRow
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ProfileResponses
+import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
 import com.github.yutaplug.fixes.rolecolors.LocalRoleStyle
 import com.github.yutaplug.fixes.systemnames.SystemMessageNames
 
@@ -174,7 +177,7 @@ internal class ProfileStylesFix :
     }
 
     /** The line above a reply (who it's to) or an app's answer to a command (who used it), like the message's own name. */
-    private fun paintReply(row: View, entry: MessageEntry) {
+    private fun paintReply(row: View, entry: MessageEntry, list: RecyclerView?) {
         val isCommand = entry.message.isInteraction
         val replied = entry.replyData?.messageEntry
         if (!isCommand && replied == null) return
@@ -186,7 +189,7 @@ internal class ProfileStylesFix :
         } else {
             messageLook(replied?.message?.author, replied?.author)
         }
-        NamePainter.paint(name, look)
+        NamePainter.paint(name, ReadableNamesFix.fit(look, list))
         if (look != null && look.fontId != 0) ReplyIndent.fit(name)
     }
 
@@ -196,10 +199,12 @@ internal class ProfileStylesFix :
             WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
-                val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
+                val item = call.thisObject as WidgetChatListAdapterItemMessage
+                val row = item.itemView
                 val name = row.findViewById<TextView>(chatNameId) ?: return@Hook
-                NamePainter.paint(name, messageLook(entry.message.author, entry.author))
-                paintReply(row, entry)
+                val list = item.adapter.recycler
+                NamePainter.paint(name, ReadableNamesFix.fit(messageLook(entry.message.author, entry.author), list))
+                paintReply(row, entry, list)
             },
         )
 
@@ -216,7 +221,8 @@ internal class ProfileStylesFix :
                 val name = row.findViewById<View>(memberNameId)?.findViewById<TextView>(usernameTextId) ?: return@Hook
                 val guildId = item.guildId ?: 0L
                 val userId = item.userId
-                NamePainter.paint(name, lookOf(null, userId, guildId) { NameLooks.rolesOf(guildId, userId) })
+                val look = lookOf(null, userId, guildId) { NameLooks.rolesOf(guildId, userId) }
+                NamePainter.paint(name, ReadableNamesFix.fitMember(look, row))
             },
         )
 
@@ -329,7 +335,8 @@ internal class ProfileStylesFix :
                 if (call.args[1] !is MessageEntry) return@Hook
                 val name = (call.thisObject as WidgetChatListAdapterItemMessage).itemView
                     .findViewById<TextView>(chatNameId) ?: return@Hook
-                NameFit.apply(name, full)
+                // A compact row is only as wide as its name, and gives a long one its own line.
+                NameFit.apply(name, full && CompactRow.of((call.thisObject as WidgetChatListAdapterItemMessage).itemView) == null)
             },
         )
     }

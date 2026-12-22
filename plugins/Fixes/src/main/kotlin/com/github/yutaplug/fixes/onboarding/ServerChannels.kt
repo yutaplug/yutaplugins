@@ -21,9 +21,12 @@ internal object ServerChannels {
 
     fun isVoice(channel: Channel) = channel.D() == Channel.GUILD_VOICE || channel.D() == Channel.GUILD_STAGE_VOICE
 
+    /** Whether [channel] is of a kind that has a row of its own in a server's channel list. */
+    fun isListed(channel: Channel) = channel.D() in TYPES
+
     /** Whether [channel] belongs in a server's channel list and you can see it. */
     fun canSee(channel: Channel, permissions: Map<Long, Long>): Boolean =
-        channel.D() in TYPES && ((permissions[channel.k()] ?: 0L) and VIEW_CHANNEL) != 0L
+        isListed(channel) && ((permissions[channel.k()] ?: 0L) and VIEW_CHANNEL) != 0L
 
     fun groupsOf(guildId: Long): List<Group> {
         val all = StoreStream.getChannels().getChannelsForGuild(guildId) ?: return emptyList()

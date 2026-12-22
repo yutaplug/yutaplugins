@@ -30,13 +30,11 @@ Fixes replaces many standalone plugins, and offers to disable or uninstall the o
 | DMButtonIcon | Changes the Direct Messages button's icon. |
 | FakeDecor | Sets a custom avatar decoration. Shares its API with Vencord. |
 | FallbackFont | Custom fonts for text, emoji and characters your device can't display. |
-| IRC | Discord desktop's compact chat layout. |
 | LargeUploads | Uploads files over your limit to a file host and sends them as links. |
 | LocalBadges | Adds badges to any profile, only visible to you. |
 | LocalMute | Stops you from typing in channels you choose. |
 | MessageLatency | Marks messages that took a while to send. |
 | PlayEmbeds | Plays video and audio links in Discord's own player. *Moving into Fixes.* |
-| QuickDownload | A download button on images, videos and GIFs in chat. |
 | QuickReactions | Choose the emojis in the message menu's quick reactions. |
 | ReplaceText | Replaces text in messages and embeds, with plain text or regex rules. |
 | Shop | Browse the Discord Shop from User Settings. |

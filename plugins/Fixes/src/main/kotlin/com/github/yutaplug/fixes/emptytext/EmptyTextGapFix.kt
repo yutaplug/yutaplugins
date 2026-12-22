@@ -17,6 +17,7 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.compactmessages.CompactRow
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import java.util.WeakHashMap
@@ -95,7 +96,9 @@ internal class EmptyTextGapFix :
 
     private fun fit(row: ViewGroup, message: Message) {
         // A forward in its newer look has its "Forwarded" line under the name.
-        val amount = if (followedByContent(message) && !ForwardLook.applies(message)) overlapFor(row) else 0
+        // A compact message has no big picture to leave a gap, and closes up by itself.
+        val fits = !ForwardLook.applies(message) && CompactRow.of(row) == null
+        val amount = if (fits && followedByContent(message)) overlapFor(row) else 0
         if (amount <= 0) {
             if (overlaps.remove(row) != null) endHighlights(row, 0)
             return

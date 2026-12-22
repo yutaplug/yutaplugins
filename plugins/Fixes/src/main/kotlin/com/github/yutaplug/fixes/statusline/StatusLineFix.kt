@@ -4,20 +4,30 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.drawable.Drawable
+import android.graphics.drawable.GradientDrawable
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ReplacementSpan
+import android.view.LayoutInflater
 import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.PreHook
 import com.discord.api.activity.Activity
 import com.discord.api.activity.ActivityType
+import com.discord.api.presence.ClientStatus
 import com.discord.models.presence.Presence
+import com.discord.utilities.presence.ActivityUtilsKt
 import com.discord.utilities.presence.PresenceUtils
 import com.discord.utilities.view.text.SimpleDraweeSpanTextView
 import com.facebook.drawee.span.DraweeSpanStringBuilder
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.ThemeUi
 import java.lang.reflect.Method
 
 /**
@@ -31,8 +41,61 @@ internal class StatusLineFix :
         "ShortStatusLine",
         "Activity in status lines",
         "The line under names in the member list, DMs and friends shows an icon with the song or game, next to the " +
-            "custom status, like newer Discord.",
+            "custom status, like newer Discord. Its options pick the old or new icons, or words like \"Playing\" instead.",
     ) {
+    private val playing = iconOption("Playing", "playing", "someone playing a game")
+    private val streaming = iconOption("Streaming", "streaming", "someone streaming")
+    private val listening = iconOption("Listening to", "listening", "someone listening to music")
+    private val watching = iconOption("Watching", "watching", "someone watching something")
+    private val competing = iconOption("Competing in", "competing", "someone competing")
+
+    private fun iconOption(words: String, key: String, who: String) = FixOption(
+        "statusLineIcon_$key",
+        "${words.substringBefore(' ')} icon",
+        "An icon for $who, bots too. When off, the line says \"$words ...\" instead.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(playing, streaming, listening, watching, competing)
+
+    private val styleChoice = FixChoice(
+        "statusLineIconStyle",
+        "Icons",
+        "New is newer Discord's icons, Old is this version's own. Match Newer icons shows the new ones only while " +
+            "Newer icons (or the NewIcons plugin) is on.",
+        listOf("New" to STYLE_NEW, "Old" to STYLE_OLD, "Match Newer icons" to STYLE_MATCH),
+        STYLE_NEW,
+    )
+
+    override val fixChoices get() = listOf(styleChoice)
+
+    /** Whether each kind of activity (by its type's ordinal) has words instead of an icon. Read once per start. */
+    private val inWords = BooleanArray(ActivityType.values().size)
+
+    /** Whether to draw newer Discord's icons. Null until the first line needs it, when every fix has started. */
+    private var newStyle: Boolean? = null
+
+    private fun readOptions() {
+        inWords[ActivityType.PLAYING.ordinal] = !isOptionOn(playing)
+        inWords[ActivityType.STREAMING.ordinal] = !isOptionOn(streaming)
+        inWords[ActivityType.LISTENING.ordinal] = !isOptionOn(listening)
+        inWords[ActivityType.WATCHING.ordinal] = !isOptionOn(watching)
+        inWords[ActivityType.COMPETING.ordinal] = !isOptionOn(competing)
+        newStyle = null
+    }
+
+    private fun hasNewStyle(): Boolean = newStyle ?: when (choiceOf(styleChoice)) {
+        STYLE_OLD -> false
+        STYLE_MATCH -> plugin.hasNewIcons()
+        else -> true
+    }.also { newStyle = it }
+
+    /** Discord's own "Playing Minecraft", "Listening to Spotify" and so on, in the app's language. */
+    private val wordsFor: Method by lazy {
+        PresenceUtils::class.java.getDeclaredMethod("getActivityString", Context::class.java, Activity::class.java)
+            .apply { isAccessible = true }
+    }
+
     private val statusBuilder: Method by lazy {
         PresenceUtils::class.java.getDeclaredMethod(
             "getStatusDraweeSpanStringBuilder",
@@ -49,6 +112,7 @@ internal class StatusLineFix :
     private val icons = HashMap<String, Drawable?>()
 
     override fun start(context: Context) {
+        readOptions()
         patcher.patch(
             PresenceUtils::class.java.getDeclaredMethod(
                 "setPresenceText",
@@ -80,11 +144,20 @@ internal class StatusLineFix :
         val activity = PresenceUtils.INSTANCE.getPrimaryActivity(presence) ?: return null
         val text = shortText(activity) ?: return null
         val prefix = SpannableStringBuilder()
-        icon(view.context, activity)?.let { drawable ->
-            prefix.append(" ", IconSpan(drawable, ACTIVITY_GREEN), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-            prefix.append(' ')
+        val words = if (inWords[activity.p().ordinal]) {
+            wordsFor.invoke(PresenceUtils.INSTANCE, view.context, activity) as CharSequence?
+        } else {
+            null
         }
-        prefix.append(text)
+        if (words != null) {
+            prefix.append(words)
+        } else {
+            icon(view.context, activity)?.let { drawable ->
+                prefix.append(" ", IconSpan(drawable, ACTIVITY_GREEN), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                prefix.append(' ')
+            }
+            prefix.append(text)
+        }
         val custom = PresenceUtils.INSTANCE.getCustomStatusActivity(presence)?.l()
         val line = if (custom != null && custom.trim().isNotEmpty()) {
             // Discord's custom status part, with its emoji: (emoji) text.
@@ -109,26 +182,105 @@ internal class StatusLineFix :
     }
 
     private fun icon(context: Context, activity: Activity): Drawable? {
+        val type = activity.p()
+        if (!hasNewStyle()) {
+            return old(
+                context,
+                when (type) {
+                    ActivityType.LISTENING -> "ic_headset_white_24dp"
+                    ActivityType.WATCHING -> "ic_monitor_white_24dp"
+                    ActivityType.STREAMING -> "ic_videocam_white_24dp"
+                    else -> "ic_controller_24dp"
+                },
+            )
+        }
         // A Discord activity (an app played in a call or chat, like Wordle) has the EMBEDDED flag, and newer Discord
         // gives it the Activities icon instead of the controller.
-        if (activity.p() == ActivityType.PLAYING && ((activity.g() ?: 0) and EMBEDDED) != 0) {
-            drawable(context, "ic_activities_24dp", own = true)?.let { return it }
+        if (type == ActivityType.PLAYING && ((activity.g() ?: 0) and EMBEDDED) != 0) {
+            new("ic_activities_24dp")?.let { return it }
         }
-        return when (activity.p()) {
-            ActivityType.LISTENING -> drawable(context, "ic_activity_listening_24dp", own = true)
+        return when (type) {
+            ActivityType.LISTENING -> new("ic_activity_listening_24dp")
             ActivityType.WATCHING, ActivityType.STREAMING ->
-                drawable(context, "ic_activity_watching_24dp", own = true) ?: drawable(context, "ic_videocam_white_24dp", own = false)
+                new("ic_activity_watching_24dp") ?: old(context, "ic_videocam_white_24dp")
             // Newer Discord's controller, or 126.21's if it can't be loaded.
-            else -> drawable(context, "ic_game_24dp", own = true) ?: drawable(context, "ic_controller_24dp", own = false)
+            else -> new("ic_game_24dp") ?: old(context, "ic_controller_24dp")
         }
     }
 
-    /** One of Fixes' own drawables ([own]) or Discord's, loaded once. */
-    private fun drawable(context: Context, key: String, own: Boolean): Drawable? = icons.getOrPut(key) {
-        val resources = if (own) this.resources else context.resources
-        val id = if (own) resources?.getIdentifier(key, "drawable", "com.github.yutaplug.fixes") ?: 0 else Utils.getResId(key, "drawable")
-        if (id == 0 || resources == null) null else ResourcesCompat.getDrawable(resources, id, null)?.mutate()
+    /** One of Fixes' own drawables, loaded once. */
+    private fun new(name: String): Drawable? = icons.getOrPut(name) {
+        val own = resources ?: return@getOrPut null
+        val id = own.getIdentifier(name, "drawable", "com.github.yutaplug.fixes")
+        if (id == 0) null else ResourcesCompat.getDrawable(own, id, null)?.mutate()
     }
+
+    /**
+     * One of Discord's own drawables, loaded once. Read from its file: Newer icons puts its icons in Android's cache of
+     * loaded drawables, so asking for one the usual way gives the newer icon while that's on.
+     */
+    private fun old(context: Context, name: String): Drawable? = icons.getOrPut(name) {
+        val id = Utils.getResId(name, "drawable")
+        if (id == 0) null else Drawable.createFromXml(context.resources, context.resources.getXml(id))?.mutate()
+    }
+
+    // region Preview
+
+    /** A line of each kind as it looks with the options, in the DM list's own text. */
+    override fun optionsPreview(context: Context): View? {
+        val box = LinearLayout(context)
+        box.orientation = LinearLayout.VERTICAL
+        val pad = ThemeUi.dp(context, 8)
+        box.setPadding(pad * 2, pad, pad * 2, pad)
+        box.background = GradientDrawable().apply {
+            cornerRadius = pad.toFloat()
+            setColor(ThemeUi.color(context, "colorBackgroundSecondary", 0xFF2F3136.toInt()))
+        }
+        val layout = Utils.getResId("widget_channels_list_item_channel_private", "layout")
+        val lineId = Utils.getResId("channels_list_item_private_desc", "id")
+        for (type in SAMPLES) {
+            val row = LayoutInflater.from(context).inflate(layout, box, false)
+            val text = row.findViewById<SimpleDraweeSpanTextView>(lineId) ?: return null
+            (text.parent as? ViewGroup)?.removeView(text)
+            text.tag = type
+            text.setPadding(0, pad / 2, 0, pad / 2)
+            box.addView(text, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        val outer = FrameLayout(context)
+        outer.addView(
+            box,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(pad * 2, pad * 2, pad * 2, pad)
+            },
+        )
+        refreshOptionsPreview(outer)
+        return outer
+    }
+
+    override fun refreshOptionsPreview(preview: View) {
+        val box = (preview as? ViewGroup)?.getChildAt(0) as? ViewGroup ?: return
+        // While the fix is off, nothing else reads them.
+        readOptions()
+        var i = 0
+        while (i < box.childCount) {
+            val view = box.getChildAt(i++) as? SimpleDraweeSpanTextView ?: continue
+            val type = view.tag as? ActivityType ?: continue
+            try {
+                val activities = ArrayList<Activity>()
+                activities.add(SampleActivity.of(type))
+                // One with a custom status, to show how the two go together.
+                if (type == ActivityType.PLAYING) {
+                    activities.add(ActivityUtilsKt.createCustomStatusActivity("Having a great day", null, System.currentTimeMillis()))
+                }
+                line(view, Presence(ClientStatus.ONLINE, null, activities), false, false)?.let { view.setDraweeSpanStringBuilder(it) }
+                view.visibility = View.VISIBLE
+            } catch (e: Throwable) {
+                logger.error("Couldn't draw the status line preview", e)
+            }
+        }
+    }
+
+    // endregion
 
     override fun stop(context: Context) {
         icons.clear()
@@ -153,6 +305,15 @@ internal class StatusLineFix :
     }
 
     private companion object {
+        const val STYLE_NEW = "new"
+        const val STYLE_OLD = "old"
+        const val STYLE_MATCH = "match"
+
+        /** The preview's lines, in the options' order. */
+        val SAMPLES = arrayOf(
+            ActivityType.PLAYING, ActivityType.STREAMING, ActivityType.LISTENING, ActivityType.WATCHING, ActivityType.COMPETING,
+        )
+
         /** Every activity icon's green (music, games, video), for every app (Spotify's green, from 126.21's colors). */
         const val ACTIVITY_GREEN = 0xFF1DB954.toInt()
 

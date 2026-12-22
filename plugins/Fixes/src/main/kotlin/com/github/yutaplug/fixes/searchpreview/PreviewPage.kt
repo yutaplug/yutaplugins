@@ -40,7 +40,7 @@ import rx.functions.Action1
  *
  * Run by Aliucord's page proxy: keeps its own [open] flag (see CLAUDE.md).
  */
-internal class PreviewPage(private val channelId: Long, private val messageId: Long) : SettingsPage() {
+internal class PreviewPage(val channelId: Long, val messageId: Long) : SettingsPage() {
     private val logger = Logger("Fixes/SearchPreview")
 
     private var open = false

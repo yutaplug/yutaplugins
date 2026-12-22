@@ -16,16 +16,20 @@ import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
 import com.github.yutaplug.fixes.chatposition.ChatPositionFix
+import com.github.yutaplug.fixes.christmas.ChristmasFix
 import com.github.yutaplug.fixes.chatposition.FirstUnreadFix
+import com.github.yutaplug.fixes.compactmessages.CompactMessagesFix
 import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
 import com.github.yutaplug.fixes.customstatus.StatusEmojiFix
 import com.github.yutaplug.fixes.dmheader.DmHeaderFix
+import com.github.yutaplug.fixes.dmlist.DmListTopFix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
 import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
 import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
 import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
+import com.github.yutaplug.fixes.replyedits.ReplyEditsFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
 import com.github.yutaplug.fixes.forward.ForwardFix
@@ -80,6 +84,11 @@ import com.github.yutaplug.fixes.readonlychatbox.HideReadOnlyChatBoxFix
 import com.github.yutaplug.fixes.layout.HideTopBarItemsFix
 import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
+import com.github.yutaplug.fixes.sentspoilers.SentSpoilersFix
+import com.github.yutaplug.fixes.groupicons.GroupIconsFix
+import com.github.yutaplug.fixes.channelflash.ChannelFlashFix
+import com.github.yutaplug.fixes.unreadchat.ReadOnSendFix
+import com.github.yutaplug.fixes.unreadchat.UnreadWhileAwayFix
 import com.github.yutaplug.fixes.serverrules.ServerRulesFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
@@ -102,10 +111,15 @@ import com.github.yutaplug.fixes.profileimages.ProfileImagesFix
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
+import com.github.yutaplug.fixes.mediadownload.MediaDownloadFix
 import com.github.yutaplug.fixes.mentionedusers.MentionedUsersFix
 import com.github.yutaplug.fixes.messagelink.InAppLinks
+import com.github.yutaplug.fixes.localedits.LocalEditsFix
+import com.github.yutaplug.fixes.memberlookup.MemberLookupFix
 import com.github.yutaplug.fixes.messagelinkcopy.CopyLinkFix
+import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
+import com.github.yutaplug.fixes.themeschedule.ThemeScheduleFix
 import com.github.yutaplug.fixes.themeshortcut.ThemeShortcutFix
 import com.github.yutaplug.fixes.plugininstall.InstallAnywhereFix
 import com.github.yutaplug.fixes.plugininstall.PluginInstallFix
@@ -116,9 +130,11 @@ import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
 import com.github.yutaplug.fixes.newicons.NewIconsFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
+import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
+import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
 import com.github.yutaplug.fixes.rolecolors.EnhancedRoleColorsFix
 import com.github.yutaplug.fixes.voicenames.VoiceDisplayNamesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
@@ -130,6 +146,7 @@ import com.github.yutaplug.fixes.savedmessages.RemindersFix
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
 import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
 import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
+import com.github.yutaplug.fixes.searchkept.SearchKeptFix
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
 import com.github.yutaplug.fixes.searchpreview.SearchPreviewFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
@@ -215,6 +232,10 @@ import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 
 @AliucordPlugin(requiresRestart = true)
 class Fixes : Plugin() {
+    /** These two work together: a scheduled theme is drawn by New themes while that's on. */
+    internal val newThemes = NewThemesFix()
+    internal val themeSchedule = ThemeScheduleFix()
+
     /** Fixes for what's broken in Discord 126.21. On by default. */
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
@@ -229,6 +250,10 @@ class Fixes : Plugin() {
         ViewRawFix(),
         LinkParenthesesFix(),
         SpoilerCornersFix(),
+        SentSpoilersFix(),
+        GroupIconsFix(),
+        ChannelFlashFix(),
+        DmListTopFix(),
         SecurityAlertsFix(),
         CopyTokenFix(),
         TextSizeFromAppearance(),
@@ -244,6 +269,7 @@ class Fixes : Plugin() {
         MentionedUsersFix(),
         ReplyPreviewFix(),
         ClearedSearchHistory(),
+        SearchKeptFix(),
         ServerSheetLayout(),
         NicknameWithoutNitro(),
         ServerSettingsLists(),
@@ -271,6 +297,7 @@ class Fixes : Plugin() {
         ReadOnlyKeyboardFix(),
         HideReadOnlyChatBoxFix(),
         EditUpdatesFix(),
+        ReplyEditsFix(),
         CopyRawFix(),
         CopyLinkFix(),
         PluginBrowserFix(),
@@ -281,6 +308,7 @@ class Fixes : Plugin() {
         FullBioFix(),
         ForumPostSwipe(),
         InAppPopupsFix(),
+        NotificationTextFix(),
         PolicyUpdatesFix(),
         PluginsFilterFix(),
         AllPluginsToggleFix(),
@@ -290,6 +318,7 @@ class Fixes : Plugin() {
         OlderMessagesScrollFix(),
         MainProfileFix(),
         MediaCopyLinkFix(),
+        ChristmasFix(),
     )
 
     /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog], and again for new ones. */
@@ -350,7 +379,7 @@ class Fixes : Plugin() {
         UnreadPinsFix(),
         ProfileBoardFix(),
         LargerGroupsFix(),
-        NewThemesFix(),
+        newThemes,
         CallMuteBadgesFix(),
         DmHeaderFix(),
         OnboardingFix(),
@@ -390,9 +419,13 @@ class Fixes : Plugin() {
         ReplyKeyboardFix(),
         ReverseImageSearchFix(),
         MarkAllReadFix(),
+        UnreadWhileAwayFix(),
+        ReadOnSendFix(),
         SkipLinkWarningFix(),
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
+        MemberLookupFix(),
+        LocalEditsFix(),
         InstallAnywhereFix(),
         DeviceStatusFix(),
         ProfileImagesFix(),
@@ -427,14 +460,19 @@ class Fixes : Plugin() {
         ChannelSpacingFix(),
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
+        CompactMessagesFix(),
         FolderLineFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
         UncappedTimestampsFix(),
         EmptyTextGapFix(),
         ForwardLookFix(),
+        MediaDownloadFix(),
+        MessageMenuFix(),
         NewIconsFix(),
+        ReadableNamesFix(),
         SpoilerBlurFix(),
+        themeSchedule,
     )
 
     internal val fixes: List<Fix> = essential + backports + other + layout
@@ -475,6 +513,7 @@ class Fixes : Plugin() {
         copyMediaMerged()
         ImageLoadLog.patch(patcher)
         GuildListDrag.patch(patcher)
+        for (fix in fixes) if (fix is MessageMenuFix) fix.watchRows(patcher)
         RestartBar.patch(patcher)
         followConflicts()
 
@@ -495,6 +534,7 @@ class Fixes : Plugin() {
             val plugins = fix.replaces.filter { it in enabled }
             if (plugins.isEmpty()) startFix(fix, context) else waiting[fix] = plugins
         }
+        themeSchedule.restoreLeftover()
         // The backports question comes first: picking a backport there replaces its plugin without asking again.
         if (askBackports) askBackports() else if (waiting.isNotEmpty()) askToReplace()
     }
@@ -510,7 +550,14 @@ class Fixes : Plugin() {
     }
 
     internal fun isFixEnabled(fix: Fix): Boolean =
-        fix.disabledReason == null && settings.getBool(enabledKey(fix), fix.enabledByDefault)
+        fix.disabledReason == null &&
+            if (fix.secret) fix.enabledByDefault else settings.getBool(enabledKey(fix), fix.enabledByDefault)
+
+    /** Whether Discord's icons are the newer ones: Newer icons, or the old NewIcons plugin it replaced, is on. */
+    internal fun hasNewIcons(): Boolean =
+        fixes.any { it is NewIconsFix && it.started } ||
+            // Aliucord says a plugin that isn't installed is enabled.
+            (PluginManager.plugins.containsKey("NewIcons") && PluginManager.isPluginEnabled("NewIcons"))
 
     /** Whether [fix] is on and running, or about to: on, and not waiting for a plugin to be replaced. */
     internal fun isFixActive(fix: Fix): Boolean =
@@ -876,19 +923,28 @@ class Fixes : Plugin() {
     /** Every installed plugin (enabled or not) that a Fixes option replaces, whether that option is on or not. */
     internal fun installedReplaced(): List<String> = LegacyPlugins.installed(fixes.flatMap { it.replaces }.distinct())
 
+    /**
+     * The options that are off while a plugin they replace is enabled: "Remove all replaced plugins" turns them on. The
+     * option of a disabled plugin is left as it is, like in [offReplacements].
+     */
+    internal fun optionsTakingOver(): List<Fix> = fixes.filter {
+        it.disabledReason == null && !isFixEnabled(it) && LegacyPlugins.enabled(it.replaces).isNotEmpty()
+    }
+
     /** What "Remove all replaced plugins" did: the plugins uninstalled, and the options turned on in their place. */
     internal class Removal(val uninstalled: List<String>, val turnedOn: List<Fix>)
 
     /**
-     * Uninstalls every plugin Fixes replaces ([installedReplaced]) and turns on the options that take their place,
-     * so nothing a plugin did is lost (people expected that, and were left with neither).
+     * Uninstalls every plugin Fixes replaces ([installedReplaced]) and turns on the options that take the place of
+     * the enabled ones ([optionsTakingOver]), so nothing a plugin did is lost (people expected that, and were left with
+     * neither).
      */
     internal fun removeReplacedPlugins(): Removal {
+        val takingOver = optionsTakingOver()
         val done = LegacyPlugins.uninstall(installedReplaced(), logger)
         val gone = done.map { it.lowercase(Locale.ROOT) }.toSet()
         val turnedOn = ArrayList<Fix>()
-        for (fix in fixes) {
-            if (fix.disabledReason != null || isFixEnabled(fix)) continue
+        for (fix in takingOver) {
             if (fix.replaces.none { it.lowercase(Locale.ROOT) in gone }) continue
             settings.setBool(enabledKey(fix), true)
             waiting.remove(fix)

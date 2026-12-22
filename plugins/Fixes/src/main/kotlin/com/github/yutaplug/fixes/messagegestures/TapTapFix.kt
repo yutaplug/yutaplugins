@@ -9,13 +9,15 @@ import com.discord.models.message.Message
 import com.discord.widgets.chat.list.actions.WidgetChatListActions
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 
 /**
  * Double-tapping a message in chat replies to it, or edits it when it's yours (or, with "Delete messages", asks to
- * delete it when you can; only when it's yours with "Delete only your own messages"). Taps on a message (its text,
+ * delete it when you can; only when it's yours with "Delete only your own messages"). With "React to messages" it
+ * reacts with the picked emoji where it would have replied, and only replies when it can't react. Taps on a message (its text,
  * attachments and embeds) reach the chat's `onMessageClicked`, which does nothing for a normal message, so two of
  * them on the same message within the picked time make a double tap.
  */
@@ -23,13 +25,21 @@ internal class TapTapFix :
     Fix(
         "TapTap",
         "Tap tap",
-        "Double-tap a message to reply to it, or to edit it when it's yours.",
+        "Double-tap a message to reply to it, or to edit it when it's yours. It can react with an emoji instead.",
     ) {
     private val editOwnOption = FixOption(
         "tapTapEditOwn",
         "Edit your own messages",
-        "Double-tapping one of your own messages edits it. Turn it off to reply to it instead.",
+        "Double-tapping one of your own messages edits it. Turn it off to reply or react to it instead.",
         true,
+    )
+
+    private val reactOption = FixOption(
+        "tapTapReact",
+        "React to messages",
+        "Double-tapping a message reacts to it instead of replying, and doing it again takes the reaction off. Your own " +
+            "messages are still edited, unless you turn that off above. Where you can't react, it replies.",
+        false,
     )
 
     private val keyboardOption = FixOption(
@@ -77,16 +87,33 @@ internal class TapTapFix :
     )
 
     override val fixOptions
-        get() = listOf(editOwnOption, keyboardOption, deleteOption, deleteOwnOnlyOption, hideMenuRowsOption)
+        get() = listOf(editOwnOption, reactOption, keyboardOption, deleteOption, deleteOwnOnlyOption, hideMenuRowsOption)
 
     override val fixChoices get() = listOf(speedChoice)
+
+    override val fixActions
+        get() = listOf(
+            FixAction(
+                "Reaction emoji",
+                "The emoji a double tap reacts with, when React to messages is on.",
+                under = reactOption,
+                picture = { image -> QuickReactions.show(image, reactionEmoji()) },
+            ) { context ->
+                QuickReactions.pick(context) { picked ->
+                    settings.setString(EMOJI_KEY, picked)
+                    refreshOptionsPage()
+                }
+            },
+        )
+
+    private fun reactionEmoji() = ReactionEmoji.parse(settings.getString(EMOJI_KEY, ReactionEmoji.DEFAULT))
 
     /** Options are read at each double tap and each opened menu. */
     override fun onOptionChanged(option: FixOption) {}
 
     override fun onChoiceChanged(choice: FixChoice) {}
 
-    private enum class TapAction { REPLY, EDIT, DELETE }
+    private enum class TapAction { REPLY, REACT, EDIT, DELETE }
 
     private val rowIds by lazy {
         mapOf(
@@ -109,6 +136,7 @@ internal class TapTapFix :
             return TapAction.DELETE
         }
         if (isOptionOn(editOwnOption) && QuickActions.canEdit(message)) return TapAction.EDIT
+        if (isOptionOn(reactOption) && QuickReactions.canReact(message, reactionEmoji())) return TapAction.REACT
         if (QuickActions.canReply(message)) return TapAction.REPLY
         return null
     }
@@ -138,6 +166,8 @@ internal class TapTapFix :
                     TapAction.EDIT -> if (QuickActions.edit(message) && isOptionOn(keyboardOption)) {
                         QuickActions.openKeyboard(null)
                     }
+                    TapAction.REACT ->
+                        QuickReactions.toggle(call.thisObject as WidgetChatListAdapterEventsHandler, message, reactionEmoji())
                     TapAction.REPLY -> if (QuickActions.reply(message) && isOptionOn(keyboardOption)) {
                         QuickActions.openKeyboard(null)
                     }
@@ -168,5 +198,9 @@ internal class TapTapFix :
 
     override fun stop(context: Context) {
         lastMessage = 0L
+    }
+
+    private companion object {
+        const val EMOJI_KEY = "tapTapReactEmoji"
     }
 }

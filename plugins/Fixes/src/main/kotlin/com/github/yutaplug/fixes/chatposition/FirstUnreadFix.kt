@@ -10,8 +10,10 @@ import com.discord.models.message.Message
 import com.discord.stores.StoreChat
 import com.discord.stores.StoreMessagesLoader
 import com.discord.stores.StoreStream
+import com.discord.widgets.chat.list.WidgetChatList
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
+import com.discord.widgets.chat.list.model.WidgetChatListModel
 import com.github.yutaplug.fixes.Fix
 import rx.functions.Action0
 import java.lang.ref.WeakReference
@@ -27,7 +29,11 @@ import java.lang.ref.WeakReference
  *
  * Discord also marks a channel read, which takes that bar away, whenever the newest message is on screen. When a channel
  * opens, it looks before its own scroll has moved the list: always in a channel that was open before, and otherwise
- * when the divider was just above the top. What it sees then is held back until the scroll is done ([holding]).
+ * when the divider was just above the top. What it sees then is held back until the scroll is done ([holding]). When
+ * the messages take a while to load, it even looks at the list while that's still empty, which counts as the bottom,
+ * and marks them read once they're in: that's held back too.
+ *
+ * [MissedMessages] does the same for messages Discord hears of only after the channel opened.
  */
 internal class FirstUnreadFix :
     Fix(
@@ -48,6 +54,12 @@ internal class FirstUnreadFix :
     /** The scroll waiting for the list to get its rows, and how often it has. */
     private var waiting: WeakReference<WidgetChatListAdapter.ScrollToWithHighlight>? = null
     private var waits = 0
+
+    private val missed = MissedMessages(this)
+
+    private val hostField by lazy {
+        WidgetChatListAdapterEventsHandler::class.java.getDeclaredField("host").apply { isAccessible = true }
+    }
 
     private val bannerId by lazy { Utils.getResId("chat_status_unread_messages", "id") }
 
@@ -80,8 +92,17 @@ internal class FirstUnreadFix :
             WidgetChatListAdapterEventsHandler::class.java
                 .getDeclaredMethod("onInteractionStateUpdated", StoreChat.InteractionState::class.java),
             PreHook { call ->
-                if (holding == 0L) return@PreHook
                 val state = call.args[0] as StoreChat.InteractionState
+                val adapter = chatOf(call.thisObject)
+                if (adapter != null) {
+                    missed.onChat(adapter)
+                    // Told again once they're loaded.
+                    if (state.isAtBottomIgnoringTouch && !state.isTouchedSinceLastJump && isLoading(adapter)) {
+                        call.result = null
+                        return@PreHook
+                    }
+                }
+                if (holding == 0L) return@PreHook
                 if (SystemClock.uptimeMillis() > holdingUntil) {
                     holding = 0L
                 } else if (state.channelId == holding && state.isAtBottomIgnoringTouch) {
@@ -89,6 +110,7 @@ internal class FirstUnreadFix :
                 }
             },
         )
+        missed.start()
         // Loading around a message that's gone (deleted since) would make Discord mark the channel read instead.
         patcher.patch(
             StoreMessagesLoader::class.java.getDeclaredMethod(
@@ -114,11 +136,20 @@ internal class FirstUnreadFix :
     }
 
     override fun stop(context: Context) {
+        missed.stop()
         loadingChannel = 0L
         loadingTarget = 0L
         holding = 0L
         waiting = null
     }
+
+    /** The chat's list, or null when these events are from another one. */
+    private fun chatOf(events: Any): WidgetChatListAdapter? {
+        val screen = hostField.get(events) as? WidgetChatList ?: return null
+        return WidgetChatList.`access$getAdapter$p`(screen)
+    }
+
+    private fun isLoading(adapter: WidgetChatListAdapter) = (adapter.data as? WidgetChatListModel)?.isLoadingMessages == true
 
     private fun hold(channelId: Long) {
         holding = channelId

@@ -1,0 +1,46 @@
+package com.github.yutaplug.fixes.messagemenu
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MenuOrderTest {
+    @Test
+    fun anUntouchedMenuKeepsItsOrder() {
+        val shown = listOf("reply", "copy", "pin")
+        assertEquals(shown, MenuOrder.merge(emptyList(), shown))
+        assertEquals(listOf(0, 1, 2), MenuOrder.sort(shown, shown))
+    }
+
+    @Test
+    fun aNewRowGoesUnderTheRowAboveIt() {
+        assertEquals(
+            listOf("pin", "reply", "forward", "copy"),
+            MenuOrder.merge(listOf("pin", "reply", "copy"), listOf("reply", "forward", "copy", "pin")),
+        )
+        assertEquals(listOf("new", "pin", "reply"), MenuOrder.merge(listOf("pin", "reply"), listOf("new", "reply", "pin")))
+        assertEquals(listOf("pin", "a", "b", "reply"), MenuOrder.merge(listOf("pin", "reply"), listOf("pin", "a", "b")))
+    }
+
+    @Test
+    fun aNewRowDoesNotFollowAHiddenRow() {
+        val saved = listOf("edit", "copy", "pin", "reply")
+        val shown = listOf("edit", "reply", "forward", "copy", "pin")
+        assertEquals(listOf("edit", "forward", "copy", "pin", "reply"), MenuOrder.merge(saved, shown) { it != "reply" })
+    }
+
+    @Test
+    fun rowsThatAreNotShownKeepTheirPlace() {
+        assertEquals(listOf("pin", "edit", "reply"), MenuOrder.merge(listOf("pin", "edit", "reply"), listOf("reply", "pin")))
+    }
+
+    @Test
+    fun rowsAreSortedByTheOrder() {
+        assertEquals(listOf(2, 0, 1), MenuOrder.sort(listOf("reply", "copy", "pin"), listOf("pin", "edit", "reply", "copy")))
+    }
+
+    @Test
+    fun rowsWithoutAKeyFollowTheRowAboveAndEqualKeysKeepTheirOrder() {
+        assertEquals(listOf(3, 0, 1, 2), MenuOrder.sort(listOf("reply", null, "copy", "pin"), listOf("pin", "reply", "copy")))
+        assertEquals(listOf(0, 2, 3, 1), MenuOrder.sort(listOf(null, "pin", "link", "link"), listOf("link", "pin")))
+    }
+}

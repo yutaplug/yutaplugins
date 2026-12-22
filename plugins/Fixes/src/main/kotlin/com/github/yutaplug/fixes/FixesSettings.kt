@@ -380,11 +380,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
             }
             val dialog = ConfirmDialog()
             dialog.setTitle("Remove all replaced plugins?")
-                .setDescription(
-                    "This uninstalls ${names(installed)}, enabled or not, and turns on the Fixes options that " +
-                        "replace " + (if (installed.size == 1) "it" else "them") + ". To use one again, you'll have " +
-                        "to download it again.",
-                )
+                .setDescription(removalText(installed))
                 .setIsDangerous(true)
                 .setOnOkListener {
                     dialog.dismiss()
@@ -405,6 +401,24 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         }
         remove.visibility = if (plugin.installedReplaced().isEmpty()) View.GONE else View.VISIBLE
         replacedControls.addView(remove)
+    }
+
+    /**
+     * What removing [installed] does. Disabled plugins are named apart: their options aren't turned on, and the card
+     * about options that are off ([showOffSuggestion]) leaves them out too.
+     */
+    private fun removalText(installed: List<String>): String {
+        val text = StringBuilder("This uninstalls ${names(installed)}. To use one again, you'll have to download it again.")
+        val options = plugin.optionsTakingOver().map { it.title }
+        if (options.isNotEmpty()) text.append("\n\nIt also turns on ${names(options)} in Fixes, so you don't lose what the plugins did.")
+        val enabled = LegacyPlugins.enabled(installed)
+        val disabled = installed.filter { it !in enabled }
+        if (disabled.isNotEmpty()) {
+            val one = disabled.size == 1
+            text.append("\n\n${names(disabled)} ${if (one) "is" else "are"} disabled, so ")
+                .append(if (one) "the option replacing it stays as it is." else "the options replacing them stay as they are.")
+        }
+        return text.toString()
     }
 
     /** Discord's own search box (as in its channel picker), above the tabs. Returns its text field. */
@@ -523,7 +537,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         var found = 0
         for (category in Category.values()) {
             val matching = plugin.fixes
-                .filter { it.category == category && passesFilter(it) && matches(it, wanted) }
+                .filter { !it.secret && it.category == category && passesFilter(it) && matches(it, wanted) }
                 .sortedWith(FixAges.order(newestFirst))
             if (matching.isEmpty()) continue
             val header = TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title }
@@ -698,7 +712,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private fun showCategory(category: Category) {
         content.removeAllViews()
         subtext(category.explanation)
-        val listed = plugin.fixes.filter { it.category == category && passesFilter(it) }
+        val listed = plugin.fixes.filter { !it.secret && it.category == category && passesFilter(it) }
         // A group's fixes are one row, sorted by the group's name among the others (and its newest fix, with Newest
         // first); shown while any of them is listed.
         val newest = newestFirst

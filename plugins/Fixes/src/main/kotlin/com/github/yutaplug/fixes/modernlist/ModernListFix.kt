@@ -105,8 +105,8 @@ internal class ModernListFix :
     private val iconOption = FixOption(
         "modernListIcon",
         "Community icon",
-        "A house (Community, pink in boosted servers) or globe (Discoverable) after the server's name. Verified and " +
-            "partnered servers keep their own.",
+        "A house (Community, pink in boosted servers) or globe (Discoverable) after the server's name. Without Newer " +
+            "icons, boosted servers have Discord's old boost level badge. Verified and partnered servers keep their own.",
         true,
     )
     private val sheetOption = FixOption(
@@ -357,6 +357,7 @@ internal class ModernListFix :
     private fun badgeOf(guild: Guild): Int = when {
         GuildFeature.VERIFIED in guild.features -> Utils.getResId("ic_verified_badge", "drawable")
         GuildFeature.PARTNERED in guild.features -> Utils.getResId("ic_partnered_badge", "drawable")
+        isOptionOn(iconOption) -> BoostBadge.of(guild)
         else -> 0
     }
 
@@ -402,20 +403,25 @@ internal class ModernListFix :
             val height = ThemeUi.dp(banner.context, BANNER_DP)
             if (banner.maxHeight != height) banner.maxHeight = height
             val params = banner.layoutParams as ViewGroup.MarginLayoutParams
-            if (params.bottomMargin != 0) {
-                params.bottomMargin = 0
+            // The room above the buttons. Here and not in the header, so it scrolls away with the banner: under the name
+            // alone it was a gap.
+            val room = if (onBanner) ThemeUi.dp(banner.context, ServerHeader.TOP_DP) else 0
+            if (params.bottomMargin != room) {
+                params.bottomMargin = room
                 banner.layoutParams = params
             }
         }
         val otherServer = header.shown?.guildId != guild.id
         val summary = summaryOf(guild, canInvite)
-        if (wasHidden || summary != header.shown) {
+        val changed = wasHidden || summary != header.shown
+        // Before the label, so the last server's name can't stay if that fails.
+        header.show(summary)
+        if (changed) {
             appBar.findViewById<View>(bannerId)?.let { banner ->
                 val kind = if (isOptionOn(iconOption)) ServerKind.of(guild) else null
                 BannerLabel.show(banner, if (onBanner) summary.about else "", kind)
             }
         }
-        header.show(summary)
         // Discord does this itself for servers with a banner.
         if (otherServer && guild.banner == null) appBar.setExpanded(true, false)
     }
@@ -515,6 +521,8 @@ internal class ModernListFix :
     companion object {
         @Volatile private var current: ModernListFix? = null
         private var rowPatched = false
+
+        fun hasNewIcons(): Boolean = current?.plugin?.hasNewIcons() ?: true
 
         /** One of Fixes' own icons, in [color], or in its own colors without one. */
         fun icon(name: String, color: Int?): Drawable? = PickRow.ownIcon(current?.resources, name, color)

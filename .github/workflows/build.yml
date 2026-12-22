@@ -7,7 +7,6 @@ on:
       - AGENTS.md
       - CLAUDE.md
       - PLAN.md
-      - docs/agents/**
   push:
     branches-ignore:
       - main
@@ -15,7 +14,6 @@ on:
       - AGENTS.md
       - CLAUDE.md
       - PLAN.md
-      - docs/agents/**
 
 jobs:
   build:

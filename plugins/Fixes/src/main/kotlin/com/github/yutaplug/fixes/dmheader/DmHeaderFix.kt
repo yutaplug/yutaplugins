@@ -15,7 +15,6 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
-import com.discord.api.activity.Activity
 import com.discord.api.activity.ActivityEmoji
 import com.discord.api.activity.ActivityType
 import com.discord.api.channel.Channel
@@ -39,6 +38,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.statusline.SampleActivity
 import java.util.WeakHashMap
 
 /**
@@ -66,7 +66,8 @@ internal class DmHeaderFix :
     private val statusLine = FixOption(
         "dmHeaderStatus",
         "Status under the name",
-        "Their custom status or activity under their name in a DM's header.",
+        "Their custom status or activity under their name in a DM's header. For icons in it, and which ones, see the " +
+            "Activity in status lines backport.",
         true,
     )
 
@@ -292,20 +293,15 @@ internal class DmHeaderFix :
         val now = System.currentTimeMillis()
         val activity = when (choiceOf(previewStatus)) {
             "custom" -> ActivityUtilsKt.createCustomStatusActivity("Having a great day", ActivityEmoji(null, "\u2728", false), now)
-            "playing" -> activity("Minecraft", ActivityType.PLAYING, null)
-            "streaming" -> activity("Twitch", ActivityType.STREAMING, "Building a castle")
-            "listening" -> activity("Spotify", ActivityType.LISTENING, null)
-            "watching" -> activity("YouTube", ActivityType.WATCHING, null)
-            "competing" -> activity("Rocket League", ActivityType.COMPETING, null)
+            "playing" -> SampleActivity.of(ActivityType.PLAYING)
+            "streaming" -> SampleActivity.of(ActivityType.STREAMING)
+            "listening" -> SampleActivity.of(ActivityType.LISTENING)
+            "watching" -> SampleActivity.of(ActivityType.WATCHING)
+            "competing" -> SampleActivity.of(ActivityType.COMPETING)
             else -> return real
         }
         return Presence(ClientStatus.ONLINE, null, listOf(activity))
     }
-
-    private fun activity(name: String, type: ActivityType, details: String?) = Activity(
-        name, type, null, System.currentTimeMillis(), null, null, details, null, null, null, null, null, null, null, null,
-        null, null, null,
-    )
 
     /** The channel of [type] with the newest message. */
     private fun latest(channels: Collection<Channel>, type: Int): Channel? {

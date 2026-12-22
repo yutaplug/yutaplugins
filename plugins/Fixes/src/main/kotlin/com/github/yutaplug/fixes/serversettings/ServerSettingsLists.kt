@@ -39,14 +39,18 @@ import java.util.concurrent.ConcurrentHashMap
  * - Invite countdowns: Discord works out when an invite ends in a number too small for more than about 24 days,
  *   so a 30-day invite showed 00:00:00:00, and it wrapped its day count at 24. The countdown is run here.
  * - New invite links expire after 30 minutes by default, and a short message says when a list couldn't load.
+ * - Integrations: only Twitch and YouTube were listed, never bots and apps (see [ServerIntegrations]).
  */
 internal class ServerSettingsLists :
     Fix(
         "ServerSettingsFix",
         "Server settings",
         "Fixes the bans list and audit log not loading in server settings, and invites with newer durations " +
-            "(like 30 days) not showing or counting down.",
+            "(like 30 days) not showing or counting down. Bots and apps are listed under Integrations, where you can " +
+            "remove them.",
     ) {
+    private var integrations: ServerIntegrations? = null
+
     /** Servers whose bans are being loaded. */
     private val loadingBans: MutableSet<Long> = ConcurrentHashMap.newKeySet()
 
@@ -56,6 +60,7 @@ internal class ServerSettingsLists :
         patchBans()
         patchAuditLog()
         patchInviteDefaults()
+        integrations = ServerIntegrations(patcher, logger).also { it.start() }
     }
 
     override fun stop(context: Context) {

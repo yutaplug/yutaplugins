@@ -25,7 +25,7 @@ import com.lytefast.flexinput.R
  *
  * Run by Aliucord's page proxy: keeps its own [open] flag (see CLAUDE.md).
  */
-internal class ChannelsPage(private val guildId: Long) : SettingsPage() {
+internal class ChannelsPage(private val guildId: Long, private val startOnChannels: Boolean = false) : SettingsPage() {
     private val logger = Logger("Fixes/Onboarding")
 
     private var open = false
@@ -77,7 +77,7 @@ internal class ChannelsPage(private val guildId: Long) : SettingsPage() {
                 tabs.setSelectedIndex(index)
                 showTab(index == 1)
             }
-            tabs.a(0)
+            tabs.a(if (startOnChannels) 1 else 0)
             pinned.addView(
                 tabs,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
@@ -86,7 +86,7 @@ internal class ChannelsPage(private val guildId: Long) : SettingsPage() {
         }
         searchBox?.let { pinned.addView(it) }
         addView(channels.view)
-        if (tabs != null) showTab(false)
+        if (tabs != null) showTab(startOnChannels)
     }
 
     override fun onDestroyView() {

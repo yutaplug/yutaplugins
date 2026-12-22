@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.replypreviews
 import android.content.Context
 import android.content.ContextWrapper
 import android.view.View
+import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
@@ -19,6 +20,7 @@ import com.github.yutaplug.fixes.OpenActivities
  */
 internal object ReplyTaps {
     private val lineId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
+    private val leadingId by lazy { Utils.getResId("chat_list_adapter_item_reply_leading_views", "id") }
 
     /** After Discord filled the row in. [reply] is null for a line that isn't above a reply. */
     fun fix(row: View, reply: MessageEntry.ReplyData?) {
@@ -33,6 +35,24 @@ internal object ReplyTaps {
             line.setOnClickListener(null)
             // Taps go to the message itself again.
             line.isClickable = false
+        }
+    }
+
+    /**
+     * Lets taps on the server tag in the line above a reply through to the line. Aliucord's Decorations adds the tag
+     * after the name and opens the server's profile when it's tapped, but it's small there and easy to hit by accident.
+     * The tag next to the message's own author still opens it.
+     */
+    fun freeTag(row: View) {
+        val leading = row.findViewById<View>(leadingId) as? ViewGroup ?: return
+        var i = leading.childCount
+        while (--i >= 0) {
+            val view = leading.getChildAt(i)
+            if (!view.isClickable || !view.javaClass.name.endsWith(".GuildTagView")) continue
+            view.setOnClickListener(null)
+            // Setting a listener, even none, makes a view clickable.
+            view.isClickable = false
+            return
         }
     }
 

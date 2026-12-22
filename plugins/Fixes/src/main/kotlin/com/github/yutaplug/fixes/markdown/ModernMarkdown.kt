@@ -18,6 +18,8 @@ import com.discord.utilities.textprocessing.node.UrlNode
 import com.discord.utilities.textprocessing.node.ZeroSpaceWidthNode
 import com.facebook.drawee.span.DraweeSpanStringBuilder
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.serverlinks.GuideProgress
+import com.github.yutaplug.fixes.serverlinks.ServerLinkIcons
 import java.io.File
 import java.util.WeakHashMap
 import com.discord.utilities.view.text.SimpleDraweeSpanTextView as ChatTextView
@@ -80,6 +82,8 @@ internal class ModernMarkdown :
         games?.stop()
         games = null
         GameSheet.fixResources = null
+        GuideProgress.stop()
+        ServerLinkIcons.clear()
         views.clear()
     }
 

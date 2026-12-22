@@ -21,14 +21,14 @@ internal class ShowSpoilersFix :
         "Shows spoilers right away, without tapping them: text, images, videos and embeds.",
     ) {
     /**
-     * Every attachment and embed of a message, by its place in it (from 1). One object for all messages, so Discord
-     * sees the rows as unchanged when it makes them again. It has no text spoilers: Discord looks each one up in the
-     * message, which fails for those it doesn't have. [everyText] covers the text.
+     * Every attachment and embed of a message, by its place in it (from 0, embeds after attachments). One object for all
+     * messages, so Discord sees the rows as unchanged when it makes them again. It has no text spoilers: Discord looks each
+     * one up in the message, which fails for those it doesn't have. [everyText] covers the text.
      */
     private val everyMedia by lazy {
         val shown = HashMap<Int, Set<String>>()
-        var place = 1
-        while (place <= MOST_MEDIA) shown[place++] = emptySet()
+        var place = 0
+        while (place < MOST_MEDIA) shown[place++] = emptySet()
         StoreMessageState.State(emptySet(), shown)
     }
 

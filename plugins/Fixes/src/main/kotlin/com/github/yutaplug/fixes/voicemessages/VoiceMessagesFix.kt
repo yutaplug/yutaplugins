@@ -58,6 +58,21 @@ internal class VoiceMessagesFix :
         false,
     )
 
+    val previewOption = FixOption(
+        "voicePreviewButton",
+        "Preview button",
+        "Adds a Preview button while recording, to listen to your message before you send or delete it.",
+        true,
+    )
+
+    val listenOption = FixOption(
+        "voiceHoldListen",
+        "Listen before sending",
+        "With Hold to record, letting go opens the recording so you can listen to it, then send or delete it, instead " +
+            "of sending it right away.",
+        false,
+    )
+
     val insideOption = FixOption(
         "voiceButtonInside",
         "Button inside the chat box",
@@ -71,9 +86,9 @@ internal class VoiceMessagesFix :
         false,
     )
 
-    override val fixOptions get() = listOf(holdOption, insideOption, hiddenOption)
+    override val fixOptions get() = listOf(previewOption, holdOption, listenOption, insideOption, hiddenOption)
 
-    private val qualityChoice = FixChoice(
+    val qualityChoice = FixChoice(
         "voiceMessageQuality",
         "Quality",
         "How good voice messages sound. Higher quality makes bigger files, so the longest message gets shorter " +
@@ -164,6 +179,11 @@ internal class VoiceMessagesFix :
     override fun onOptionChanged(option: FixOption) {
         updateCommand()
         for (ref in boxes) ref.get()?.let { update(it) }
+    }
+
+    fun setChoice(choice: FixChoice, value: String) {
+        settings.setString(choice.key, value)
+        onChoiceChanged(choice)
     }
 
     fun setOption(option: FixOption, on: Boolean) {

@@ -5,6 +5,7 @@ import com.aliucord.Http
 import com.discord.api.message.MessageReference
 import com.discord.stores.StorePendingReplies
 import com.discord.stores.StoreStream
+import com.github.yutaplug.fixes.unreadchat.SentPlace
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -70,6 +71,7 @@ internal object VoiceSender {
         }
 
         discord("/channels/$channelId/messages", message)
+        SentPlace.sent(channelId)
         if (repliedId != null) replies.onDeletePendingReply(channelId)
     }
 

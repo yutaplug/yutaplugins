@@ -11,6 +11,7 @@ import com.discord.utilities.textprocessing.MessageParseState
 import com.discord.utilities.textprocessing.MessageRenderContext
 import com.discord.utilities.textprocessing.Rules
 import com.discord.utilities.textprocessing.node.UrlNode
+import com.github.yutaplug.fixes.serverlinks.ServerLinkRule
 import java.util.regex.Matcher
 import java.util.regex.Pattern
 import b.a.t.b.a.a as PlainText
@@ -41,8 +42,8 @@ internal enum class Part {
 
 /**
  * Discord's message parser with current Markdown: Discord's own rules for everything 126.21 already knew, and this
- * fix's for headings, subtext, lists, quotes, code blocks, masked links, hex colors, game and command mentions and the
- * newer timestamps.
+ * fix's for headings, subtext, lists, quotes, code blocks, masked links, hex colors, game and command mentions, links
+ * to a server's pages and the newer timestamps.
  *
  * Every call builds its own rules: simpleast reads a rule's matcher again after the rule parsed, so a rule that parses
  * its content (quotes, lists, headings, links) must not be reused by the parse inside it.
@@ -79,6 +80,7 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
         parser.addRule(discords.createUserMentionRule())
         parser.addRule(games.rule())
         parser.addRule(CommandMentionRule())
+        parser.addRule(ServerLinkRule())
         parser.addRule(LiveEmojiRule(discords.createUnicodeEmojiRule()))
         parser.addRule(ShortTimestampRule())
         parser.addRule(discords.createTimestampRule())

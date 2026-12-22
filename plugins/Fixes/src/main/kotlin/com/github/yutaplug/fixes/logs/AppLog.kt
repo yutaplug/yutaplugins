@@ -34,7 +34,7 @@ internal object AppLog {
         } catch (_: Throwable) {
         }
         append("Fixes: ").append(plugin.manifest.version).append('\n')
-        append("Fixes on: ").append(plugin.fixes.filter { plugin.isFixActive(it) }.joinToString(", ") { it.id }).append('\n')
+        append("Fixes on: ").append(plugin.fixes.filter { !it.secret && plugin.isFixActive(it) }.joinToString(", ") { it.id }).append('\n')
         try {
             val names = PluginManager.plugins.keys.sorted()
             append("Plugins (").append(names.size).append("): ")

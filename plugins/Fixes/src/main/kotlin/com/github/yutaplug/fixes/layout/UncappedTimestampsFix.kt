@@ -81,7 +81,7 @@ internal class UncappedTimestampsFix :
     }
 
     private fun place(row: View) {
-        // Rows of messages grouped under the first one have no header, and the IRC plugin takes the time out of it.
+        // Rows of messages grouped under the first one have no header, and Compact messages takes the time out of it.
         val header = row.findViewById<View>(headerId) as? ConstraintLayout ?: return
         val time = header.findViewById<View>(timeId) as? TextView ?: return
         if (time.parent !== header || header.findViewById<View>(nameId) == null) return

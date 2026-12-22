@@ -82,6 +82,8 @@ internal class NewThemesFix :
         active = this
         // Before the table is made: on Android 10 and older the first one stays until the app restarts.
         custom = CustomTheme.read(logger)
+        plugin.themeSchedule.prepare()
+        noteBase()
         val table: LookTable = if (Build.VERSION.SDK_INT >= 30) LookLoader(logger) else LegacyLookTable
         loader = try {
             table.use(Utils.appContext, look())
@@ -244,6 +246,7 @@ internal class NewThemesFix :
     override fun stop(context: Context) {
         running = false
         active = null
+        plugin.themeSchedule.takeOver(legacyName(if (classic()) null else picked()))
         ChatBoxLook.color = null
         loader?.let {
             if (it.swaps) {
@@ -273,12 +276,14 @@ internal class NewThemesFix :
     private fun classic(): Boolean = settings.getBool(CLASSIC_KEY, false)
 
     /**
-     * The theme to show: the picked one, around what a custom theme sets, or null for 126.21's own ([classic]). Over a custom theme's background picture
-     * there's no gradient: a Nitro theme then shows as the base theme it comes in.
+     * The theme to show: the picked one, or the Scheduled theme fix's while it's time for that, around what a custom
+     * theme sets, or null for 126.21's own ([classic]). Over a custom theme's background picture there's no gradient: a
+     * Nitro theme then shows as the base theme it comes in.
      */
     private fun look(): Look? {
-        if (classic()) return null
-        val picked = picked()
+        val scheduled = plugin.themeSchedule.active
+        if (if (scheduled != null) scheduled.look == null else classic()) return null
+        val picked = scheduled?.look ?: picked()
         val custom = custom ?: return picked
         val nitro = picked.nitro
         if (nitro == null || !custom.wallpaper) return Look(picked.base, nitro, custom)
@@ -308,7 +313,18 @@ internal class NewThemesFix :
         val saved = settings.getString(BASE_KEY, "")
         for (theme in BaseTheme.values()) if (theme.name == saved) return theme
         // Not picked here yet: what Discord has, so turning the fix on changes nothing (its black theme is Onyx).
-        return BaseTheme.fromSetting(StoreStream.getUserSettingsSystem().theme)
+        return BaseTheme.fromSetting(plugin.themeSchedule.usual() ?: StoreStream.getUserSettingsSystem().theme)
+    }
+
+    /** Before a scheduled theme changes Discord's: a theme never picked here is read from that, so it's noted first. */
+    private fun noteBase() {
+        if (plugin.themeSchedule.active != null) settings.setString(BASE_KEY, savedBase().name)
+    }
+
+    /** The Scheduled theme fix's theme starts or ends. The picked one stays saved, here and in the account. */
+    fun scheduleChanged() {
+        noteBase()
+        refresh()
     }
 
     /**
@@ -383,11 +399,7 @@ internal class NewThemesFix :
      */
     private fun refresh() {
         val look = look()
-        val legacy = when {
-            look == null -> ModelUserSettings.THEME_DARK
-            look.nitro != null -> if (look.dark) ModelUserSettings.THEME_DARK else ModelUserSettings.THEME_LIGHT
-            else -> look.base.legacy
-        }
+        val legacy = legacyName(look)
         val table = loader
         try {
             table?.use(Utils.appContext, look)
@@ -402,32 +414,10 @@ internal class NewThemesFix :
         // Android 10 and older keep the table they started with: the new look's colors need a restart.
         if (table != null && !table.swaps && table.key != look?.key) askRestart("Restart to see the new theme's colors.")
         if (StoreStream.getUserSettingsSystem().theme != legacy) {
-            storeDiscordTheme(legacy)
+            // Without syncing: that's done here, with the real choice.
+            DiscordTheme.set(legacy, logger)
         } else if (colorsChanged) {
             restartScreens()
-        }
-    }
-
-    /**
-     * Gives Discord its theme name, without syncing (that's done here, with the real choice). Discord turns "dark"
-     * back into its black "pureEvil" while that's the saved one, so it's set aside first, unpublished.
-     */
-    private fun storeDiscordTheme(name: String) {
-        val system = StoreStream.getUserSettingsSystem()
-        try {
-            if (system.theme == ModelUserSettings.THEME_PURE_EVIL && name == ModelUserSettings.THEME_DARK) {
-                val field = StoreUserSettingsSystem::class.java.getDeclaredField("settings").apply { isAccessible = true }
-                val copy = StoreUserSettingsSystem.Settings::class.java.getDeclaredMethod(
-                    "copy\$default",
-                    StoreUserSettingsSystem.Settings::class.java, String::class.java, String::class.java,
-                    Int::class.javaPrimitiveType, Int::class.javaPrimitiveType, Any::class.java,
-                )
-                // Mask 6: keep the language and font size, change only the theme.
-                field.set(system, copy.invoke(null, field.get(system), ModelUserSettings.THEME_LIGHT, null, 0, 6, null))
-            }
-            system.setTheme(name, false, null)
-        } catch (e: Throwable) {
-            logger.error("Couldn't set Discord's theme to $name", e)
         }
     }
 
@@ -545,6 +535,7 @@ internal class NewThemesFix :
     }
 
     private fun showUpdated(page: WidgetSettingsAppearance) {
+        if (plugin.themeSchedule.tellPicked()) return
         page.context?.let { Utils.showToast(it.getString(Utils.getResId("theme_updated", "string"))) }
     }
 
@@ -630,7 +621,13 @@ internal class NewThemesFix :
                 "darker", "midnight" -> BaseTheme.fromSetting(name)
                 else -> if (saved.dark) saved else BaseTheme.ASH
             }
-            holder.set(model, if (classic()) ModelUserSettings.THEME_DARK else base.legacy)
+            val scheduled = plugin.themeSchedule.active
+            val shown = when {
+                scheduled != null -> scheduled.legacy
+                classic() -> ModelUserSettings.THEME_DARK
+                else -> base.legacy
+            }
+            holder.set(model, shown)
             accountChanged(base, null, false)
         } catch (e: Throwable) {
             logger.error("Couldn't read the theme from your settings", e)

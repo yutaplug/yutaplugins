@@ -62,6 +62,11 @@ internal object LookTables {
                 if (id != 0) items.add(id to value) else logger.warn("No attribute $name")
             }
         }
+        val cover = look.spoilerCover()
+        if (cover != null && !look.leavesAttr(SPOILER_ATTR)) {
+            val id = Utils.getResId(SPOILER_ATTR, "attr")
+            if (id != 0) items.add(id to table.color(cover)) else logger.warn("No attribute $SPOILER_ATTR")
+        }
         table.putStyle(style, "fixes_new_themes", items)
         return table.toBytes()
     }

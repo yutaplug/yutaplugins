@@ -120,11 +120,7 @@ internal class RulesIconFix :
         return (themed(icon) ?: icon).apply { if (color != null) setTint(color) }
     }
 
-    /** Fixes' Newer icons, or the old NewIcons plugin it replaced. */
-    private fun newIconsOn(): Boolean {
-        val fix = plugin.fixes.firstOrNull { it.id == "NewIcons" }
-        return (fix != null && fix.started) || PluginManager.isPluginEnabled("NewIcons")
-    }
+    private fun newIconsOn() = plugin.hasNewIcons()
 
     /**
      * Decoded here instead of loaded as a drawable: plugins that replace icons (NewIcons, Themes) go by the drawable's

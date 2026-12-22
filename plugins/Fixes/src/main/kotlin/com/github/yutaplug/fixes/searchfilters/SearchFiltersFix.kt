@@ -47,10 +47,13 @@ internal class SearchFiltersFix :
             "fileType, fileName, linkFrom, and has: poll or forward. Also exclude: link, file, bot and more, and sort: " +
             "newest, oldest or relevant.",
     ) {
+    /** Also used by the settings page while the fix is off. */
+    val order by lazy { FilterOrder(settings) }
+
     // Made again with each search screen, for the language it's in.
     @Volatile private var filters = ExtraFilters { null }
 
-    @Volatile private var suggestions = FilterSuggestions(filters) { null }
+    @Volatile private var suggestions = FilterSuggestions(filters, { null }) { null }
 
     override fun start(context: Context) {
         patcher.patch(
@@ -74,7 +77,7 @@ internal class SearchFiltersFix :
         }
         val read = ExtraFilters { words[it] }
         filters = read
-        suggestions = FilterSuggestions(read) { words[it] }
+        suggestions = FilterSuggestions(read, { order.saved }) { words[it] }
     }
 
     /**
@@ -162,6 +165,11 @@ internal class SearchFiltersFix :
                 .getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Int::class.javaPrimitiveType),
             PreHook { call ->
                 val type = call.args[1] as Int
+                if (type == FilterSuggestions.MORE_ROW) {
+                    val adapter = call.thisObject as WidgetSearchSuggestionsAdapter
+                    call.result = MoreFiltersHolder(adapter) { suggestions.moreOpen = it }
+                    return@PreHook
+                }
                 if (type != FilterSuggestions.FILTER_ROW && type != FilterSuggestions.ANSWER_ROW) return@PreHook
                 val adapter = call.thisObject as WidgetSearchSuggestionsAdapter
                 call.result = FilterRowHolder(adapter, type == FilterSuggestions.FILTER_ROW, resources)

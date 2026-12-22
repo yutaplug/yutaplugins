@@ -39,6 +39,7 @@ import com.discord.widgets.guilds.list.WidgetGuildListAdapter
 import com.discord.widgets.guilds.list.WidgetGuildsList
 import com.github.yutaplug.fixes.FixPatcher
 import com.github.yutaplug.fixes.ThemeUi
+import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONArray
 import org.json.JSONObject
 import rx.Subscription
@@ -107,15 +108,20 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun patchServerList(patcher: FixPatcher) {
         patcher.patch(
             WidgetGuildListAdapter::class.java.getDeclaredMethod("setItems", List::class.java, java.lang.Boolean.TYPE),
-            PreHook { call ->
-                adapter = WeakReference(call.thisObject as WidgetGuildListAdapter)
-                @Suppress("UNCHECKED_CAST")
-                val items = call.args[0] as List<GuildListItem>
-                discordItems = items
-                try {
-                    call.args[0] = withStar(items)
-                } catch (e: Throwable) {
-                    owner.logger.error("Couldn't add Favorites to the server list", e)
+            // At the highest priority, so before other plugins' hooks: HideServers remembers the list by position.
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    adapter = WeakReference(param.thisObject as WidgetGuildListAdapter)
+                    @Suppress("UNCHECKED_CAST")
+                    val given = param.args[0] as List<GuildListItem>
+                    // HideServers gives the list back as it got it, with the star: Discord's own is used again then.
+                    val items = if (given.any { isStar(it) }) discordItems ?: given.filterNot { isStar(it) } else given
+                    discordItems = items
+                    try {
+                        param.args[0] = withStar(items)
+                    } catch (e: Throwable) {
+                        owner.logger.error("Couldn't add Favorites to the server list", e)
+                    }
                 }
             },
         )

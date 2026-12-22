@@ -14,6 +14,7 @@ import com.discord.widgets.guilds.list.GuildListItem
 import com.discord.widgets.guilds.list.GuildListViewHolder
 import com.discord.widgets.guilds.list.WidgetGuildListAdapter
 import com.github.yutaplug.fixes.Fix
+import de.robv.android.xposed.XC_MethodHook
 
 /**
  * Server Discovery, from newer Discord: a Discover button (a compass) under Add a Server in the server list opens
@@ -40,26 +41,30 @@ internal class ServerDiscoveryFix :
         patchWelcomeScreen()
         val adapter = WidgetGuildListAdapter::class.java
 
-        // Put the button after Add a Server (or before the bottom space when that's missing).
+        // Put the button after Add a Server (or before the bottom space when that's missing). At the highest priority,
+        // so before other plugins' hooks: HideServers remembers the list by position, and when it ran first (the order
+        // is random at the same priority) it drew its toggle's eye on this button.
         patcher.patch(
             adapter.getDeclaredMethod("setItems", List::class.java, java.lang.Boolean.TYPE),
-            PreHook { call ->
-                try {
-                    @Suppress("UNCHECKED_CAST")
-                    val items = call.args[0] as List<GuildListItem>
-                    if (items.any { it.itemId == ITEM_ID }) return@PreHook
-                    val withButton = ArrayList(items)
-                    val create = withButton.indexOfFirst { it === GuildListItem.CreateItem.INSTANCE }
-                    val space = withButton.indexOfFirst { it === GuildListItem.SpaceItem.INSTANCE }
-                    val at = when {
-                        create >= 0 -> create + 1
-                        space >= 0 -> space
-                        else -> withButton.size
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    try {
+                        @Suppress("UNCHECKED_CAST")
+                        val items = param.args[0] as List<GuildListItem>
+                        if (items.any { it.itemId == ITEM_ID }) return
+                        val withButton = ArrayList(items)
+                        val create = withButton.indexOfFirst { it === GuildListItem.CreateItem.INSTANCE }
+                        val space = withButton.indexOfFirst { it === GuildListItem.SpaceItem.INSTANCE }
+                        val at = when {
+                            create >= 0 -> create + 1
+                            space >= 0 -> space
+                            else -> withButton.size
+                        }
+                        withButton.add(at, button)
+                        param.args[0] = withButton
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't add Discover to the server list", e)
                     }
-                    withButton.add(at, button)
-                    call.args[0] = withButton
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add Discover to the server list", e)
                 }
             },
         )

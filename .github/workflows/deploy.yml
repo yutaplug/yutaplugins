@@ -13,7 +13,6 @@ on:
       - AGENTS.md
       - CLAUDE.md
       - PLAN.md
-      - docs/agents/**
 
 permissions:
   contents: write

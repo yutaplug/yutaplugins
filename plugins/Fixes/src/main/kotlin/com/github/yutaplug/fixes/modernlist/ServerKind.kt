@@ -9,7 +9,7 @@ internal enum class ServerKind(val label: String, private val icon: String, priv
     DISCOVERABLE("Discoverable", "ic_discoverable_badge"),
     COMMUNITY("Community", "ic_community_badge"),
 
-    /** A community server with boosts: newer Discord's house is pink there. */
+    /** A community server with boosts: newer Discord's house is pink there. Only with the newer icons ([BoostBadge]). */
     BOOSTED_COMMUNITY("Community", "ic_community_badge_boosted", hasOwnColors = true),
     ;
 
@@ -21,7 +21,7 @@ internal enum class ServerKind(val label: String, private val icon: String, priv
             GuildFeature.HUB in guild.features -> null
             GuildFeature.DISCOVERABLE in guild.features -> DISCOVERABLE
             GuildFeature.COMMUNITY !in guild.features -> null
-            isBoosted(guild) && !hasDiscordsBadge(guild) -> BOOSTED_COMMUNITY
+            isBoosted(guild) && !hasDiscordsBadge(guild) && ModernListFix.hasNewIcons() -> BOOSTED_COMMUNITY
             else -> COMMUNITY
         }
 

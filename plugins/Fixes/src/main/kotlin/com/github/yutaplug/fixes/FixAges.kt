@@ -225,6 +225,12 @@ internal object FixAges {
         listOf(
             "enableTwoFactor", "accountChanges", "mediaHold",
         ),
+        // 1.2.36
+        listOf(
+            "SentSpoilers", "QuickDownload", "HideMessageChatActions", "MemberLookup",
+            "EditMessagesLocally", "GroupIcons", "ChannelFlash", "UnreadWhileAway", "ReadOnSend",
+            "NotificationText", "SearchKept", "ReplyEdits", "DmListTop", "ThemeSchedule", "LetMeRead", "IRC",
+        ),
     )
 
     private val places = HashMap<String, Int>().apply {

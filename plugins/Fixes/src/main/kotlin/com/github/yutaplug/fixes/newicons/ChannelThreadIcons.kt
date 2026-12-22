@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.newicons
 import android.widget.ImageView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
+import com.discord.api.channel.Channel
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
@@ -27,6 +28,9 @@ internal class ChannelThreadIcons(private val fix: Fix) {
             WidgetChannelsListAdapter.ItemChannelText::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChannelListItem::class.java),
             Hook { call ->
                 val item = call.args[1] as? ChannelListItemTextChannel ?: return@Hook
+                // Forums and announcement channels use this row too, with icons of their own.
+                val type = item.channel.D()
+                if (type == Channel.GUILD_FORUM || type == Channel.GUILD_ANNOUNCEMENT) return@Hook
                 // NSFW channels' variant is swapped in the icon list.
                 if (!item.hasActiveThreads || item.channel.r()) return@Hook
                 if (rulesIconShown(item)) return@Hook

@@ -68,7 +68,11 @@ internal class AccountSwitcherFix :
         @SerializedName("avatar") val avatar: String? = null,
     )
 
-    class Ready(@SerializedName("user") val user: ReadyUser? = null)
+    /** [newToken] is there when Discord replaces the login token on connecting; the one used until then may stop working. */
+    class Ready(
+        @SerializedName("user") val user: ReadyUser? = null,
+        @SerializedName("auth_token") val newToken: String? = null,
+    )
 
     /** Set while switching or adding an account, so nothing is saved under the account that's being left. */
     @Volatile private var leaving = false
@@ -90,7 +94,8 @@ internal class AccountSwitcherFix :
         }
         GatewayAPI.onEvent("READY", Ready::class.java) { ready ->
             val user = ready.user ?: return@onEvent
-            val token = SavedAccounts.currentToken() ?: return@onEvent
+            // Discord's stores only take over a new token after this listener ran, so currentToken() is still the old one.
+            val token = ready.newToken?.takeIf { it.isNotEmpty() } ?: SavedAccounts.currentToken() ?: return@onEvent
             if (!running || leaving) return@onEvent
             readyId = user.id
             readyToken = token
@@ -143,6 +148,8 @@ internal class AccountSwitcherFix :
         val user = SavedAccounts.me(token) ?: return
         val id = user.optString("id").toLongOrNull() ?: return
         if (!running || leaving || SavedAccounts.currentToken() != token) return
+        // READY came first, with a newer token than the one this started with.
+        if (readyToken != null && readyToken != token) return
         saveCurrent(
             id,
             user.optString("username").takeIf { it.isNotEmpty() },

@@ -107,7 +107,7 @@ internal object BotLooks {
         }
     }
 
-    private fun user(id: Long): User? = try {
+    internal fun user(id: Long): User? = try {
         StoreStream.getUsers().users[id]
     } catch (_: Throwable) {
         null

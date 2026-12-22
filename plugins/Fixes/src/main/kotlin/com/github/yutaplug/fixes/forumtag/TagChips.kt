@@ -9,6 +9,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
+import com.aliucord.Logger
 import com.aliucord.Utils
 import com.discord.api.channel.ForumTag
 import com.discord.api.message.reaction.MessageReactionEmoji
@@ -25,6 +26,8 @@ import com.google.android.flexbox.FlexboxLayout
  * Discord's blue with white text.
  */
 internal object TagChips {
+    private val logger = Logger("Fixes/ForumTagFix")
+
     /** The sheet's title, from Discord's channel and thread sheets, spaced like the sheet's rows. */
     fun title(context: Context, parent: ViewGroup, text: CharSequence): TextView {
         val title = LayoutInflater.from(context)
@@ -55,8 +58,17 @@ internal object TagChips {
     /**
      * The chips, in the tags' order. [onTap] is told the tag tapped and whether it's picked now, and answers
      * whether that's allowed (a full list refuses more); a refused tap changes nothing.
+     *
+     * Logs which tags the app has stored for [forumId] and how many were drawn: a picker that misses tags looks the
+     * same whether they were never stored or couldn't be drawn.
      */
-    fun group(context: Context, tags: List<ForumTag>, picked: Set<Long>, onTap: (Long, Boolean) -> Boolean): FlexboxLayout {
+    fun group(
+        context: Context,
+        forumId: Long,
+        tags: List<ForumTag>,
+        picked: Set<Long>,
+        onTap: (Long, Boolean) -> Boolean,
+    ): FlexboxLayout {
         val side = ThemeUi.dp(context, 16)
         val gap = ThemeUi.dp(context, 8)
         val box = FlexboxLayout(context, null).apply {
@@ -88,18 +100,29 @@ internal object TagChips {
                 ).apply { setMargins(gap / 2, gap / 2, gap / 2, gap / 2) },
             )
         }
+        logger.info(
+            "Tag picker for forum $forumId: ${tags.size} tags stored, ${box.childCount} drawn: " +
+                tags.joinToString { "${it.c()} \"${it.d()}\"" },
+        )
         return box
     }
 
     /** A tag as 126.21 shows it on a forum post. */
     fun postTag(context: Context, tag: ForumTag): ForumPostTagView? = try {
         val chip = ForumPostTagView(context)
-        chip.configureTag(PostTagData(emojiOf(tag), tag.d()))
+        configure(chip, tag)
         if (emojiOf(tag) == null) chip.findViewById<View>(Utils.getResId("tag_emoji", "id"))?.visibility = View.GONE
         chip
     } catch (_: Throwable) {
         null
     }
+
+    /**
+     * `PostTagData` throws without an emoji, so a tag that has none gets an empty one, like in Discord's own
+     * `PostTagData.fromTag`.
+     */
+    private fun configure(chip: ForumPostTagView, tag: ForumTag) =
+        chip.configureTag(PostTagData(emojiOf(tag) ?: MessageReactionEmoji(null, null, false), tag.d()))
 
     private fun emojiOf(tag: ForumTag): MessageReactionEmoji? {
         val id: String? = tag.a()
@@ -110,7 +133,7 @@ internal object TagChips {
     private fun chip(context: Context, tag: ForumTag): ForumPostTagView? = try {
         val chip = ForumPostTagView(context)
         val emoji = emojiOf(tag)
-        chip.configureTag(PostTagData(emoji, tag.d()))
+        configure(chip, tag)
         // Bigger than on a post: the size of a row's text, with room around it.
         chip.setPadding(ThemeUi.dp(context, 12), ThemeUi.dp(context, 6), ThemeUi.dp(context, 12), ThemeUi.dp(context, 6))
         chip.gravity = android.view.Gravity.CENTER_VERTICAL
@@ -125,6 +148,7 @@ internal object TagChips {
         chip.isFocusable = true
         chip
     } catch (e: Throwable) {
+        logger.error("Couldn't draw forum tag ${tag.c()} \"${tag.d()}\"", e)
         null
     }
 

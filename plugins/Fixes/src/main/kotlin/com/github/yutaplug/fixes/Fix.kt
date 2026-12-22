@@ -64,6 +64,12 @@ internal abstract class Fix(
     var group: FixGroup? = null
         internal set
 
+    /**
+     * While true, it's not shown in the settings or logs, and is always as [enabledByDefault], whatever was saved:
+     * there's no switch to change it back with.
+     */
+    open val secret: Boolean get() = false
+
     /** Whether the fix is on until the user toggles it (only an explicit toggle is saved): Essential only. */
     open val enabledByDefault: Boolean get() = category == Category.ESSENTIAL
 
@@ -125,7 +131,7 @@ internal abstract class Fix(
             "PluginDownloaderEverywhere", "SquareServers", "ViewRaw", "ProfileEffects", "BetterStatusIndicators",
             "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
-            "SearchPreview",
+            "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
         )
     }
 
@@ -263,6 +269,10 @@ internal class FixAction(
     val description: String,
     /** The value shown on the button's row, if it has one. */
     val shows: (() -> String)? = null,
+    /** Shown right under this one of the fix's options, instead of last on the page. */
+    val under: FixOption? = null,
+    /** Draws the row's picture (an emoji), shown before its arrow, if it has one. */
+    val picture: ((com.facebook.drawee.view.SimpleDraweeView) -> Unit)? = null,
     val run: (android.content.Context) -> Unit,
 )
 

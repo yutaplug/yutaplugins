@@ -9,7 +9,6 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
-import com.aliucord.Utils
 import com.github.yutaplug.fixes.ThemeUi
 import com.lytefast.flexinput.R
 
@@ -58,7 +57,8 @@ internal object BannerLabel {
             setPadding(side, edge, side, edge)
             background = GradientDrawable().apply {
                 cornerRadius = ThemeUi.dp(context, 12).toFloat()
-                setColor(ContextCompat.getColor(context, Utils.getResId("primary_500", "color")))
+                // Not Utils.getResId: it caches by name only, and the audio player asks it for the attribute of this name.
+                setColor(ContextCompat.getColor(context, context.resources.getIdentifier("primary_500", "color", "com.discord")))
             }
         }
         val params = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)

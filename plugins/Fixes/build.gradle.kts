@@ -1,15 +1,72 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.35"
+version = "1.2.36"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
     namespace = "com.github.yutaplug.fixes"
+
+    // Only -PchristmasTest shows christmas/ in the settings and plays it on any day. Never publish that build.
+    defaultConfig {
+        buildConfigField("boolean", "CHRISTMAS_TEST", providers.gradleProperty("christmasTest").isPresent.toString())
+    }
 }
 
 aliucord {
     changelog.set(
         """
+        # 1.2.36
+        * New in Layout, Message menu: hide the options you don't use in the menu from holding a message, drag the others into the order you want, and put the ones you rarely need behind "Show more". It also has newer Discord's Message and Mention, hidden until you add them, and you can pick how many options show before you swipe the menu up. Works with options added by Fixes and other plugins too, and replaces the HideMessageChatActions plugin
+        * New in Layout, Download button on media: a download button on images, videos and GIFs in chat, so you don't have to open them first. Works on media groups and bot messages too. Its options pick what shows it: images, videos, GIFs, and images or videos in embeds. Replaces the QuickDownload plugin
+        * New in Layout, Scheduled theme: shows another theme between two times of the day, like a black one from 00:00 to 7:00, and your usual theme for the rest of it. Only on this device, so the theme on your account stays the same. With New themes on you can pick any of its themes, also the Nitro ones, and otherwise Discord's own light, dark and black
+        * New in Layout, Readable names: names in a role color that is hard to see on your theme get a lighter or darker shade of it, in chat, above replies and in the member list. It works with custom themes, background pictures and role gradients, and you can pick how strong it is. Replaces the LetMeRead plugin
+        * New in Layout, Compact messages: shows chats in an IRC style like compact mode on desktop, with the time, the name and the message on one line, so more messages fit on the screen. An option shows small profile pictures before the names. Works with Newer forwarded messages, and replaces the IRC plugin
+        * New in Other, Look up members: adds the /profile command, which opens the profile of anyone in the server. Type a name and pick them from the list, without having to find a message or mention from them
+        * New in Other, Edit messages locally: adds Edit Locally to the menu from holding a message, to change the text of any message. Only you see it, nothing is sent, and the original is back when you restart the app. It replaces the EditMessagesLocally plugin
+        * Voice messages: listen to what you recorded before you send or delete it. Tap Preview while recording, then play it and tap or drag its waveform to skip (the "Preview button" option turns this off). Audio files you send as voice messages can be played first too, and with Hold to record, the new "Listen before sending" option opens the recording when you let go. Quality can be picked in the voice message sheet now, with the other options
+        * New in Essential, Sending spoilers: fixes images you mark as a spoiler being sent without it when Auto-compress Images is on in Discord's Text & Images settings. Files with the same name in one message, and messages you send again after they failed, keep their spoilers too
+        * New in Essential, Message notifications: notifications from Android for messages with only an embed, a bot's layout, a poll or a sticker show what is in them, instead of no text at all. And when a long name replies to someone or uses a command, the "replied to" part goes under the message, so you can read the message without expanding the notification
+        * New in Essential, Group icons in forwards: the line under a message forwarded from a group DM shows the group's icon again, instead of an empty space
+        * New in Essential, Flash when opening channels: opening a channel or DM no longer sometimes shows the DM list, or the channel that was open there before, for a moment first
+        * New in Essential, DM list scroll: the DM list no longer ends up scrolled down by itself. It stays at the top when a new message moves a DM up, and opens at the top when you come from a server
+        * Open at the first unread message: opening a channel from a notification, or right after returning to the app, goes to the first message you missed and shows the bar that counts them, instead of staying at the bottom without it. Channels that load slowly are no longer marked as read before you see the messages
+        * New in Essential, Editing replies: editing a reply that does not ping no longer turns its ping on when the message it replies to was deleted or is not loaded
+        * New in Essential, Search after leaving the app: opening the app again from its icon no longer closes your search and the image or video you opened from it. You are back where you were, with the same results
+        * Server settings: Integrations lists the server's bots and apps now, instead of saying "No Integrations" when there is no Twitch or YouTube account. Tap one to see its description and who added it, or to remove it from the server
+        * New in Other, Unread while the chat is covered: new messages in the open channel stay unread while you are in the channel list, the member list or another tab, until you go back to the chat
+        * New in Other, Clear the New messages line when sending: sending a message takes away the red "New messages" line and the bar at the top that counts the new messages
+        * Modern channel list: with Name on the banner on, the last server's name no longer stays under the banner of the one you open. It happened after an audio file was shown in a chat
+        * Modern channel list: with Name on the banner on, there is no longer a gap between the name and the Search button after you scroll down
+        * Onboarding and Browse Channels: the ShowHiddenChannels plugin works again in servers where you picked which channels to see. The channels it adds were hidden with the ones you don't follow
+        * Modern channel list: with Newer icons off, boosted servers have Discord's old boost level badges after their name, instead of the new pink house. Turn on Newer icons to keep the pink house
+        * Newer icons: forum and announcement channels with active threads show their own icon in the channel list again, instead of a #
+        * Newer icons: the star that favorites a GIF, picture or video in the media viewer has the newer look too
+        * Server discovery and the Favorites server work with Ushie's HideServers plugin: its button to show hidden servers no longer sometimes swaps places with Discover, and its hidden marks are on the right servers
+        * Rules channel icon: letting it match Newer icons now shows the old book while Newer icons is off, instead of always the new one
+        * Activity in status lines: pick new icons, this version's old ones, or let them match Newer icons, and turn the icon off for playing, streaming, listening, watching or competing to have words like "Playing" instead, with a preview of each. It changes the line in DM header profile too
+        * Account switcher: when Discord replaces your login token while connecting, the new one is saved instead of the old one, which could make an account show as logged out when switching back to it
+        * Copy message link: replaces the MessageLinkContext plugin too, which added a second Copy Message Link to the menu from holding a message
+        * Show spoilers: images, videos, files and embeds are shown too. The first one in a message stayed covered, and tapping it did nothing
+        * Media groups: tapping the last spoiler in a group no longer also reveals a spoilered embed under it
+        * Media groups: new option "Show them in a grid" (on). Turn it off to keep images and videos under each other without cropping, and still swipe between them after opening one
+        * New themes: with a dark Nitro theme, hidden spoiler images, videos, embeds and files are covered again until you tap them, instead of showing through the cover
+        * Markdown: links to a server's own pages (Channels & Roles, Browse Channels, Server Guide and Linked Roles) show as links with their icon instead of <id:customize> and the like, and tapping one opens the page. Server Guide and Linked Roles are new pages: the guide's welcome message, to-dos and resources, and the roles you get by connecting accounts, with what each one needs. Channels & Roles and Browse Channels need "Onboarding and Browse Channels" on
+        * Unread pins: new option "Red dot" (off) makes the dot red, like in older Discord versions, instead of blue
+        * Profile effects: a long name on a profile no longer has its lines squashed into each other when names are set smaller with the BetterFontScale plugin, or with a small font size
+        * Profile effects: profile frames with several layers are drawn in the right order, so parts from behind the profile, like dark clouds, no longer cover the ones in front
+        * Copy token: the warning now says that using your token in another app can log you out
+        * Tap tap: new option "React to messages" (off). Double-tapping a message reacts to it with an emoji you pick, a red heart at first, instead of replying, and double-tapping it again takes the reaction off. Your own messages are still edited unless you turn off "Edit your own messages", and where you can't react it replies
+        * Reply previews: tapping a reply to the message right above the red "New messages" line jumps to it and highlights it, instead of doing nothing. Links and pins to that message do too
+        * Reply previews: tapping a server tag in the line above a reply jumps to the message, like the rest of that line, instead of opening the server's profile. Tags next to names in the chat still open it
+        * Search filters: "Sort the filters" under its switch lets you drag the filters into the order you want, and put the ones you rarely use under a "More filters" row that opens when you tap it. Typing part of a filter's name still finds it
+        * Slash commands: the bot's own avatar shows while it is thinking instead of a default Discord icon
+        * Bot message layouts: Components v2 messages now show in search results too
+        * Bot message layouts: the newest parts bots can use show now. Collapsibles open and close when you tap them (they were missing from the message before), the ... button next to a bot's buttons opens a menu with more actions, and thumbnails have the size the bot picked, or newer Discord's default, which is a bit smaller on phones
+        * In-app notifications: the notifications at the top of the screen no longer sometimes show someone's username instead of their server nickname, like on the first message you get from them
+        * Forms: bots' forms that ask for a color work now. Tap the field to pick one with Discord's color picker, and Reset there to go back or leave it empty
+        * Fixes' settings: "Remove all replaced plugins" no longer turns on the options replacing plugins you've disabled, and says which plugins those are and which options it turns on
+        * Forum tags, Forum search and filters: the tag pickers show every tag now. Tags without an emoji of their own were missing, also from the tags picked for a new post
+
         # 1.2.35
         * Rules channel icon is back as its own Backport, so the book on a server's rules channel no longer needs Newer icons. Pick the new or the old book, or let it match Newer icons. If you had it on before 1.2.34, it comes back as you left it
         * Newer icons: channels with threads keep their # in the channel list, like newer Discord, instead of showing the threads icon
@@ -746,6 +803,8 @@ dependencies {
 
     // Unit tests (JUnit 4), e.g. the Notifications fix's settings protobuf.
     testImplementation("junit:junit:4.13.2")
+    // Android's org.json is only stubs in unit tests.
+    testImplementation("org.json:json:20240303")
     testImplementation(rootProject.libs.kotlin.stdlib)
     // Enums need kotlin.enums.EnumEntries, which 1.5 lacks and Aliucord provides in the app.
     testRuntimeOnly("org.jetbrains.kotlin:kotlin-stdlib:${rootProject.libs.versions.kotlin.asProvider().get()}")

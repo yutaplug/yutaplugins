@@ -1,15 +1,19 @@
 package com.github.yutaplug.fixes
 
+import android.content.Context
 import android.graphics.Color
+import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SettingsPage
 import com.aliucord.fragments.SelectDialog
 import com.discord.views.CheckedSetting
+import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.lytefast.flexinput.R
 
@@ -20,6 +24,9 @@ import com.lytefast.flexinput.R
 internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) : SettingsPage() {
     /** Each value row, with how to read what it shows. */
     private val values = ArrayList<Pair<TextView, () -> String>>()
+
+    /** Each row's picture ([FixAction.picture]), with how to draw it. */
+    private val pictures = ArrayList<Pair<SimpleDraweeView, (SimpleDraweeView) -> Unit>>()
 
     /** The fix's [Fix.optionsPreview], redrawn after each change. */
     private var preview: View? = null
@@ -33,6 +40,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         setActionBarTitle(fix.title)
         setActionBarSubtitle("Fixes")
         values.clear()
+        pictures.clear()
         fix.optionsPage = java.lang.ref.WeakReference(this)
         val context = linearLayout.context
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
@@ -54,6 +62,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
                     }
                 },
             )
+            for (action in fix.fixActions) if (action.under === option) addAction(action)
         }
 
         for (choice in fix.fixChoices) {
@@ -63,13 +72,30 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             subtext(choice.description)
         }
 
-        for (action in fix.fixActions) {
-            val value = valueRow(action.title) { action.run(linearLayout.context) }
-            val shows = action.shows
-            value.text = shows?.invoke() ?: ""
-            if (shows != null) values.add(Pair(value, shows))
-            subtext(action.description)
-        }
+        for (action in fix.fixActions) if (action.under == null) addAction(action)
+    }
+
+    private fun addAction(action: FixAction) {
+        val value = valueRow(action.title) { action.run(linearLayout.context) }
+        val shows = action.shows
+        value.text = shows?.invoke() ?: ""
+        if (shows != null) values.add(Pair(value, shows))
+        action.picture?.let { addPicture(value, it) }
+        subtext(action.description)
+    }
+
+    /** Puts a picture before the arrow of [value]'s row: the label takes the free space instead of the value. */
+    private fun addPicture(value: TextView, draw: (SimpleDraweeView) -> Unit) {
+        val row = value.parent as LinearLayout
+        val label = row.getChildAt(0)
+        label.layoutParams = LinearLayout.LayoutParams(0, label.layoutParams.height, 1f)
+        value.layoutParams = LinearLayout.LayoutParams(-2, value.layoutParams.height)
+        value.setPaddingRelative(ThemeUi.dp(row.context, 8), value.paddingTop, value.paddingEnd, value.paddingBottom)
+        val size = ThemeUi.dp(row.context, 24)
+        val image = SimpleDraweeView(row.context)
+        row.addView(image, 1, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_VERTICAL })
+        pictures.add(Pair(image, draw))
+        draw(image)
     }
 
     /** An option of a fix without a switch of its own: the first one turned on may have a plugin to replace. */
@@ -114,6 +140,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
     /** Shows each row's current value again, after it changed outside this page. */
     fun refreshValues() {
         for ((view, read) in values) view.text = read()
+        for ((image, draw) in pictures) draw(image)
     }
 
     /** Discord's SelectDialog with [choice]'s entries; the pick is saved and shown at once. */
@@ -135,20 +162,28 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         }.show(manager, "FixesChoice")
     }
 
-    /** A row from Discord's Account settings: [title] on the left, a value and an arrow on the right. */
     private fun valueRow(title: String, onClick: (TextView) -> Unit): TextView {
-        val account = LayoutInflater.from(linearLayout.context)
-            .inflate(Utils.getResId("widget_settings_account", "layout"), linearLayout, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
-        val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
-        row.setOnClickListener { onClick(value) }
+        val (row, value) = makeValueRow(linearLayout.context, title, onClick)
         addView(row)
         return value
     }
 
-    private fun subtext(text: String) {
-        addView(TextView(linearLayout.context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text })
+    private fun subtext(text: String) = addView(makeSubtext(linearLayout.context, text))
+
+    companion object {
+        /** A row from Discord's Account settings: [title] on the left, a value (returned too) and an arrow on the right. */
+        fun makeValueRow(context: Context, title: String, onClick: (TextView) -> Unit): Pair<View, TextView> {
+            val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), null)
+            val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
+            (row.parent as ViewGroup).removeView(row)
+            row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
+            val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
+            row.setOnClickListener { onClick(value) }
+            return row to value
+        }
+
+        /** A description under such a row. */
+        fun makeSubtext(context: Context, text: String): TextView =
+            TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text }
     }
 }

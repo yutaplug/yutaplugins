@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.forms
 
 import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.text.InputFilter
 import android.text.InputType
@@ -13,6 +14,7 @@ import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
@@ -21,6 +23,7 @@ import com.discord.api.botuikit.ActionRowComponent
 import com.discord.api.botuikit.Component
 import com.discord.api.botuikit.TextComponent
 import com.discord.utilities.color.ColorCompat
+import com.discord.utilities.colors.ColorPickerUtils
 import com.discord.utilities.view.text.SimpleDraweeSpanTextView
 import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.ThemeUi
@@ -29,10 +32,12 @@ import com.github.yutaplug.fixes.componentsv2.V2Views
 import com.google.android.material.textfield.TextInputLayout
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.Locale
+import b.k.a.a.f as ColorPicked
 
 /**
  * A form (a bot's modal) in the current format: fields wrapped in labels (type 18), and the field types newer than
- * 126.21 (selects, radio groups, checkboxes, files, text). Builds the fields with 126.21's own views (its form text field,
+ * 126.21 (selects, radio groups, checkboxes, files, colors, text). Builds the fields with 126.21's own views (its form text field,
  * its settings check and radio rows), checks the answers, and writes them in the shape Discord expects back.
  */
 internal class FormFields(private val context: FragmentActivity, private val container: LinearLayout) {
@@ -121,6 +126,7 @@ internal class FormFields(private val context: FragmentActivity, private val con
                 val min = Math.max(json.optInt("min_values", 0), if (required) 1 else 0)
                 upload(label, description, customId, min, max, required)
             }
+            COLOR_PICKER -> color(label, description, customId, if (json.isNull("default")) null else json.optInt("default"), required)
             else -> unsupported(label, description, type, customId, required)
         }
     }
@@ -342,6 +348,67 @@ internal class FormFields(private val context: FragmentActivity, private val con
         return row
     }
 
+    /**
+     * A color: Discord's own dropdown box with the picked color and its code, which opens Discord's color picker (as
+     * for role colors). The picker's Reset goes back to [default], or to no color when the field can be left empty.
+     */
+    private fun color(label: String, description: String?, customId: String, default: Int?, required: Boolean): Field {
+        container.addView(header(label))
+        description?.let { container.addView(describe(it)) }
+        val box = LayoutInflater.from(context).inflate(Utils.getResId("widget_chat_list_bot_ui_select_component", "layout"), container, false)
+        (box as? ConstraintLayout)?.maxWidth = Int.MAX_VALUE
+        // Only used for several picks, and while a dropdown's pick is being sent.
+        box.findViewById<View>(Utils.getResId("select_component_selections_root", "id"))?.visibility = View.GONE
+        box.findViewById<View>(Utils.getResId("select_component_loading", "id"))?.visibility = View.GONE
+        val swatch = box.findViewById<View>(Utils.getResId("select_component_selection_icon", "id"))
+        val code = box.findViewById<TextView>(Utils.getResId("select_component_selection_text", "id"))
+        var picked = default
+        fun show() {
+            val color = picked
+            swatch.visibility = if (color == null) View.GONE else View.VISIBLE
+            if (color != null) {
+                swatch.background = GradientDrawable().apply {
+                    setColor(color or OPAQUE)
+                    cornerRadius = dp(4).toFloat()
+                }
+            }
+            code.text = if (color == null) "Pick a color" else String.format(Locale.ROOT, "#%06X", color and 0xFFFFFF)
+            code.setTextColor(ThemeUi.color(context, if (color == null) "colorInteractiveNormal" else "colorTextNormal", Color.LTGRAY))
+        }
+        show()
+        box.setOnClickListener {
+            val title = Utils.getResId("pick_a_color", "string")
+            val picker = ColorPickerUtils.INSTANCE.buildColorPickerDialog(context, title, (picked ?: BLURPLE) or OPAQUE)
+            picker.k = object : ColorPicked {
+                override fun onColorSelected(dialogId: Int, color: Int) {
+                    picked = color and 0xFFFFFF
+                    show()
+                }
+
+                override fun onColorReset(dialogId: Int) {
+                    picked = if (required) default else null
+                    show()
+                }
+
+                override fun onDialogDismissed(dialogId: Int) {}
+            }
+            picker.show(context.supportFragmentManager, "FixesFormColor")
+        }
+        container.addView(
+            box,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                topMargin = dp(8)
+            },
+        )
+        val field = object : Field() {
+            override fun problem(): String? = if (required && picked == null) "$label: pick a color." else null
+
+            override fun answer() = JSONObject().put("type", COLOR_PICKER).put("custom_id", customId).put("value", picked ?: JSONObject.NULL)
+        }
+        fields.add(field)
+        return field
+    }
+
     /** Picking users, roles or channels: not available here yet; sent empty. */
     private fun unsupported(label: String, description: String?, type: Int, customId: String, required: Boolean): Field {
         container.addView(header(label))
@@ -411,6 +478,12 @@ internal class FormFields(private val context: FragmentActivity, private val con
         const val RADIO_GROUP = 21
         const val CHECKBOX_GROUP = 22
         const val CHECKBOX = 23
+        const val COLOR_PICKER = 28
+
+        private const val OPAQUE = 0xFF000000.toInt()
+
+        /** What the color picker starts at when no color is picked yet. */
+        private const val BLURPLE = 0x5865F2
 
         /** The most files one field takes. */
         const val MAX_FILES = 10

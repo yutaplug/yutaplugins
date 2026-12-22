@@ -14,15 +14,17 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.discord.stores.StoreStream
+import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.lytefast.flexinput.R
 
 /**
  * "Hold to record" on the chat box's mic buttons, like Discord's newer apps: holding the button records, letting go
- * sends, and sliding the finger left cancels. A short tap still opens the voice message sheet (Upload Audio File and
+ * sends (or opens it to listen to first, with that option), and sliding the finger left cancels. A short tap still opens the voice message sheet (Upload Audio File and
  * the button's options). While recording, a bar over the chat box and the buttons left of it shows the time and how to
  * cancel.
  */
@@ -197,6 +199,12 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
             hint.alpha = 1f - distance / limit * 0.7f
         }
 
+        /** Opens the finished recording in the sheet, where it can be played, sent or deleted. */
+        private fun listen(clip: VoiceClip) {
+            val activity = ChannelListParts.activityOf(hint.context) ?: OpenActivities.front() as? FragmentActivity
+            if (activity == null || !VoiceSheet.show(fix, channel, activity, clip)) clip.file.delete()
+        }
+
         fun end(send: Boolean) {
             if (over) return
             over = true
@@ -211,6 +219,10 @@ internal class HoldToRecord(private val fix: VoiceMessagesFix) : View.OnTouchLis
                 var clip: VoiceClip? = null
                 try {
                     val finished = recorder.finish()
+                    if (fix.isOptionOn(fix.listenOption)) {
+                        main.post { listen(finished) }
+                        return@execute
+                    }
                     clip = finished
                     VoiceSender.send(channel, finished)
                 } catch (e: VoiceError) {

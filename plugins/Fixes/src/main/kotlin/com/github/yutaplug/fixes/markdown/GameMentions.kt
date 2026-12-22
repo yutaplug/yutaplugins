@@ -7,6 +7,8 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -251,10 +253,13 @@ internal class GameMentions(private val folder: File, private val onChange: () -
 
 /**
  * A game's icon in place of the mention's `@`, on the mention's background (which doesn't reach a replaced character).
- * In a hidden spoiler it's covered like the text around it.
+ * In a hidden spoiler it's covered like the text around it. With a [tint], it's a plain icon in that color, for links to
+ * a server's pages.
  */
-private class IconInMention(private val icon: Bitmap, private val background: Int) : ReplacementSpan() {
-    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+internal class IconInMention(private val icon: Bitmap, private val background: Int, private val tint: Int? = null) : ReplacementSpan() {
+    private val imagePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        if (tint != null) colorFilter = PorterDuffColorFilter(tint, PorterDuff.Mode.SRC_IN)
+    }
     private val fillPaint = Paint()
     private val bounds = RectF()
     private val round = Path()
@@ -287,6 +292,10 @@ private class IconInMention(private val icon: Bitmap, private val background: In
         val left = x + paint.textSize * 0.1f
         val middle = y + (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2
         bounds.set(left, middle - size / 2, left + size, middle + size / 2)
+        if (tint != null) {
+            canvas.drawBitmap(icon, null, bounds, imagePaint)
+            return
+        }
         round.reset()
         round.addRoundRect(bounds, size / 4, size / 4, Path.Direction.CW)
         val saved = canvas.save()

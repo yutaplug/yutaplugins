@@ -34,7 +34,7 @@ internal class FormsFix :
         "Forms",
         "Forms",
         "Shows the forms bots open in the current format: fields with labels and descriptions, choices, " +
-            "radio buttons, checkboxes, file uploads and text, like newer Discord.",
+            "radio buttons, checkboxes, file uploads, colors and text, like newer Discord.",
     ) {
     /** A form's answers, and the files they refer to by their place in the list. */
     private class Submission(val answers: JSONArray, val files: List<FormFile>)

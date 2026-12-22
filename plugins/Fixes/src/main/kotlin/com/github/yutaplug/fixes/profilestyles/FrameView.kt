@@ -15,7 +15,8 @@ import org.json.JSONObject
  * the profile's top edge and reaches [overflowTop] above it (in the frame's own px, for a profile [innerWidth] wide,
  * [overflowHorizontal] more on each side). The frame's other parts (rails and borders down the sides, the bottom
  * staple) aren't kept: on a sheet as tall as a phone's profile they'd only be in the way.
- * Front layers are drawn over the profile, back layers behind it.
+ * Front layers are drawn over the profile, back layers behind it. [layers] has the back ones first, in the order
+ * they're drawn: Discord's list can have a front layer before a back one.
  */
 internal class FrameArt(
     val innerWidth: Float,
@@ -33,7 +34,8 @@ internal class FrameArt(
             val list = item.optJSONArray("layers") ?: return null
             val inner = item.optDouble("inner_width", 0.0).toFloat()
             if (inner <= 0f) return null
-            val layers = ArrayList<Layer>()
+            val back = ArrayList<Layer>()
+            val front = ArrayList<Layer>()
             val sources = ArrayList<Pair<Layer, String>>()
             var index = 0
             while (index < list.length()) {
@@ -41,15 +43,15 @@ internal class FrameArt(
                 val id = json.optString("id")
                 if (id.isEmpty() || json.optString("type") != "staple" || json.optString("anchor", "top") != "top") continue
                 val layer = Layer(json.optString("order") != "back")
-                layers.add(layer)
+                (if (layer.front) front else back).add(layer)
                 sources.add(Pair(layer, "https://cdn.discordapp.com/media/v1/collectibles-shop/$sku/$id/static"))
             }
-            if (layers.isEmpty()) return null
+            if (sources.isEmpty()) return null
             val art = FrameArt(
                 inner,
                 item.optDouble("overflow_top", 0.0).toFloat(),
                 item.optDouble("overflow_horizontal", 0.0).toFloat(),
-                layers,
+                back + front,
             )
             return Pair(art, sources)
         }

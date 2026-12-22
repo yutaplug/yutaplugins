@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import com.aliucord.Utils
 import com.discord.stores.StoreStream
 import com.discord.widgets.guilds.profile.WidgetGuildProfileSheetViewModel
@@ -24,7 +25,8 @@ internal object SheetKind {
 
     /** After Discord fills the sheet. It does that again for every change, and sets the badge's view each time. */
     fun show(sheet: View, loaded: WidgetGuildProfileSheetViewModel.ViewState.Loaded) {
-        val kind = StoreStream.getGuilds().getGuild(loaded.guildId)?.let { ServerKind.of(it) }
+        val guild = StoreStream.getGuilds().getGuild(loaded.guildId)
+        val kind = guild?.let { ServerKind.of(it) }
         val counts = sheet.findViewById<View>(Utils.getResId("guild_profile_sheet_online_count", "id"))?.parent as? LinearLayout ?: return
         val content = counts.parent as? LinearLayout ?: return
         val existing = content.findViewWithTag<TextView>(PILL_TAG)
@@ -34,7 +36,10 @@ internal object SheetKind {
         }
         if (loaded.verifiedPartneredIconRes == null) {
             sheet.findViewById<ImageView>(Utils.getResId("guild_profile_sheet_guild_verified_premium_icon", "id"))?.let { badge ->
-                badge.setImageDrawable(kind.badge(strong(sheet.context)))
+                val boosts = BoostBadge.of(guild)
+                badge.setImageDrawable(
+                    if (boosts != 0) ContextCompat.getDrawable(sheet.context, boosts) else kind.badge(strong(sheet.context)),
+                )
                 badge.visibility = View.VISIBLE
             }
         }

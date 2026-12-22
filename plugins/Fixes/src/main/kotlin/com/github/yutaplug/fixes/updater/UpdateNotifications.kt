@@ -20,7 +20,7 @@ internal object UpdateNotifications {
     private const val CHANNEL = "fixes_updater"
     private const val ID_FOUND = 0x5F1D
     private const val ID_UPDATED = 0x5F1E
-    private const val EXTRA = "com.github.yutaplug.fixes.UPDATER_ACTION"
+    const val EXTRA = "com.github.yutaplug.fixes.UPDATER_ACTION"
     private const val OPEN = "open"
     private const val INSTALL = "install"
     private const val CHANGELOG = "changelog"

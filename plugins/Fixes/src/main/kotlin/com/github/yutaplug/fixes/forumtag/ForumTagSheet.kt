@@ -44,7 +44,7 @@ class ForumTagSheet : BottomSheet() {
         addView(TagChips.title(context, linearLayout, if (select != 0) context.getString(select) else "Select Tags"))
         addView(TagChips.subtitle(context, "Tags will be displayed in the order you select them"))
         addView(
-            TagChips.group(context, tags, picked) { id, on ->
+            TagChips.group(context, forumId, tags, picked) { id, on ->
                 when {
                     !on -> picked.remove(id).let { true }
                     picked.size >= MAX_TAGS -> {

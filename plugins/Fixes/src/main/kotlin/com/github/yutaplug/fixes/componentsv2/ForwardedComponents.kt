@@ -96,22 +96,25 @@ internal class ForwardedComponents(private val fix: Fix) {
         }
     }
 
-    /** The same in a component's JSON, through sections' accessories and the children of rows and containers. */
+    /** The same in a component's JSON, through sections' accessories and everything that holds other components. */
     private fun disableIn(json: JSONObject): JSONObject {
         when (json.optInt("type")) {
             BUTTON -> if (json.optInt("style") != LINK_STYLE) json.put("disabled", true)
+            V2Views.MENU_ACTION -> if (json.optInt("style") != OverflowMenuSheet.LINK) json.put("disabled", true)
             STRING_SELECT, USER_SELECT, ROLE_SELECT, MENTIONABLE_SELECT, CHANNEL_SELECT -> json.put("disabled", true)
         }
         json.optJSONObject("accessory")?.let { disableIn(it) }
-        val children: JSONArray? = json.optJSONArray("components")
-        if (children != null) {
-            var index = 0
-            while (index < children.length()) {
-                children.optJSONObject(index)?.let { disableIn(it) }
-                index++
-            }
-        }
+        // Rows, containers; collapsibles; overflow menus.
+        disableAll(json.optJSONArray("components"))
+        disableAll(json.optJSONArray("items"))
+        disableAll(json.optJSONArray("groups"))
         return json
+    }
+
+    private fun disableAll(list: JSONArray?) {
+        list ?: return
+        var index = 0
+        while (index < list.length()) list.optJSONObject(index++)?.let { disableIn(it) }
     }
 
     // endregion

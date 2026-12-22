@@ -12,6 +12,7 @@ import com.aliucord.patcher.Hook
 import com.discord.views.channelsidebar.GuildChannelSideBarActionsView
 import com.discord.widgets.chat.pins.WidgetChannelPinnedMessages
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.WeakHashMap
 
@@ -19,7 +20,7 @@ import java.util.WeakHashMap
  * A dot on the Pins button (the panel with the member list) while the channel has pins you haven't seen, like desktop.
  * 126.21 was made for it: the button has a pin icon with a dot cut into it, but Discord always says there are no
  * unread pins. This works that out ([PinTimes]) and shows that icon's shape, with newer Discord's blue dot instead of
- * its red one.
+ * its red one (the "Red dot" option brings the red back).
  *
  * Opening the pins marks them as seen through Discord's API, so the dot goes away on your other devices too.
  */
@@ -31,6 +32,21 @@ internal class UnreadPinsFix :
             "seen yet, like newer Discord. Opening the pins clears it, on your other devices too.",
         requiresRestart = true,
     ) {
+    private val redDot = FixOption(
+        "unreadPinsRed",
+        "Red dot",
+        "Makes the dot red, like in older Discord versions, instead of newer Discord's blue.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(redDot)
+
+    /** Only the color changes, so the buttons are just drawn again. */
+    override fun onOptionChanged(option: FixOption) {
+        Utils.mainThread.removeCallbacks(refresh)
+        Utils.mainThread.post(refresh)
+    }
+
     /** A Pins button's channel, and Discord's own icon to give back. */
     private class Shown(val channelId: Long, val ownIcon: Drawable?)
 
@@ -101,6 +117,7 @@ internal class UnreadPinsFix :
         val pin = ownDrawable("ic_pins_unread_24dp") ?: return null
         val dot = ownDrawable("ic_pins_unread_dot_24dp") ?: return null
         pin.setTint(ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY))
+        if (isOptionOn(redDot)) dot.setTint(OLD_RED)
         return LayerDrawable(arrayOf(pin, dot))
     }
 
@@ -123,5 +140,10 @@ internal class UnreadPinsFix :
                 undo()
             }
         }
+    }
+
+    private companion object {
+        /** The dot in 126.21's own icon for unread pins (`ic_sidebar_pins_on_dark_24dp`). */
+        const val OLD_RED = 0xFFED4245.toInt()
     }
 }

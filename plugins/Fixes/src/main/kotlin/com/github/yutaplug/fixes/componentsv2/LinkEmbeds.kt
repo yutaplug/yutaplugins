@@ -106,7 +106,7 @@ internal class LinkEmbeds(private val fix: Fix) {
     /** The components in the card's place, with its margins. */
     private fun draw(item: WidgetChatListAdapterItemEmbed, root: ConstraintLayout, card: View, entry: EmbedEntry, parts: JSONArray) {
         val indent = ForwardLook.indent(root.context, entry.message)
-        val views = V2Views(item.adapter, NoInteractions, entry.guildId, entry.message.attachments, root.context, indent)
+        val views = V2Views(item.adapter, NoInteractions, entry.guildId, entry.message.attachments, root.context, indent, entry.message.id)
         val column = LinearLayout(root.context)
         column.orientation = LinearLayout.VERTICAL
         column.tag = drawnTag

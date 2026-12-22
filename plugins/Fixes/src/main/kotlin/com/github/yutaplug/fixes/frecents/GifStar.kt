@@ -3,6 +3,8 @@ package com.github.yutaplug.fixes.frecents
 import android.content.Intent
 import android.content.res.Resources
 import android.net.Uri
+import android.graphics.Color
+import android.graphics.PorterDuff
 import android.graphics.drawable.Drawable
 import android.view.Menu
 import android.view.MenuItem
@@ -226,7 +228,7 @@ internal object GifMedia {
 
 /** The star in the media viewer's top bar for a GIF: favorites or unfavorites it. */
 internal object GifStar {
-    fun add(screen: WidgetMedia, resources: Resources?, anyMedia: Boolean) {
+    fun add(screen: WidgetMedia, resources: Resources?, anyMedia: Boolean, newIcons: Boolean) {
         val intent = screen.mostRecentIntent ?: return
         // A GIF, or with "Favorite any media" any other picture or video: newer Discord saves those with the GIFs too.
         val gif = GifMedia.fromViewer(intent, false) ?: (if (anyMedia) GifMedia.fromViewer(intent, true) else null) ?: return
@@ -236,7 +238,7 @@ internal object GifStar {
         val item = menu.findItem(ITEM_ID) ?: menu.add(Menu.NONE, ITEM_ID, Menu.NONE, "Favorite").apply {
             setShowAsAction(MenuItem.SHOW_AS_ACTION_ALWAYS)
         }
-        show(item, resources, FrecencyStore.isFavoriteGif(gif))
+        show(item, resources, FrecencyStore.isFavoriteGif(gif), newIcons)
         // The item's own listener runs before the toolbar's, which only knows Discord's items.
         item.setOnMenuItemClickListener {
             val favorite = !FrecencyStore.isFavoriteGif(gif)
@@ -255,23 +257,33 @@ internal object GifStar {
                         "${source?.l} ${source?.j}, image ${intent.getStringExtra("INTENT_IMAGE_URL")}",
                 )
             }
-            show(item, resources, favorite)
+            show(item, resources, favorite, newIcons)
             Utils.showToast(if (favorite) "Added to favorites" else "Removed from favorites")
             true
         }
     }
 
-    /** A filled yellow star when it's a favorite (newer Discord's color), an outlined white one when not. */
-    private fun show(item: MenuItem, resources: Resources?, favorite: Boolean) {
+    /**
+     * A filled yellow star when it's a favorite (newer Discord's color), an outlined white one when not. With Newer
+     * icons on, they're newer Discord's stars, like the icons beside it.
+     */
+    private fun show(item: MenuItem, resources: Resources?, favorite: Boolean, newIcons: Boolean) {
         item.title = if (favorite) "Remove from favorites" else "Add to favorites"
-        val name = if (favorite) "ic_star_filled_24dp" else "ic_star_outline_24dp"
+        val name = if (newIcons) {
+            if (favorite) "new_icon_star" else "new_icon_staroutline"
+        } else {
+            if (favorite) "ic_star_filled_24dp" else "ic_star_outline_24dp"
+        }
         val id = resources?.getIdentifier(name, "drawable", OWN_PACKAGE) ?: 0
         val icon: Drawable? = if (id == 0) null else ResourcesCompat.getDrawable(resources!!, id, null)
+        // The newer ones are light grey pictures, made to be tinted.
+        if (newIcons) icon?.mutate()?.setColorFilter(if (favorite) YELLOW else Color.WHITE, PorterDuff.Mode.SRC_IN)
         if (icon != null) item.icon = icon
     }
 
     /** Any id works for a menu item; this one isn't used by the viewer's own menu. */
     private const val ITEM_ID = 0x46524543
+    private const val YELLOW = 0xFFF0B232.toInt()
     private val LOG = com.aliucord.Logger("Fixes/Frecents")
     private const val OWN_PACKAGE = "com.github.yutaplug.fixes"
 }

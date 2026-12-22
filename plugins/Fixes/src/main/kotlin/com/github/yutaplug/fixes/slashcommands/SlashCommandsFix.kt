@@ -6,6 +6,7 @@ import com.aliucord.Utils
 import com.aliucord.api.CommandsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.InsteadHook
+import com.aliucord.patcher.PreHook
 import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
 import com.discord.api.commands.GuildApplicationCommands
@@ -16,8 +17,11 @@ import com.discord.widgets.chat.input.autocomplete.ApplicationPlaceholder
 import com.discord.widgets.chat.input.autocomplete.adapter.AutocompleteItemViewHolder
 import com.discord.widgets.chat.input.autocomplete.adapter.CommandHeaderViewHolder
 import com.discord.stores.StoreApplicationCommands
+import com.discord.stores.StoreApplicationInteractions
 import com.discord.stores.StoreGatewayConnection
 import com.discord.stores.StoreStream
+import com.discord.utilities.user.UserUtils
+import com.discord.widgets.chat.input.models.ApplicationCommandData
 import com.github.yutaplug.fixes.Fix
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -67,6 +71,7 @@ internal class SlashCommandsFix :
             },
         )
         patchPickerNames()
+        patchThinkingAvatar()
         // After Discord lists a server's apps (from the answer above).
         patcher.patch(
             StoreApplicationCommands::class.java.getDeclaredMethod("handleApplicationCommandsUpdate", GuildApplicationCommands::class.java),
@@ -158,6 +163,35 @@ internal class SlashCommandsFix :
                 val app = (call.args[0] as ApplicationCommandAutocompletable).application ?: return@Hook
                 val name = serverName(app) ?: return@Hook
                 (rowName.get(rowBinding.get(call.thisObject)) as? TextView)?.text = name.uppercase(Locale.getDefault())
+            },
+        )
+    }
+
+    /**
+     * Ensures the local "is thinking..." message created when sending a slash command has the bot's avatar
+     * even if the bot user wasn't in StoreUsers yet when the command list was first built.
+     */
+    private fun patchThinkingAvatar() {
+        val method = StoreApplicationInteractions::class.java.declaredMethods.firstOrNull {
+            it.name == "sendApplicationCommand" && it.parameterTypes.size == 7
+        } ?: return
+        patcher.patch(
+            method,
+            PreHook { call ->
+                val data = call.args[3] as? ApplicationCommandData ?: return@PreHook
+                val app = data.application
+                if (app.builtIn) return@PreHook
+                val bot = app.bot ?: return@PreHook
+                if (bot.a()?.a() != null) return@PreHook
+                val user = BotLooks.user(bot.id) ?: return@PreHook
+                if (user.avatar.isNullOrEmpty()) return@PreHook
+                val apiUser = UserUtils.INSTANCE.synthesizeApiUser(user)
+                call.args[3] = data.copy(
+                    app.copy(app.id, app.name, app.icon, app.iconRes, app.commandCount, apiUser, app.builtIn),
+                    data.applicationCommand,
+                    data.values,
+                    data.validInputs,
+                )
             },
         )
     }

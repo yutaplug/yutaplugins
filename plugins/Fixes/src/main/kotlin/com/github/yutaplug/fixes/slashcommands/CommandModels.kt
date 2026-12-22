@@ -9,6 +9,8 @@ import com.discord.stores.StoreApplicationCommandsKt
 import org.json.JSONArray
 import org.json.JSONObject
 
+import java.util.Locale
+
 /**
  * Turns the command index's apps and commands ([CommandIndex]) into Discord 126.21's own models, as its command picker
  * and chat box use them. Used by the slash command fix and the app launcher.
@@ -88,6 +90,19 @@ internal object CommandModels {
         // The bot itself, so 126.21 (which looks it up as the app's `bot`) knows its id: the index often gives only `bot_id`.
         val bot = app.json.optJSONObject("bot")?.let { JSONObject(it.toString()) }
             ?: if (app.botId > 0) JSONObject().put("id", app.botId.toString()).put("discriminator", "0000").put("bot", true) else null
+        // Fill in the bot user's global avatar and discriminator from StoreUsers when the index leaves them out,
+        // so the local "is thinking..." message shows the bot's avatar instead of a default Discord icon.
+        if (bot != null && app.botId > 0) {
+            val user = BotLooks.user(app.botId)
+            val existingAvatar = bot.optString("avatar")
+            if (existingAvatar.isEmpty() || existingAvatar == "null") {
+                user?.avatar?.takeIf { it.isNotEmpty() }?.let { bot.put("avatar", it) }
+            }
+            val existingDiscrim = bot.optString("discriminator")
+            if ((existingDiscrim.isEmpty() || existingDiscrim == "null" || existingDiscrim == "0000") && user != null) {
+                bot.put("discriminator", String.format(Locale.ROOT, "%04d", user.discriminator))
+            }
+        }
         bot?.let { json.put("bot", it.put("username", BotLooks.nameOf(app, guildId))) }
         return json
     }

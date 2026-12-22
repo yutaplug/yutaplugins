@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import com.aliucord.PluginManager
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
@@ -40,7 +41,8 @@ import de.robv.android.xposed.XC_MethodHook
  * it soon after joining ([JoinQuestionsPage]), and when you try to talk before answering them ([ChatGate]).
  *
  * A channel you don't follow still shows while it's open, you're in its call, it mentions you, it's a favorite, or one
- * of its threads is in the list.
+ * of its threads is in the list. So do the channels you have no access to that the ShowHiddenChannels plugin adds: they
+ * can't be followed.
  */
 internal class OnboardingFix :
     Fix(
@@ -168,6 +170,7 @@ internal class OnboardingFix :
 
         val channels = HashSet<Long>()
         val categories = HashSet<Long>()
+        val noAccess = HashSet<Long>()
         // From all the channels, not the rows: a collapsed category has no rows but still shows.
         for (channel in all.values) {
             if (!ServerChannels.canSee(channel, permissions)) continue
@@ -184,6 +187,21 @@ internal class OnboardingFix :
             channels.add(parent.k())
             categories.add(parent.u())
         }
+        if (showsNoAccess()) {
+            for (channel in all.values) {
+                if (!ServerChannels.isListed(channel) || ServerChannels.canSee(channel, permissions)) continue
+                // Only those with a row: the plugin leaves some out, and collapsed categories have none.
+                channels.add(channel.k())
+                noAccess.add(channel.u())
+            }
+            for (item in items) {
+                // Without its rows, a collapsed category would be gone and couldn't be opened again.
+                if (item is ChannelListItemCategory && item.isCollapsed && item.channel.k() in noAccess) categories.add(item.channel.k())
+                val owner = ownerOf(item) ?: continue
+                val channel = all[owner] ?: continue
+                if (channel.u() in noAccess && !ServerChannels.canSee(channel, permissions)) categories.add(channel.u())
+            }
+        }
         return items.filter { item ->
             if (item is ChannelListItemCategory) {
                 item.channel.k() in categories || item.channel.k() in followedIds
@@ -193,6 +211,10 @@ internal class OnboardingFix :
             }
         }
     }
+
+    /** Whether X1nto's plugin is on, which lists the channels you have no access to. */
+    private fun showsNoAccess() =
+        PluginManager.plugins.containsKey("ShowHiddenChannels") && PluginManager.isPluginEnabled("ShowHiddenChannels")
 
     /** The channel a row belongs to, also for the people in a call; null for rows that aren't a channel's. */
     private fun ownerOf(item: ChannelListItem): Long? = when (item) {

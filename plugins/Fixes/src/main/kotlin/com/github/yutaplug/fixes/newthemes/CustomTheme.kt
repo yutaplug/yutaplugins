@@ -63,6 +63,7 @@ internal class CustomTheme(
             "colorBackgroundNestedFloating" to Source("primary_dark_630", "white"),
             "colorSurface" to Source("primary_dark_800", "white"),
             "colorPrimaryDark" to Source("primary_660", "primary_light_200", "primary_800"),
+            SPOILER_ATTR to Source("primary_700", "primary_300"),
             "colorInteractiveMuted" to Source("primary_dark_500", "primary_light_300"),
         )
 

@@ -49,7 +49,7 @@ class ForumTagFilterSheet : BottomSheet() {
         addView(all)
 
         addView(
-            TagChips.group(context, tags, picked) { id, on ->
+            TagChips.group(context, forumId, tags, picked) { id, on ->
                 if (!on) {
                     picked.remove(id)
                 } else if (picked.size >= MAX_TAGS) {

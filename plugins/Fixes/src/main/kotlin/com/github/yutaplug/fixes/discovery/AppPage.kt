@@ -1,23 +1,18 @@
 package com.github.yutaplug.fixes.discovery
 
 import android.graphics.Color
-import android.util.TypedValue
 import android.view.Gravity
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.fragments.SettingsPage
 import com.discord.utilities.images.MGImages
-import com.discord.utilities.view.text.SimpleDraweeSpanTextView
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
-import com.github.yutaplug.fixes.componentsv2.V2Views
 import com.github.yutaplug.fixes.updater.UpdaterUi
 import com.lytefast.flexinput.R
 
@@ -72,7 +67,7 @@ internal class AppPage(private val listed: ListedApp) : SettingsPage() {
             gravity = Gravity.CENTER
         }
         addView(status)
-        val about = aboutView()
+        val about = AppAbout.addTo(linearLayout, logger)
 
         Utils.threadPool.execute {
             val details = try {
@@ -90,15 +85,7 @@ internal class AppPage(private val listed: ListedApp) : SettingsPage() {
                     add.visibility = View.VISIBLE
                     add.setOnClickListener { ChannelListParts.activityOf(linearLayout.context)?.let { AppInstall.start(it, details) } }
                 }
-                if (about != null && details.about.isNotEmpty()) {
-                    try {
-                        about.setDraweeSpanStringBuilder(V2Views.markdown(about.context, details.about, 0L))
-                    } catch (e: Throwable) {
-                        logger.error("Couldn't show the description as Markdown", e)
-                        about.text = details.about
-                    }
-                    about.visibility = View.VISIBLE
-                }
+                if (about != null && details.about.isNotEmpty()) AppAbout.show(about, details.about, logger)
             }
         }
     }
@@ -106,27 +93,6 @@ internal class AppPage(private val listed: ListedApp) : SettingsPage() {
     override fun onDestroyView() {
         open = false
         super.onDestroyView()
-    }
-
-    /** The message text view (Markdown, links, emoji), for the description. */
-    private fun aboutView(): SimpleDraweeSpanTextView? = try {
-        val context = linearLayout.context
-        val holder = FrameLayout(context)
-        LayoutInflater.from(context).inflate(Utils.getResId("widget_chat_list_adapter_item_text", "layout"), holder, true)
-        val text = holder.findViewById<SimpleDraweeSpanTextView>(Utils.getResId("chat_list_adapter_item_text", "id"))
-        (text.parent as ViewGroup).removeView(text)
-        text.setPadding(0, 0, 0, 0)
-        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
-        text.visibility = View.GONE
-        linearLayout.addView(
-            text,
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-                .apply { topMargin = ThemeUi.dp(context, 20) },
-        )
-        text
-    } catch (e: Throwable) {
-        logger.error("Couldn't add the description", e)
-        null
     }
 
     private fun centered() =

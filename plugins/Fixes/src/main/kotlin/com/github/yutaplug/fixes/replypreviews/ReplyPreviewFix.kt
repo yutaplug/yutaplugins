@@ -6,10 +6,15 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.models.message.Message
 import com.discord.stores.StoreMessageReplies
+import com.discord.stores.StoreMessagesLoader
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
+import com.discord.widgets.chat.list.entries.NewMessagesEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.chatposition.ChatPlacement
+import de.robv.android.xposed.XC_MethodHook
 
 /**
  * The line above a reply says "Tap to see attachment" when the message replied to has nothing to quote. Discord only
@@ -19,7 +24,9 @@ import com.github.yutaplug.fixes.Fix
  * - a message that's only components (a Components v2 layout, a Checkpoint card, buttons with no text): on some
  *   versions of the app the line kept the text it had, empty or, in a reused row, another message's.
  *
- * The same hook fixes what tapping that line does ([ReplyTaps]).
+ * The same hook fixes what tapping that line does ([ReplyTaps]), and two more fix where the tap goes: the server tag in
+ * the line took taps meant for the line ([ReplyTaps.freeTag]), and jumping to the message right above the "New messages"
+ * divider went to the divider instead ([messageNotDivider]).
  *
  * Hooked on the public `onConfigure`, after Discord's own preview (its method is private, so ART can inline it).
  */
@@ -29,7 +36,8 @@ internal class ReplyPreviewFix :
         "Reply previews",
         "Replies to a GIF, an image or video link, or a forward of one say \"Tap to see attachment\" above them, like " +
             "replies to other attachments, instead of nothing. Tapping a reply to someone you blocked says so instead of " +
-            "jumping to a wrong message.",
+            "jumping to a wrong message. Tapping the server tag there jumps like the rest of the line, and tapping a reply " +
+            "to the message right above the \"New messages\" line jumps to it.",
     ) {
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
     private val noTextId by lazy { Utils.getResId("reply_quote_no_text_content_mobile", "string") }
@@ -42,8 +50,10 @@ internal class ReplyPreviewFix :
     }
 
     override fun start(context: Context) {
+        val configure = WidgetChatListAdapterItemMessage::class.java
+            .getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java)
         patcher.patch(
-            WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            configure,
             Hook { call ->
                 val entry = call.args[1] as? MessageEntry ?: return@Hook
                 val isReply = entry.message.type == REPLY && !entry.message.isInteraction
@@ -64,6 +74,39 @@ internal class ReplyPreviewFix :
                 }
             },
         )
+        // Aliucord makes the tag tappable again after each bind, in a hook that runs after the one above: after-hooks
+        // run from the lowest priority to the highest.
+        patcher.patch(
+            configure,
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    val message = (call.args[1] as? MessageEntry)?.message ?: return
+                    if (message.type == REPLY) ReplyTaps.freeTag((call.thisObject as WidgetChatListAdapterItemMessage).itemView)
+                }
+            },
+        )
+        // Private, but too long for ART to inline. Runs once per jump, and a few more times while messages load.
+        patcher.patch(
+            WidgetChatListAdapter.ScrollToWithHighlight::class.java.getDeclaredMethod("getNewMessageEntryIndex", List::class.java),
+            Hook { call -> messageNotDivider(call) },
+        )
+    }
+
+    /**
+     * The "New messages" divider has the id of the message above it, the last one read. Looking for the row to jump to,
+     * Discord takes the divider over a message with that id, also when the jump is to the message itself (a tapped
+     * reply, a link, a pin): the divider is only scrolled to, never highlighted, so with both already on screen nothing
+     * happened. A jump to the unread messages has no message id (0) and still goes to the divider.
+     */
+    private fun messageNotDivider(call: XC_MethodHook.MethodHookParam) {
+        val id = (call.thisObject as WidgetChatListAdapter.ScrollToWithHighlight).messageId
+        if (id <= StoreMessagesLoader.SCROLL_TO_LATEST) return
+        val found = call.result as? Int ?: return
+        @Suppress("UNCHECKED_CAST")
+        val entries = call.args[0] as List<ChatListEntry>
+        if (found < 0 || found >= entries.size || entries[found] !is NewMessagesEntry) return
+        val message = ChatPlacement.indexOfMessage(entries, id)
+        if (message >= 0) call.result = message
     }
 
     private fun missed(row: WidgetChatListAdapterItemMessage, replied: Message): Boolean {

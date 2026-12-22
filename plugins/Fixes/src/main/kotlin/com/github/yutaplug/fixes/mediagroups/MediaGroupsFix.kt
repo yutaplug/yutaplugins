@@ -23,7 +23,8 @@ import java.util.WeakHashMap
 /**
  * Media groups, like newer Discord: a message's images and videos are shown together as one grid instead of one under
  * another. Tapping one opens it with the others as thumbnails along the bottom, and you swipe between them. Spoilered
- * media stay covered in the grid (tap to reveal, like Discord's own) and in the thumbnails until seen.
+ * media stay covered in the grid (tap to reveal, like Discord's own) and in the thumbnails until seen. The grid can be
+ * turned off, which leaves the chat as it was and keeps the swiping.
  */
 internal class MediaGroupsFix :
     Fix(
@@ -32,6 +33,13 @@ internal class MediaGroupsFix :
         "Shows a message's images and videos together in a grid, like newer Discord. Opening one shows them all at " +
             "the bottom, and you can swipe between them. Works with spoilers.",
     ) {
+    private val gridOption = FixOption(
+        "mediaGroupsGrid",
+        "Show them in a grid",
+        "Turn it off to keep images and videos under each other, whole instead of cropped. Opening one still shows the " +
+            "others at the bottom, and you can swipe between them.",
+        true,
+    )
     private val closeOption = FixOption(
         "mediaGroupsSwipeClose",
         "Swipe up or down to close",
@@ -39,7 +47,7 @@ internal class MediaGroupsFix :
         true,
     )
 
-    override val fixOptions get() = listOf(closeOption)
+    override val fixOptions get() = listOf(gridOption, closeOption)
 
     override val alsoReplaces get() = listOf("GroupMedia", "MosaicFork", "SwipeMediaViewer")
 
@@ -47,6 +55,21 @@ internal class MediaGroupsFix :
     private val gridRows = WeakHashMap<ConstraintLayout, Boolean>()
 
     override fun start(context: Context) {
+        if (isOptionOn(gridOption)) patchGrid() else patchTaps()
+
+        patcher.patch(
+            WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
+            Hook { call ->
+                try {
+                    MediaViewer.attach(call.thisObject as WidgetMedia, call.args[0] as View, isOptionOn(closeOption))
+                } catch (e: Throwable) {
+                    logger.error("Couldn't add the media group to the viewer", e)
+                }
+            },
+        )
+    }
+
+    private fun patchGrid() {
         // Only the first media row of a message stays; it draws the whole group.
         val companion = ChatListEntry.Companion::class.java
         patcher.patch(
@@ -75,17 +98,35 @@ internal class MediaGroupsFix :
                 }
             },
         )
+    }
 
+    /** Without the grid: Discord's own media stay as they are, and tapping one opens it with the message's others. */
+    private fun patchTaps() {
+        val inlineId = Utils.getResId("chat_list_item_attachment_inline_media", "id")
         patcher.patch(
-            WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
+            WidgetChatListAdapterItemAttachment::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
             Hook { call ->
-                try {
-                    MediaViewer.attach(call.thisObject as WidgetMedia, call.args[0] as View, isOptionOn(closeOption))
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add the media group to the viewer", e)
+                val entry = call.args[1] as? AttachmentEntry ?: return@Hook
+                // Discord sets its own listener again for each message, so a lone one needs nothing.
+                if ((entry.message.attachments?.size ?: 0) < 2) return@Hook
+                val inline = (call.thisObject as WidgetChatListAdapterItemAttachment).itemView.findViewById<View>(inlineId)
+                // Shown as a file card.
+                if (inline == null || inline.visibility != View.VISIBLE) return@Hook
+                inline.setOnClickListener { view ->
+                    val media = MediaGrid.mediaOf(entry.message)
+                    val url = entry.attachment.f()
+                    openGroup(view.context, entry, media, media.indexOfFirst { it.attachment.f() == url })
                 }
             },
         )
+    }
+
+    /** Opens [media]'s item at [position], with the spoilers seen in the chat uncovered. */
+    private fun openGroup(context: Context, entry: AttachmentEntry, media: List<MediaItem>, position: Int) {
+        if (position < 0) return
+        val revealed = HashSet<Int>()
+        for (item in media) if (!MediaGrid.isHidden(item, entry.messageState)) revealed.add(item.embedIndex)
+        MediaViewer.open(context, entry.message.id, media, revealed, position)
     }
 
     /**
@@ -177,9 +218,7 @@ internal class MediaGroupsFix :
                 if (MediaGrid.isHidden(item, state)) {
                     StoreStream.getMessageState().revealSpoilerEmbed(messageId, item.embedIndex)
                 } else {
-                    val revealed = HashSet<Int>()
-                    for (other in media) if (!MediaGrid.isHidden(other, state)) revealed.add(other.embedIndex)
-                    MediaViewer.open(layout.context, messageId, media, revealed, position)
+                    openGroup(layout.context, entry, media, position)
                 }
             },
             // Holding the grid opens the message's menu, like holding Discord's own media.
@@ -191,8 +230,5 @@ internal class MediaGroupsFix :
             params.height = height
             grid.layoutParams = params
         }
-    }
-
-    private companion object {
     }
 }

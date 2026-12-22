@@ -22,6 +22,8 @@ import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.logs.ImageLoadLog
+import com.github.yutaplug.fixes.mediadownload.DownloadButton
+import com.github.yutaplug.fixes.mediadownload.MediaKind
 import b.f.g.e.s as CenterCrop
 
 /** A message's media, in the message's order, with what the grid and the viewer need about each. */
@@ -35,13 +37,13 @@ internal object MediaGrid {
     /** The grid view's tag, for fixes that look for it in an attachment's row (Highlighting). */
     const val TAG = "fixesMediaGrid"
 
-    /** The images and videos Discord would show inline (they need their size), with their spoiler index (1-based). */
+    /** The images and videos Discord would show inline (they need their size), with their spoiler index (from 0, as Discord counts). */
     fun mediaOf(message: Message): List<MediaItem> {
         val attachments = message.attachments ?: return emptyList()
         val media = ArrayList<MediaItem>()
-        var position = 0
+        var next = 0
         for (attachment in attachments) {
-            position++
+            val position = next++
             val type = attachment.e()
             if (type != MessageAttachmentType.IMAGE && type != MessageAttachmentType.VIDEO) continue
             if ((attachment.g() ?: 0) <= 0 || (attachment.b() ?: 0) <= 0) continue
@@ -172,6 +174,11 @@ internal object MediaGrid {
         if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))
         // Discord's own spoiler cover from the attachment row: its background and SPOILER label.
         if (hidden) spoilerCover(context)?.let { tile.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
+
+        if (!hidden) {
+            val name = item.attachment.a()
+            DownloadButton.show(tile, MediaKind.ofFile(name, item.isVideo), item.attachment.f(), name, w, h)
+        }
 
         tile.setOnClickListener { onTap(index) }
         tile.setOnLongClickListener {

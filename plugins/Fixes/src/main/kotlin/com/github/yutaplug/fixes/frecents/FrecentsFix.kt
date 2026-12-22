@@ -165,7 +165,7 @@ internal class FrecentsFix :
             WidgetMedia::class.java.getDeclaredMethod("onViewBoundOrOnResume"),
             Hook { call ->
                 try {
-                    GifStar.add(call.thisObject as WidgetMedia, resources, isOptionOn(anyMediaOption))
+                    GifStar.add(call.thisObject as WidgetMedia, resources, isOptionOn(anyMediaOption), plugin.hasNewIcons())
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the favorite star to the media viewer", e)
                 }

@@ -8,6 +8,7 @@ import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
 import android.text.TextPaint
+import android.text.style.AbsoluteSizeSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.widget.TextView
@@ -59,6 +60,9 @@ internal object NamePainter {
     /** Measures names for gradients; main thread only, like every caller. */
     private val measure = TextPaint()
 
+    /** See [paintAt]; main thread only too. */
+    private val sized = TextPaint()
+
     fun paint(view: TextView, look: NameLook?) {
         val text = view.text ?: return
         val stripped = stripped(text)
@@ -81,8 +85,9 @@ internal object NamePainter {
         val text = SpannableString(stripped(view.text ?: return))
         view.setTag(tagKey, NameParts(parts))
         for (part in parts) {
-            val font = fontOf(view, part.look) ?: continue
-            if (part.end <= text.length) text.setSpan(StyleSpan(font), part.start, part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            if (part.end > text.length) continue
+            val font = fontOf(view, part.look, paintAt(view, text, part.start)) ?: continue
+            text.setSpan(StyleSpan(font), part.start, part.end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         view.setText(text, TextView.BufferType.SPANNABLE)
     }
@@ -109,16 +114,28 @@ internal object NamePainter {
         return copy
     }
 
+    /**
+     * [view]'s paint at the size its text is really drawn at from [start] on. A profile's name has its size as a span,
+     * which wins over the view's own: that one is smaller with a plugin like BetterFontScale or a small font scale, and
+     * lines made for it are squashed into each other. Shared, so only good until the next call.
+     */
+    private fun paintAt(view: TextView, text: Spanned, start: Int): TextPaint {
+        sized.set(view.paint)
+        for (span in text.getSpans(start, start + 1, AbsoluteSizeSpan::class.java)) span.updateMeasureState(sized)
+        return sized
+    }
+
     /** The look's font for [view], or null when it has none or it's still downloading ([repaint] follows then). */
-    private fun fontOf(view: TextView, look: NameLook): FontFit? {
+    private fun fontOf(view: TextView, look: NameLook, paint: TextPaint): FontFit? {
         val face = (if (look.fontId != 0 && StyleFonts.has(look.fontId)) StyleFonts.get(look.fontId, view) else null) ?: return null
-        return FontFit(face, StyleFonts.letterSpacing(look.fontId), StyleFonts.sizeScale(look.fontId), view.paint.fontMetricsInt)
+        return FontFit(face, StyleFonts.letterSpacing(look.fontId), StyleFonts.sizeScale(look.fontId), paint.fontMetricsInt)
     }
 
     private fun styled(view: TextView, text: CharSequence, look: NameLook): CharSequence {
         val result = SpannableString(text)
         if (result.isEmpty()) return result
-        val font = fontOf(view, look)
+        val paint = paintAt(view, result, 0)
+        val font = fontOf(view, look, paint)
         val colors = look.colors
         if (colors.isEmpty()) {
             // Only a font: Discord's color stays.
@@ -137,17 +154,17 @@ internal object NamePainter {
             }
             return result
         }
-        result.setSpan(effectSpan(view, result, look, font), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        result.setSpan(effectSpan(view, paint, result, look, font), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return result
     }
 
-    private fun effectSpan(view: TextView, text: CharSequence, look: NameLook, font: FontFit?): StyleSpan {
+    private fun effectSpan(view: TextView, paint: TextPaint, text: CharSequence, look: NameLook, font: FontFit?): StyleSpan {
         val colors = look.colors
-        val size = view.textSize
-        measure.set(view.paint)
+        val size = paint.textSize
+        measure.set(paint)
         font?.applyTo(measure)
         val width = Math.max(1f, measure.measureText(text, 0, text.length))
-        val height = Math.max(1f, view.lineHeight.toFloat())
+        val height = Math.max(1f, view.lineHeight * size / view.textSize)
         val density = view.resources.displayMetrics.density
         val span = StyleSpan(font, Color.WHITE)
         when (look.effect) {
@@ -189,7 +206,8 @@ internal object NamePainter {
 
     /**
      * A style font as Discord draws it: its letter spacing, its size relative to the text ([scale]: some of Discord's
-     * copies are drawn smaller than the public files), and the line height of the view's own font ([line]). Discord
+     * copies are drawn smaller than the public files), and the line height of the view's own font at the text's
+     * size ([line]). Discord
      * gives every style font gg sans's ascent and descent, so a styled name takes no more height than a plain one;
      * the public files keep their own, some much taller, which pushed what's under the name down.
      */
