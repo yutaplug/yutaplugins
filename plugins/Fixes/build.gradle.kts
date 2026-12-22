@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.37"
+version = "1.2.38"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.38
+        * Fixes' settings: "Remove all replaced plugins" has its buttons again when you have many of those plugins. The list of names pushed them off the screen, and now it scrolls
+
         # 1.2.37
         * New in Layout, Modern layout: gives parts of the app the look of newer Discord, each with its own switch. It's experimental for now. Modern channel list is there now too, and keeps your settings
         * New in Modern layout, Modern message menu: the options in the menu from holding a message are on rounded cards, with the ones that delete or report in red at the bottom, and bigger emojis to react with. With "React to messages" on in Tap tap, it also shows the emoji a double tap reacts with, and tapping that picks another one. It works with options from Fixes and other plugins, and with Message menu: sort the options there while it's on, and the cards follow your order

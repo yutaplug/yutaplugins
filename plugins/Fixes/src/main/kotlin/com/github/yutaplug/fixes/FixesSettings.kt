@@ -398,6 +398,13 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     redraw()
                 }
                 .show(parentFragmentManager, "FixesRemoveReplaced")
+            // A long list of names would push the buttons off the screen.
+            try {
+                parentFragmentManager.executePendingTransactions()
+                ReplacePluginsDialog.makeBodyScroll(dialog)
+            } catch (error: Throwable) {
+                com.aliucord.Logger("Fixes").error("Could not make the plugin list scroll", error)
+            }
         }
         remove.visibility = if (plugin.installedReplaced().isEmpty()) View.GONE else View.VISIBLE
         replacedControls.addView(remove)
@@ -415,7 +422,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         val disabled = installed.filter { it !in enabled }
         if (disabled.isNotEmpty()) {
             val one = disabled.size == 1
-            text.append("\n\n${names(disabled)} ${if (one) "is" else "are"} disabled, so ")
+            // The first line already names them all when every one is disabled.
+            val which = if (enabled.isNotEmpty()) names(disabled) else if (one) "It" else "They"
+            text.append("\n\n$which ${if (one) "is" else "are"} disabled, so ")
                 .append(if (one) "the option replacing it stays as it is." else "the options replacing them stay as they are.")
         }
         return text.toString()
