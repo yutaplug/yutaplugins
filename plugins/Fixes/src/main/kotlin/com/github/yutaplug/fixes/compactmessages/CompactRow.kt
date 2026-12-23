@@ -35,13 +35,17 @@ import com.github.yutaplug.fixes.forwardlook.ForwardLook
  *
  * Kept as the row's tag and layout listener, so it's freed with the row.
  */
-internal class CompactRow private constructor(private val row: ConstraintLayout, private val showAvatars: Boolean) :
-    View.OnLayoutChangeListener {
+internal class CompactRow private constructor(
+    private val row: ConstraintLayout,
+    private val showAvatars: Boolean,
+    private val showRoleIcons: Boolean,
+) : View.OnLayoutChangeListener {
     private val header = row.findViewById<ConstraintLayout>(headerId)
     private val name = row.findViewById<TextView>(nameId)
     private val text = row.findViewById<TextView>(textId)
     private val time = row.findViewById<TextView>(timeId)
     private val avatar = row.findViewById<View>(avatarId)
+    private val roleIcon: View? = row.findViewById(roleIconId)
 
     /** The picture's frame, which Aliucord's Decorations adds on top of it. */
     private val decoration = findDecoration()
@@ -157,8 +161,12 @@ internal class CompactRow private constructor(private val row: ConstraintLayout,
     // endregion
 
     /** After everything else filled the row in. [listWidth] is 0 when the list isn't laid out yet. */
-    fun show(message: Message, listWidth: Int) {
+    fun show(message: Message, hasTime: Boolean, listWidth: Int) {
         CompactTime.show(time, message)
+        // Never gone: the bar of a thread starts under it.
+        time.visibility = if (hasTime) View.VISIBLE else View.INVISIBLE
+        // Discord shows it again for each message whose author has one.
+        if (!showRoleIcons) roleIcon?.visibility = View.GONE
         // Shown again by Aliucord for each message whose author has one.
         if (!showAvatars) decoration?.visibility = View.GONE
 
@@ -312,6 +320,7 @@ internal class CompactRow private constructor(private val row: ConstraintLayout,
         private val textId by lazy { Utils.getResId("chat_list_adapter_item_text", "id") }
         private val timeId by lazy { Utils.getResId("chat_list_adapter_item_text_timestamp", "id") }
         private val avatarId by lazy { Utils.getResId("chat_list_adapter_item_text_avatar", "id") }
+        private val roleIconId by lazy { Utils.getResId("chat_list_adapter_item_text_role_icon", "id") }
         private val spineId by lazy { Utils.getResId("chat_list_adapter_item_thread_embed_spine", "id") }
         private val replyId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
         private val replyAvatarId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator_avatar", "id") }
@@ -321,10 +330,10 @@ internal class CompactRow private constructor(private val row: ConstraintLayout,
 
         fun of(row: View): CompactRow? = if (tagKey == 0) null else row.getTag(tagKey) as? CompactRow
 
-        fun make(row: ConstraintLayout, showAvatars: Boolean) {
+        fun make(row: ConstraintLayout, showAvatars: Boolean, showRoleIcons: Boolean) {
             if (tagKey == 0) return
             for (id in intArrayOf(headerId, nameId, textId, timeId, avatarId)) if (row.findViewById<View>(id) == null) return
-            val compact = CompactRow(row, showAvatars)
+            val compact = CompactRow(row, showAvatars, showRoleIcons)
             compact.convert()
             row.setTag(tagKey, compact)
             row.addOnLayoutChangeListener(compact)

@@ -92,7 +92,7 @@ internal class FavoriteChannelsFix :
         "Close button on categories",
         "Shows an X on the Favorites and Pinned categories at the top of a server, to hide them there. Off, you can " +
             "still hide or show them with Show Favorites in the server's sheet (tap the server's name).",
-        true,
+        false,
     )
 
     private val deviceOption = FixOption(

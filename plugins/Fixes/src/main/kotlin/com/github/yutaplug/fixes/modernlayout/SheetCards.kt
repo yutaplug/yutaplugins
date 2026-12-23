@@ -13,7 +13,7 @@ import com.discord.app.AppBottomSheet
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.messagemenu.MenuFix
-import com.github.yutaplug.fixes.messagemenu.MenuOrder
+import com.github.yutaplug.fixes.messagemenu.MenuIcons
 import com.github.yutaplug.fixes.messagemenu.MenuRows
 import de.robv.android.xposed.XC_MethodHook
 import java.lang.reflect.Method
@@ -70,7 +70,7 @@ internal abstract class SheetCards<Model>(
         var top = 0
         var i = 0
         var before: Row? = null
-        // The user's own order, which the rows are in already.
+        // The user's own order, which the rows are in already, and their cards.
         val layout = menuFix?.takeIf { it.started && it.layout.isChanged }?.layout
         while (i < list.childCount) {
             val view = list.getChildAt(i++)
@@ -80,26 +80,21 @@ internal abstract class SheetCards<Model>(
             }
             val key = rows.keyOf(view)
             // One without any text stays under the row above it.
-            val place = when {
-                key == null -> before?.place ?: 0
-                layout == null -> rows.cards.placeOf(key)
-                else -> rows.cards.cardOf(key)
-            }
-            before = Row(view, key, place)
+            before = Row(view, key, if (key == null) before?.place ?: 0 else rows.cards.placeOf(key))
             found.add(before)
         }
-        // An order made without the cards is only kept within each of them.
-        val order = if (layout != null && layout.isForCards) found else found.sortedBy { it.place }
+        val order = if (layout != null) found else found.sortedBy { it.place }
         if (order != found) {
             for (row in found) list.removeView(row.view)
             for ((at, row) in order.withIndex()) list.addView(row.view, Math.min(top + at, list.childCount))
         }
-        draw(order.filter { it.key != null && it.view.visibility == View.VISIBLE })
+        val shown = order.filter { it.key != null && it.view.visibility == View.VISIBLE }
+        val chosen = layout?.allCards()
+        draw(shown, shown.map { if (chosen == null) rows.cards.cardOf(it.key!!) else chosen[it.key!!] ?: MORE_CARD })
         menuFix?.takeIf { it.started }?.rowsMoved(list)
     }
 
-    private fun draw(shown: List<Row>) {
-        val cards = MenuOrder.cardsOf(shown.map { rows.cards.cardOf(it.key!!) })
+    private fun draw(shown: List<Row>, cards: List<Int>) {
         var i = 0
         while (i < shown.size) {
             val row = shown[i]
@@ -139,7 +134,7 @@ internal abstract class SheetCards<Model>(
         changed.add(undo)
         row.compoundDrawablePadding = ThemeUi.dp(context, ICON_GAP)
         val shown = iconsOf(row)
-        val icon = newerIcon(row, key) ?: copyOf(shown[0])
+        val icon = newerIcon(row, key) ?: copyOf(shown[0])?.let { MenuIcons.solid(it, context) }
         newerText(row, key)?.let { row.text = it }
 
         val end = if (opensMore(key)) arrow() ?: shown[2] else shown[2]
@@ -210,6 +205,9 @@ internal abstract class SheetCards<Model>(
         const val SIDE = 16
         private const val ICON = 24
         private const val ICON_GAP = 16
+
+        /** Show more, which is on a card of its own. */
+        private const val MORE_CARD = -1
 
         /** A tag key has to be a resource id: this one names a view on an unrelated screen (the Nitro page). */
         private val tagKey by lazy { Utils.getResId("view_premium_marketing_marketing_title", "id") }

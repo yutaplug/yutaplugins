@@ -1,16 +1,12 @@
 package com.github.yutaplug.fixes.messagemenu
 
 import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.Canvas
-import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.view.View
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Logger
 import com.aliucord.PluginManager
-import com.aliucord.Utils
 import com.github.yutaplug.fixes.Fixes
 import org.json.JSONArray
 import org.json.JSONObject
@@ -31,8 +27,7 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
     /** Every row the menu has shown and its text, in the menu's own order. */
     private val known = LinkedHashMap<String, String>()
 
-    /** The icons of rows seen since the app started, for the page. Only their shared state, which holds no screen. */
-    private val icons = HashMap<String, Drawable.ConstantState>()
+    private val icons = MenuIcons(plugin, menu)
 
     /** Rows the menu showed since the app started or a plugin went away. */
     private val seen = HashSet<String>()
@@ -52,7 +47,7 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
 
     /**
      * Whether the order was made while the menu was on newer Discord's cards. It's then exactly what the user wants
-     * there too; an older one, made without them, is only kept within each card.
+     * there too, with a divider between two cards; an older one, made without them, is only kept within each card.
      */
     var isForCards = false
         private set
@@ -80,6 +75,10 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
             isForCards = saved.optBoolean("cards")
             for (key in keys(saved, "more")) places[key] = Place.MORE
             for (key in keys(saved, "hidden")) places[key] = Place.HIDDEN
+            // Saved before there were dividers: the cards were worked out from the rows.
+            if (isForCards && !saved.optBoolean("dividers")) {
+                order = divide(order) { part -> MenuOrder.cardsOf(part.map { menu.cards.cardOf(it) }) }
+            }
         } catch (e: Throwable) {
             Logger("Fixes").error("Couldn't read the saved ${menu.settingsKey}", e)
         }
@@ -104,28 +103,57 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
     /** Whether the user changed anything: otherwise the menu is left alone. */
     val isChanged: Boolean get() = order.isNotEmpty()
 
+    /** Whether the menu is on cards now, which dividers split it into. */
+    val isOnCards: Boolean get() = cards != null
+
+    /** The user's order with the rows of [shown] it doesn't have, and on cards with the dividers between them. */
     fun orderFor(shown: List<String>): List<String> {
-        val cards = if (isForCards) cards else null
+        val cards = cards
         // A row the order doesn't have yet goes under the one that's above it in the menu, which is on cards now.
-        val rows = if (cards == null) shown else shown.sortedBy { cards.placeOf(it) }
-        return MenuOrder.merge(order, rows) { placeOf(it) == Place.MENU }
+        // Worked out from all the rows there, so that it is on the same card whichever others are shown.
+        val there = if (cards == null) shown else MenuOrder.merge(ArrayList(known.keys), shown)
+        val rows = if (cards == null || !isForCards) there else there.sortedBy { cards.placeOf(it) }
+        val all = MenuOrder.merge(order, rows) { placeOf(it) == Place.MENU }
+        if (cards == null) return all
+        if (isForCards) return Place.values().flatMap { place -> all.filter { placeOf(it) == place } }
+        // An order made without the cards is only kept within each of them.
+        return divide(all.sortedBy { if (isChanged) cards.cardOf(it) else cards.placeOf(it) }) { part -> part.map { cards.cardOf(it) } }
     }
 
-    /** Every row there can be now, in the page's order. */
+    /** [rows] by place, with a divider between those on different cards ([cardsOf] a place's rows). */
+    private fun divide(rows: List<String>, cardsOf: (List<String>) -> List<Int>): List<String> {
+        val all = ArrayList<String>()
+        var dividers = 0
+        for (place in Place.values()) {
+            val part = rows.filter { placeOf(it) == place }
+            val on = if (place == Place.HIDDEN) null else cardsOf(part)
+            var i = 0
+            while (i < part.size) {
+                if (on != null && i > 0 && on[i] != on[i - 1]) {
+                    val divider = MenuOrder.DIVIDER + dividers++
+                    places[divider] = place
+                    all.add(divider)
+                }
+                all.add(part[i++])
+            }
+        }
+        return all
+    }
+
+    /** The card of every row the menu has shown, whichever are shown now. */
+    fun allCards(): Map<String, Int> = MenuOrder.numberCards(orderFor(emptyList())) { placeOf(it).ordinal }
+
+    /** Every row there can be now, in the page's order, with the dividers when the menu is on cards. */
     fun allRows(): List<String> {
         checkPlugins()
         val added = ArrayList<String>()
         for (row in menu.rows) if (isAdded(row)) added.add(row.key)
         val all = MenuOrder.merge(ArrayList(known.keys), added)
         val here = HashSet(added)
-        val listed = orderFor(all).filter { it in here || (known.containsKey(it) && isOthers(it) && it !in unsure) }
-        val cards = cards
-        return if (cards == null || (isChanged && isForCards)) {
-            listed
-        } else {
-            // The way the cards show them.
-            listed.sortedBy { if (isChanged) cards.cardOf(it) else cards.placeOf(it) }
+        val listed = orderFor(all).filter {
+            if (MenuOrder.isDivider(it)) isOnCards else it in here || (known.containsKey(it) && isOthers(it) && it !in unsure)
         }
+        return MenuOrder.withoutSpareDividers(listed) { placeOf(it).ordinal }
     }
 
     /** Whether [key] is a row of a plugin that isn't in [MenuRows.rows], or one in there that another plugin was seen adding. */
@@ -159,50 +187,28 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
     }
 
     fun labelOf(key: String, context: Context): String {
-        menu.otherLabel(key, plugin)?.let { return context.getString(Utils.getResId(it, "string")) }
+        menu.otherLabel(key, plugin)?.let { return context.getString(idOf(it, "string", context)) }
         val shown = known[key]
         if (!shown.isNullOrEmpty()) return shown
         if (key.startsWith(MenuRows.TEXT_KEY)) return key.substring(MenuRows.TEXT_KEY.length)
         val name = menu.row(key)?.label ?: return key
-        val text = Utils.getResId(name, "string")
+        val text = idOf(name, "string", context)
         return if (text == 0) name else context.getString(text)
     }
 
-    /** The row's icon, or null for a plugin's row the menu hasn't shown since the app started. */
-    fun iconOf(key: String, context: Context): Drawable? = findIcon(key, context)?.let { solid(it, context) }
+    /** Not Utils.getResId: some of these names are ids or theme attributes too, and it mixes the two up. */
+    private fun idOf(name: String, type: String, context: Context) = context.resources.getIdentifier(name, type, "com.discord")
 
-    /**
-     * [icon] without the see-through look many of Discord's have (60%): the page tints them all in one color, which
-     * would come out fainter on those.
-     */
-    private fun solid(icon: Drawable, context: Context): Drawable {
-        val width = icon.intrinsicWidth
-        val height = icon.intrinsicHeight
-        if (width <= 0 || height <= 0) return icon
-        val picture = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        icon.setBounds(0, 0, width, height)
-        icon.draw(Canvas(picture))
-        val pixels = IntArray(width * height)
-        picture.getPixels(pixels, 0, width, 0, 0, width, height)
-        var most = 0
-        for (pixel in pixels) most = Math.max(most, pixel ushr 24)
-        if (most == 0 || most == 255) return icon
-        var i = 0
-        while (i < pixels.size) {
-            val pixel = pixels[i]
-            pixels[i++] = ((pixel ushr 24) * 255 / most shl 24) or (pixel and 0xFFFFFF)
-        }
-        picture.setPixels(pixels, 0, width, 0, 0, width, height)
-        return BitmapDrawable(context.resources, picture)
-    }
+    /** The row's icon, or null for a plugin's row that has none. The page tints them all in one color. */
+    fun iconOf(key: String, context: Context): Drawable? = findIcon(key, context)?.let { MenuIcons.solid(it, context) }
 
     private fun findIcon(key: String, context: Context): Drawable? {
-        icons[key]?.let { return it.newDrawable(context.resources).mutate() }
+        icons.of(key, context)?.let { return it }
         val row = menu.row(key) ?: return null
         val own = plugin.resources
         val ownIcon = own?.getIdentifier(row.icon, "drawable", "com.github.yutaplug.fixes") ?: 0
         if (own != null && ownIcon != 0) return ResourcesCompat.getDrawable(own, ownIcon, null)?.mutate()
-        val id = Utils.getResId(menu.otherIcon(key, plugin) ?: row.icon, "drawable")
+        val id = idOf(menu.otherIcon(key, plugin) ?: row.icon, "drawable", context)
         val icon = (if (id == 0) null else ContextCompat.getDrawable(context, id)?.mutate()) ?: return null
         return menu.shownIcon(row, icon)
     }
@@ -225,7 +231,7 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
             val label = menu.listedText(key, text)
             labels[key] = label
             shown.add(key)
-            text.compoundDrawablesRelative[0]?.constantState?.let { icons[key] = it }
+            icons.note(key, row)
             if (known[key] != label) changed = true
         }
         seen.addAll(shown)
@@ -239,7 +245,7 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
             all = all.filter { labels.containsKey(it) || it in placed || !it.startsWith(MenuRows.TEXT_KEY) }
         }
         remember(all, labels)
-        for (key in ArrayList(icons.keys)) if (!known.containsKey(key)) icons.remove(key)
+        icons.keepOnly(known.keys)
         val saved = JSONArray()
         for ((key, label) in known) saved.put(JSONArray().put(key).put(label))
         settings.setString(knownRows, saved.toString())
@@ -248,9 +254,12 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
     /** Saves the page's rows, in order, each with its place. */
     fun save(rows: List<Pair<String, Place>>) {
         // Rows that aren't listed now keep the place they had, for when they're back.
-        order = MenuOrder.merge(rows.map { it.first }, order)
-        for ((key, place) in rows) places[key] = place
-        isForCards = cards != null
+        // The page has every divider while the menu is on cards, and otherwise none. One among the hidden rows is gone.
+        val before = if (isOnCards) order.filter { !MenuOrder.isDivider(it) } else order
+        val listed = rows.filter { !MenuOrder.isDivider(it.first) || it.second != Place.HIDDEN }
+        order = MenuOrder.merge(listed.map { it.first }, before)
+        for ((key, place) in listed) places[key] = place
+        if (isOnCards) isForCards = true
         val all = JSONArray()
         val more = JSONArray()
         val hidden = JSONArray()
@@ -259,7 +268,7 @@ internal class MenuLayout(private val plugin: Fixes, val menu: MenuRows) {
             val place = placeOf(key)
             if (place != Place.MENU) (if (place == Place.MORE) more else hidden).put(key)
         }
-        val saved = JSONObject().put("order", all).put("more", more).put("hidden", hidden).put("cards", isForCards)
+        val saved = JSONObject().put("order", all).put("more", more).put("hidden", hidden).put("cards", isForCards).put("dividers", isForCards)
         settings.setString(savedLayout, saved.toString())
     }
 

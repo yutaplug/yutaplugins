@@ -34,6 +34,21 @@ class MediaLinksTest {
     }
 
     @Test
+    fun sendingPlainLinks() {
+        fun plain(text: String) = MediaLinks.emojisToLinks(text, plain = true) { _, _ -> true }
+        val cat = "<:cat:859801776232202280>"
+        val wave = "<a:wave:392938283556143104>"
+        assertEquals(still, plain(cat))
+        assertEquals("hi $still there", plain("hi $cat there"))
+        // Nothing may touch a link, or it becomes a part of it.
+        assertEquals("hi $still $moving !", plain("hi$cat$wave!"))
+        assertEquals("|| $still ||", plain("||$cat||"))
+        assertEquals("$still\n$moving", plain("$cat\n$wave"))
+        assertEquals("hi $cat $wave !", read(plain("hi$cat$wave!")))
+        assertEquals("|| $cat ||", read(plain("||$cat||")))
+    }
+
+    @Test
     fun reading() {
         assertEquals("<:cat:859801776232202280>", read(still))
         assertEquals("hi <:cat:859801776232202280> <a:wave:392938283556143104>!", read("hi [cat]($still) [wave]($moving)!"))

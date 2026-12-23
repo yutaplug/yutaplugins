@@ -9,6 +9,42 @@ internal enum class Place(val title: String, val action: String) {
 
 /** The order of the menu's rows, without any views. */
 internal object MenuOrder {
+    /** What a divider's key starts with: one between two rows starts a new card. */
+    const val DIVIDER = "divider:"
+
+    fun isDivider(key: String) = key.startsWith(DIVIDER)
+
+    /** The number of each row's card in [order]: a new one starts at every divider and in another [placeOf]. */
+    fun numberCards(order: List<String>, placeOf: (String) -> Int): Map<String, Int> {
+        val cards = HashMap<String, Int>()
+        var card = 0
+        var before = -1
+        for (key in order) {
+            val place = placeOf(key)
+            if (isDivider(key) || place != before) card++
+            before = place
+            if (!isDivider(key)) cards[key] = card
+        }
+        return cards
+    }
+
+    /** [rows] without dividers that have no row above or under them in their [placeOf]. */
+    fun withoutSpareDividers(rows: List<String>, placeOf: (String) -> Int): List<String> {
+        val kept = ArrayList<String>(rows.size)
+        var divider: String? = null
+        for (key in rows) {
+            if (isDivider(key)) {
+                divider = key
+                continue
+            }
+            val above = kept.lastOrNull()
+            if (divider != null && above != null && placeOf(above) == placeOf(key) && placeOf(divider) == placeOf(key)) kept.add(divider)
+            divider = null
+            kept.add(key)
+        }
+        return kept
+    }
+
     /**
      * [saved] with the rows of [shown] it doesn't have yet, each right after the row above it in the menu: a row a
      * plugin adds later stays where the plugin put it. Rows that aren't [inMenu] don't count as the row above: one
@@ -42,7 +78,7 @@ internal object MenuOrder {
     }
 
     /**
-     * The card to show each of a menu's rows on, given the cards they belong to ([own], from the top) in the user's
+     * The card each of a menu's rows was on before there were dividers, given the cards they belong to ([own], from the top) in the user's
      * order. As many rows as possible stay on their own card, with the cards in their usual order; a row moved away from
      * its card is on the one it was put in, so an order never splits a card in two.
      */

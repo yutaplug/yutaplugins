@@ -63,9 +63,16 @@ internal object MediaLinks {
     /**
      * [text] with the emojis that [check] picks as links. A message that's only one emoji becomes the bare link, which
      * Discord hides behind the picture; between text it's a link with the emoji's name,
-     * or with [invisible] one with text that can't be seen.
+     * or with [invisible] one with text that can't be seen. With [plain] it's the bare link there too, with spaces
+     * around it, as Discord would take what's right after it as a part of it.
      */
-    fun emojisToLinks(text: String, size: Int = EMOJI_SIZE, invisible: Boolean = false, check: EmojiCheck): String {
+    fun emojisToLinks(
+        text: String,
+        size: Int = EMOJI_SIZE,
+        invisible: Boolean = false,
+        plain: Boolean = false,
+        check: EmojiCheck,
+    ): String {
         if (!text.contains(":") || !text.contains("<")) return text
         val found = emojiTag.matcher(text)
         val only = text.trim()
@@ -79,8 +86,14 @@ internal object MediaLinks {
             val link = emojiLink(id, name, animated, size)
             if (found.group() == only) return link
             out.append(text, from, found.start())
-                .append('[').append(if (invisible) INVISIBLE else name).append("](").append(link).append(')')
             from = found.end()
+            if (plain) {
+                if (out.isNotEmpty() && !Character.isWhitespace(out[out.length - 1])) out.append(' ')
+                out.append(link)
+                if (from < text.length && !Character.isWhitespace(text[from])) out.append(' ')
+            } else {
+                out.append('[').append(if (invisible) INVISIBLE else name).append("](").append(link).append(')')
+            }
         }
         return if (from == 0) text else out.append(text, from, text.length).toString()
     }

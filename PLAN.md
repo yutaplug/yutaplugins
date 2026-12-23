@@ -23,15 +23,21 @@ Already built and released.
 - [ ] **Floating camera window** (my_ai; `voice/FloatingCamera`, `voice/FloatingVideo`): a test in a real call, both over other apps and only inside Discord.
 - [ ] **Voice changer sheet** (`voice/VoiceChangerSheet`): a look at it.
 - [ ] **Custom emojis in your status** (`customstatus/StatusEmojiFix`): toxy to confirm it works.
-- [ ] **Compact messages** (`compactmessages/`, replaces `IRC`): a look at it, with forwards, replies, long names, emojis and system messages, and with profile pictures on and off.
+- [ ] **Compact messages** (`compactmessages/`, replaces `IRC`): a look at it, with forwards, replies, long names, emojis and system messages, with profile pictures and role icons on and off, and with only the first message in a row showing the time.
 - [ ] **Modern layout** (`modernlayout/`, `channelmenu/`): a look at Modern channel menu on channels, categories and DMs, sorting it and the message menu with the modern look on and off, and Unfollow Channel Category in a server with onboarding.
-- [ ] **Fake Nitro** (`fakenitro/`): how fake emojis (several, animated, invisible link text) and stickers (animated and GIF) look to someone on normal Discord, also on a phone, and signing in to Decor and picking a decoration.
+- [ ] **Fake Nitro** (`fakenitro/`): how fake emojis (several, animated, invisible link text, plain links) and stickers (animated and GIF) look to someone on normal Discord, also on a phone, and signing in to Decor and picking a decoration.
 - [ ] **Emoji menu** (`emojimenu/EmojiMenuFix`): whether tapping an emoji opens its menu right away now.
 - [ ] **Navigation bar color** (`navigationbar/NavigationBarFix`): Xyness to confirm the bar is black with an AMOLED theme and the buttons are easy to see.
 - [ ] **Reaction width** (`reactionwidth/ReactionWidthFix`, suggestion 216, Eragon): whether reactions with small numbers are narrow everywhere now, and still slide when the number changes.
 - [ ] **Settings search** (`settingssearch/`, asked by Xyness): a look at the box in both themes, and that results open the right page, also for plugins' rows and with Collapsible settings.
 - [ ] **Side panels on wide screens** (`widepanels/`, kanta_127, Z Fold 6): whether the chat stays bright, the tab bar swipes in with the channel list, and both survive folding. Also whether the status bar stays after a restart (HattyChocolate).
-- [ ] **Emoji button in the chat box** (`voicemessages/`, HattyChocolate): whether it no longer snaps back.
+- [ ] **Emoji button in the chat box** (`voicemessages/RightEdgeButtons`, HattyChocolate): whether it stays in place now when you start typing with the + and gift buttons showing, with and without Modern chat box.
+- [ ] **DMs flash when opening a channel** (suggestion 210, Eragon, TBD): a log saved right after a flash, with 1.2.42 or later. `logs/HomeScreenLog` logs the selected server and channel, the tab, the left panel and the channel list, which should show what goes to the DMs. Take that log out again once it's fixed.
+- [ ] **Message menu and Channel menu dividers** (suggestion 219; `messagemenu/`): dragging, adding and removing them, and the cards with "Show more".
+- [ ] **Age-restricted warning flash** (suggestion 220; `nsfwflash/`): switching from an age-restricted channel to another server, and that the warning still shows where it wasn't agreed to.
+- [ ] **Jump to bottom button** (suggestion 221; `jumpbutton/`): that it shows after about a screen, also with long messages and images.
+- [ ] **Emoji picker's search bar** (suggestion 222; `pickertopbar/`): that it stays hidden until the top, also for GIFs and stickers.
+- [ ] **Search preview in pinned messages** (suggestion 217; `searchpreview/`): Jump to Message, and that going back returns to the pins.
 
 ## To build
 

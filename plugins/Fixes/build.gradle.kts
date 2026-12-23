@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.41"
+version = "1.2.42"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,23 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.42
+        * New in Backports, DM previews: shows the last message under each name in the DM list, like newer Discord, also in group DMs. It takes the place of the person's status and the group's member count, and replaces the Glance plugin
+        * New in Backports, Jump to bottom button: the button that takes you to the newest message shows up once you are about a screen up, like in newer Discord, instead of 15 messages up. You can also pick another distance, from any amount to 5 screens
+        * New in Backports, Emoji picker's search bar: once you have scrolled down in the emoji, GIF and sticker picker, scrolling back up no longer brings back the tabs and search bar first. They stay hidden until you are at the top
+        * New in Essential, Age-restricted warning flash: switching between servers no longer shows the age-restricted channel warning for a moment when you already agreed to it
+        * New in Layout, No threads icon on channels: channels with active threads keep their normal icon in the channel list, like in newer Discord. It was a part of Newer icons before, and now works with the old icons too, also for announcement channels. It stays on if you use Newer icons, and can be turned off on its own
+        * Newer icons: the phone next to people who are on their phone has the shape newer Discord gives it again, instead of a bigger outline that looked odd
+        * Message menu and Channel menu: with the modern menus on, you choose which options are on a card together. Their pages have dividers between the cards that you can drag, add and remove
+        * Message menu and Channel menu: the cards stay the same when you tap "Show more" and in channels with other options, instead of being split up differently each time
+        * Message menu and Channel menu: icons of options added by some plugins are no longer missing on the page where you sort them, or fainter than the others in the modern menus
+        * Voice messages: the emoji button stays in place when you start typing, instead of disappearing for a moment and sliding in from the right
+        * Compact messages: when someone sends several messages in a row, only the first one shows the time, like on desktop. Role icons are hidden too, and the new "Show role icons" option brings them back
+        * Fake emojis: a new option, "Send as plain links", sends emojis between text as their full link instead of as a name with the link behind it
+        * Search preview: works in a channel's pinned messages too. Tapping one shows the messages around it on a page of their own, with Jump to Message to open the channel
+        * Favorite channels: the X on the Favorites and Pinned categories is off by default now, unless you set its option yourself. "Close button on categories" brings it back, and Show Favorites in the server's sheet hides and shows the categories without it
+        * Readable names: a new strength, Very high, makes names stand out even more than High
+
         # 1.2.41
         * New in Backports, Settings search: a search box in User Settings that finds every row there, also ones added by plugins, the options on Discord's own pages, Fixes' options, and plugins with settings by name
         * New in Essential, Side panels on wide screens: on tablets, unfolded phones and in landscape, the chat no longer turns grey and its images dark while the channel list or member list is open next to it, and the bar with the tabs swipes in from the side with the channel list instead of moving up over the chat box

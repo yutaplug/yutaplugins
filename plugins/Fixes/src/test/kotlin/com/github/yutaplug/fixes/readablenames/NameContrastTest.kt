@@ -43,6 +43,27 @@ class NameContrastTest {
     }
 
     @Test
+    fun veryHighGoesAsFarAsItCan() {
+        // Discord's dark, black and light themes have room for 7.
+        for (background in intArrayOf(0x36393F, 0x000000, 0xFFFFFF)) {
+            val behind = NameContrast.brightness(rgb(background))
+            for (color in intArrayOf(0x000000, 0x0000FF, 0x71368A, 0x808080, 0xFF0000, 0xFFFF00, 0xFFFFFF)) {
+                val result = NameContrast.readable(rgb(color), behind, 7.0)
+                val name = "${Integer.toHexString(color)} on ${Integer.toHexString(background)}"
+                assertTrue(name, contrast(result, rgb(background)) >= 7.0)
+                assertEquals(name, result, NameContrast.readable(result, behind, 7.0))
+            }
+        }
+        // A middle grey has none: white or black, and it stays that.
+        val white = NameContrast.readable(rgb(0x71368A), NameContrast.brightness(rgb(0x707070)), 7.0)
+        assertEquals(rgb(0xFFFFFF), white)
+        assertEquals(white, NameContrast.readable(white, NameContrast.brightness(rgb(0x707070)), 7.0))
+        val black = NameContrast.readable(rgb(0x71368A), NameContrast.brightness(rgb(0x808080)), 7.0)
+        assertEquals(rgb(0x000000), black)
+        assertEquals(black, NameContrast.readable(black, NameContrast.brightness(rgb(0x808080)), 7.0))
+    }
+
+    @Test
     fun hueStays() {
         // Dark red on black: a stronger red, not a pale one.
         val red = NameContrast.readable(rgb(0x300000), 0.0, 3.0)

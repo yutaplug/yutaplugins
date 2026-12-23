@@ -65,11 +65,19 @@ internal class FakeEmojisFix :
         false,
     )
 
+    private val plain = FixOption(
+        "fakeEmojiPlainLinks",
+        "Send as plain links",
+        "In a message with other text or emojis, sends each emoji as its full link instead of as text with the link " +
+            "behind it. \"Invisible link text\" does nothing with this on.",
+        false,
+    )
+
     override val fixChoices get() = listOf(size)
 
-    override val fixOptions get() = listOf(invisible)
+    override val fixOptions get() = listOf(plain, invisible)
 
-    // Both are read for each message that's sent.
+    // All are read for each message that's sent.
     override fun onChoiceChanged(choice: FixChoice) {}
 
     override fun onOptionChanged(option: FixOption) {}
@@ -253,7 +261,8 @@ internal class FakeEmojisFix :
         val nitro = Sending.hasNitro()
         val server = Sending.serverOf(channelId)
         val mayUseOthers = Sending.mayUseOtherEmojis(server, channelId)
-        return MediaLinks.emojisToLinks(text, choiceOf(size).toIntOrNull() ?: MediaLinks.EMOJI_SIZE, isOptionOn(invisible)) { id, animated ->
+        val pixels = choiceOf(size).toIntOrNull() ?: MediaLinks.EMOJI_SIZE
+        return MediaLinks.emojisToLinks(text, pixels, isOptionOn(invisible), isOptionOn(plain)) { id, animated ->
             val emoji = find(id)
             when {
                 // Another server's, pasted: only Nitro might be able to send it.

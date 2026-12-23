@@ -239,6 +239,8 @@ internal object FixAges {
         listOf("EmojiMenu", "NavigationBar", "ReactionWidth", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor"),
         // 1.2.41
         listOf("WidePanels", "SettingsSearch"),
+        // 1.2.42
+        listOf("channelThreadIcons", "NsfwFlash", "JumpButton", "PickerTopBar", "Glance"),
     )
 
     private val places = HashMap<String, Int>().apply {

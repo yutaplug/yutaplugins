@@ -132,7 +132,7 @@ internal abstract class Fix(
             "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
-            "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor",
+            "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor", "Glance",
         )
     }
 

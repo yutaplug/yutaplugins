@@ -43,7 +43,14 @@ internal class CompactMessagesFix :
         false,
     )
 
-    override val fixOptions: List<FixOption> = listOf(avatars)
+    private val roleIcons = FixOption(
+        "compactMessagesRoleIcons",
+        "Show role icons",
+        "Shows people's role icons after their names.",
+        false,
+    )
+
+    override val fixOptions: List<FixOption> = listOf(avatars, roleIcons)
 
     private val listId by lazy { Utils.getResId("chat_list_recycler", "id") }
 
@@ -52,6 +59,7 @@ internal class CompactMessagesFix :
 
     override fun start(context: Context) {
         val showAvatars = isOptionOn(avatars)
+        val showRoleIcons = isOptionOn(roleIcons)
         // Messages of only emojis show them three times as big, which leaves room for few messages.
         patcher.patch(
             MessagePreprocessor::class.java.getDeclaredConstructor(
@@ -76,7 +84,7 @@ internal class CompactMessagesFix :
                 override fun afterHookedMethod(call: MethodHookParam) {
                     if (!isChat(call.thisObject)) return
                     try {
-                        convert(call.result, showAvatars)
+                        convert(call.result, showAvatars, showRoleIcons)
                     } catch (e: Throwable) {
                         logger.error("Couldn't make a compact row", e)
                     }
@@ -98,7 +106,9 @@ internal class CompactMessagesFix :
                     val holder = call.thisObject as WidgetChatListAdapterItemMessage
                     val row = CompactRow.of(holder.itemView) ?: return
                     try {
-                        row.show(entry.message, (holder.adapter as WidgetChatListAdapter).recycler.width)
+                        // Only the first of a group has the time, as on desktop (where the others show it under the mouse).
+                        val hasTime = entry.type != ChatListEntry.MESSAGE_MINIMAL
+                        row.show(entry.message, hasTime, (holder.adapter as WidgetChatListAdapter).recycler.width)
                     } catch (e: Throwable) {
                         logger.error("Couldn't show a compact message", e)
                     }
@@ -129,12 +139,12 @@ internal class CompactMessagesFix :
 
     private fun isChat(adapter: Any): Boolean = (adapter as WidgetChatListAdapter).recycler.id == listId
 
-    private fun convert(holder: Any?, showAvatars: Boolean) {
+    private fun convert(holder: Any?, showAvatars: Boolean, showRoleIcons: Boolean) {
         when (holder) {
             is WidgetChatListAdapterItemMessage -> {
                 val row = holder.itemView
                 if (row is ConstraintLayout) {
-                    CompactRow.make(row, showAvatars)
+                    CompactRow.make(row, showAvatars, showRoleIcons)
                 } else if (!showAvatars) {
                     // A message that failed to send keeps Discord's look, which lines up with the others without it.
                     row.findViewById<View>(Utils.getResId("chat_list_adapter_item_text_avatar", "id"))?.visibility = View.INVISIBLE

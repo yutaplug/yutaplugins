@@ -39,7 +39,7 @@ internal class ReadableNamesFix :
         "readableNamesStrength",
         "Strength",
         "How clearly names have to stand out. Higher changes more colors, and changes them more.",
-        listOf("Low" to "2", "Medium" to "3", "High" to "4.5"),
+        listOf("Low" to "2", "Medium" to "3", "High" to "4.5", "Very high" to "7"),
         "3",
     )
 

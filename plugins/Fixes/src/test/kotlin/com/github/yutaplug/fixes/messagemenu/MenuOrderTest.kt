@@ -64,4 +64,28 @@ class MenuOrderTest {
         assertEquals(listOf("reply", "copy", "pin", "text:New", "delete", MenuRows.SHOW_MORE), rows.sortedBy { places.placeOf(it) })
         assertEquals(listOf(0, 1, 1, 1, 2, 3), rows.map { places.cardOf(it) }.sorted())
     }
+
+    @Test
+    fun cardsDoNotDependOnWhichRowsAreShown() {
+        val order = listOf("read", "link", "divider:0", "mute", "divider:1", "threads", "pin", "lock")
+        val places = { key: String -> if (key == "lock") 1 else 0 }
+        val cards = MenuOrder.numberCards(order, places)
+        assertEquals(cards["read"], cards["link"])
+        assertEquals(cards["threads"], cards["pin"])
+        assertEquals(4, HashSet(cards.values).size)
+        assertEquals(setOf("read", "link", "mute", "threads", "pin", "lock"), cards.keys)
+    }
+
+    @Test
+    fun aNewRowIsOnTheCardOfTheRowAboveIt() {
+        val order = MenuOrder.merge(listOf("read", "divider:0", "mute"), listOf("read", "new", "mute"))
+        assertEquals(listOf("read", "new", "divider:0", "mute"), order)
+    }
+
+    @Test
+    fun dividersNeedRowsOnBothSides() {
+        val rows = listOf("divider:0", "a", "divider:1", "divider:2", "b", "divider:3", "c", "divider:4")
+        val places = { key: String -> if (key == "c") 1 else 0 }
+        assertEquals(listOf("a", "divider:2", "b", "c"), MenuOrder.withoutSpareDividers(rows, places))
+    }
 }

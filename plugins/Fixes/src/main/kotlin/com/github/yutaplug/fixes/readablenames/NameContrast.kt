@@ -34,6 +34,7 @@ internal object NameContrast {
     /**
      * [color], or when its contrast with a background of [behind]'s brightness is under [wanted], the shade of it that
      * reaches it: lighter on dark backgrounds, darker on light ones. The alpha stays.
+     * On a middling background nothing may reach a [wanted] over 4.5: then it becomes white or black.
      */
     fun readable(color: Int, behind: Double, wanted: Double): Int {
         val own = brightness(color)

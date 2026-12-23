@@ -112,6 +112,7 @@ import com.github.yutaplug.fixes.largergroups.LargerGroupsFix
 import com.github.yutaplug.fixes.newthemes.NewThemesFix
 import com.github.yutaplug.fixes.leaderboard.LeaderboardMessagesFix
 import com.github.yutaplug.fixes.logs.DebugPageSwapFix
+import com.github.yutaplug.fixes.logs.HomeScreenLog
 import com.github.yutaplug.fixes.logs.ImageLoadLog
 import com.github.yutaplug.fixes.markdown.MarkdownLook
 import com.github.yutaplug.fixes.membersince.MemberSinceFix
@@ -141,6 +142,10 @@ import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
 import com.github.yutaplug.fixes.newicons.NewIconsFix
+import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
+import com.github.yutaplug.fixes.jumpbutton.JumpButtonFix
+import com.github.yutaplug.fixes.pickertopbar.PickerTopBarFix
+import com.github.yutaplug.fixes.dmpreviews.DmPreviewsFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
@@ -209,6 +214,7 @@ import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
+import com.github.yutaplug.fixes.layout.ChannelThreadIconsFix
 import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
 import com.github.yutaplug.fixes.layout.UncappedTimestampsFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
@@ -274,6 +280,7 @@ class Fixes : Plugin() {
         SentSpoilersFix(),
         GroupIconsFix(),
         ChannelFlashFix(),
+        NsfwFlashFix(),
         DmListTopFix(),
         SecurityAlertsFix(),
         CopyTokenFix(),
@@ -415,6 +422,9 @@ class Fixes : Plugin() {
         MessageGroupingFix(),
         TapVibrationFix(),
         SendScrollFix(),
+        JumpButtonFix(),
+        PickerTopBarFix(),
+        DmPreviewsFix(),
     )
 
     /** Nitro features without Nitro: behind one "Fake Nitro" row on the Other tab. */
@@ -499,6 +509,7 @@ class Fixes : Plugin() {
         BiggerMediaPickerFix(),
         ChannelMenuFix(),
         ChannelSpacingFix(),
+        ChannelThreadIconsFix(),
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
         CompactMessagesFix(),
@@ -554,7 +565,9 @@ class Fixes : Plugin() {
         turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
         oldAudioLayoutMerged()
         copyMediaMerged()
+        threadIconsSplitOff()
         ImageLoadLog.patch(patcher)
+        HomeScreenLog.start(patcher)
         GuildListDrag.patch(patcher)
         for (fix in fixes) if (fix is MenuFix) fix.watchRows(patcher)
         RestartBar.patch(patcher)
@@ -589,6 +602,7 @@ class Fixes : Plugin() {
         BackportsDialog.cancel()
         ReplacePluginsDialog.cancel()
         patcher.unpatchAll()
+        HomeScreenLog.stop()
         OpenActivities.stop()
     }
 
@@ -1116,6 +1130,15 @@ class Fixes : Plugin() {
         settings.remove("enabled_AudioPlayerOldLayout")
     }
 
+    /**
+     * "No threads icon on channels" was a part of Newer icons before: whoever had that on when updating keeps it, once.
+     */
+    private fun threadIconsSplitOff() {
+        if (settings.getBool(THREAD_ICONS_SPLIT, false)) return
+        if (fixes.any { it is NewIconsFix && isFixEnabled(it) }) settings.setBool("enabled_${ChannelThreadIconsFix.ID}", true)
+        settings.setBool(THREAD_ICONS_SPLIT, true)
+    }
+
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
 
     private companion object {
@@ -1138,6 +1161,9 @@ class Fixes : Plugin() {
 
         /** Set once the GIF and sticker cache was turned off for everyone (it became optional). */
         const val GIF_CACHE_TURNED_OFF = "gifCacheTurnedOff"
+
+        /** Set once "No threads icon on channels" was turned on for those who had it as a part of Newer icons. */
+        const val THREAD_ICONS_SPLIT = "channelThreadIconsSplit"
 
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"

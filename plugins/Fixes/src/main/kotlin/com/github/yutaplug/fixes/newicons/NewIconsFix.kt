@@ -38,11 +38,7 @@ internal class NewIconsFix :
     private var cache: IconCache? = null
     private val screens = Screens()
 
-    /** Channels with threads keep their own icon in the channel list, like newer Discord. */
-    private val threadIcons = ChannelThreadIcons(this)
-
     override fun start(context: Context) {
-        threadIcons.start()
         val own = resources ?: return
         val app = Utils.appContext
         load(own, app.resources)

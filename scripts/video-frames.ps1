@@ -48,8 +48,15 @@ $font = New-Object Drawing.Font 'Arial', 10
 $sheet = $null
 for ($i = 0; $i -lt $Count; $i++) {
     $time = $From + ($To - $From) * $i / [Math]::Max(1, $Count - 1)
-    $stream = Wait-Operation ($composition.GetThumbnailAsync([TimeSpan]::FromSeconds($time), [int]$info.Width, [int]$info.Height,
-            [Windows.Media.Editing.VideoFramePrecision]::NearestFrame)) ([Windows.Graphics.Imaging.ImageStream])
+    try {
+        $stream = Wait-Operation ($composition.GetThumbnailAsync([TimeSpan]::FromSeconds($time), [int]$info.Width, [int]$info.Height,
+                [Windows.Media.Editing.VideoFramePrecision]::NearestFrame)) ([Windows.Graphics.Imaging.ImageStream])
+    } catch {
+        # Some recordings say they are longer than their picture is.
+        if (!$sheet) { throw }
+        "No frame at $([Math]::Round($time, 3)) s, so it ends before that"
+        break
+    }
     $frame = [Drawing.Image]::FromStream([System.IO.WindowsRuntimeStreamExtensions]::AsStreamForRead($stream))
     $part = $frame.Height * ($Bottom - $Top)
     $height = [int]($Width * $part / $frame.Width)

@@ -130,6 +130,7 @@ internal class VoiceMessagesFix :
         val outside: View,
         val inside: View,
         val listener: ViewTreeObserver.OnGlobalLayoutListener,
+        val edge: RightEdgeButtons,
     )
 
     private val boxes = ArrayList<WeakReference<ChatBox>>()
@@ -191,6 +192,7 @@ internal class VoiceMessagesFix :
         for (ref in boxes) {
             val box = ref.get() ?: continue
             box.bar.viewTreeObserver.takeIf { it.isAlive }?.removeOnGlobalLayoutListener(box.listener)
+            box.edge.stop()
             placeInput(box, false)
             (box.outside.parent as? ViewGroup)?.removeView(box.outside)
             (box.inside.parent as? ViewGroup)?.removeView(box.inside)
@@ -276,7 +278,9 @@ internal class VoiceMessagesFix :
 
         lateinit var box: ChatBox
         val listener = ViewTreeObserver.OnGlobalLayoutListener { update(box) }
-        box = ChatBox(bar, input, send, outside, inside, listener)
+        val edge = RightEdgeButtons(bar, inputRow)
+        edge.start()
+        box = ChatBox(bar, input, send, outside, inside, listener, edge)
         bar.viewTreeObserver.addOnGlobalLayoutListener(listener)
         boxes.removeAll { it.get() == null }
         boxes.add(WeakReference(box))
