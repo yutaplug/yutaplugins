@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.39"
+version = "1.2.40"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.40
+        * Searching the settings also finds the rows with a page of options, like Fake Nitro, Modern layout and Hide elements, not only the options in them
+
         # 1.2.39
         * New in Other, Fake Nitro: five options, each with its own switch
         * New in Fake Nitro, Fake emojis: use animated emojis and emojis from other servers without Nitro. They're sent as a link to their picture, and such links are shown as normal emojis, also from people with other mods. Its options have the picture's size and invisible link text. It doesn't work for reactions. Replaces the NitroSpoof and FreeNitroEmojis plugins

@@ -538,22 +538,28 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         super.onDestroyView()
     }
 
-    /** Every fix that matches [wanted] (its name, description, options or the plugins it replaces), under its tab's name. */
+    /**
+     * Every group and fix that matches [wanted], under its tab's name: a group by its name or description, a fix by its
+     * name, description, options or the plugins it replaces. The groups come first.
+     */
     private fun showMatches(wanted: String) {
         replacedControls.visibility = View.GONE
         content.removeAllViews()
         matchHeaders.clear()
         var found = 0
         for (category in Category.values()) {
-            val matching = plugin.fixes
-                .filter { !it.secret && it.category == category && passesFilter(it) && matches(it, wanted) }
-                .sortedWith(FixAges.order(newestFirst))
-            if (matching.isEmpty()) continue
+            val listed = plugin.fixes.filter { !it.secret && it.category == category && passesFilter(it) }
+            val groups = listed.mapNotNull { it.group }.distinct()
+                .filter { "${it.title}\n${it.explanation}".lowercase(Locale.ROOT).contains(wanted) }
+                .sortedBy { it.title }
+            val matching = listed.filter { matches(it, wanted) }.sortedWith(FixAges.order(newestFirst))
+            if (groups.isEmpty() && matching.isEmpty()) continue
             val header = TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply { text = category.title }
             matchHeaders[category] = header
             content.addView(header, LinearLayout.LayoutParams(-1, -2))
+            for (group in groups) addGroup(group)
             for (fix in matching) addFix(fix)
-            found += matching.size
+            found += groups.size + matching.size
         }
         if (found == 0) {
             subtext(if (shown == SHOW_ALL) "Nothing matches \"$wanted\"." else "No ${FILTER_LABELS[shown].lowercase(Locale.ROOT)} options match \"$wanted\".")
@@ -742,7 +748,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         for (listing in entries.sortedWith(order)) {
             when (val entry = listing.entry) {
                 is Fix -> addFix(entry)
-                is FixGroup -> rows.addGroup(entry, plugin.fixes.filter { it.group == entry })
+                is FixGroup -> addGroup(entry)
             }
         }
         if (listed.isEmpty() && shown != SHOW_ALL) {
@@ -750,6 +756,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         }
         if (category == Category.BACKPORTS && shown == SHOW_ALL) subtext("More backports coming soon...")
     }
+
+    private fun addGroup(group: FixGroup) = rows.addGroup(group, plugin.fixes.filter { it.group == group })
 
     /** [fix]'s rows, made the first time and moved here after that. */
     private fun addFix(fix: Fix) {

@@ -286,7 +286,7 @@ internal class FixAction(
     val run: (android.content.Context) -> Unit,
 )
 
-/** Fixes listed together behind one row on their tab, on a page of their own. Search still lists them one by one. */
+/** Fixes listed together behind one row on their tab, on a page of their own. Search lists both. */
 internal enum class FixGroup(
     val title: String,
     val description: String,
