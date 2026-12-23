@@ -33,7 +33,8 @@ import java.lang.ref.WeakReference
  * the messages take a while to load, it even looks at the list while that's still empty, which counts as the bottom,
  * and marks them read once they're in: that's held back too.
  *
- * [MissedMessages] does the same for messages Discord hears of only after the channel opened.
+ * [MissedMessages] does the same for messages Discord hears of only after the channel opened, and [DeletedLastRead]
+ * finds the first unread message when the last one you read was deleted.
  */
 internal class FirstUnreadFix :
     Fix(
@@ -111,6 +112,7 @@ internal class FirstUnreadFix :
             },
         )
         missed.start()
+        DeletedLastRead.patch(this)
         // Loading around a message that's gone (deleted since) would make Discord mark the channel read instead.
         patcher.patch(
             StoreMessagesLoader::class.java.getDeclaredMethod(

@@ -8,7 +8,7 @@ import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.DimenUtils
 import com.lytefast.flexinput.R
 
-/** Settings rows built from Discord's own settings styles (as in FakeDecorSettings). */
+/** Settings rows built from Discord's own settings styles. */
 internal fun SettingsPage.section(title: String) {
     add(
         TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_Header).apply {

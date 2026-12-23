@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.38"
+version = "1.2.39"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,19 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.39
+        * New in Other, Fake Nitro: five options, each with its own switch
+        * New in Fake Nitro, Fake emojis: use animated emojis and emojis from other servers without Nitro. They're sent as a link to their picture, and such links are shown as normal emojis, also from people with other mods. Its options have the picture's size and invisible link text. It doesn't work for reactions. Replaces the NitroSpoof and FreeNitroEmojis plugins
+        * New in Fake Nitro, Fake stickers: the same for stickers from other servers and some of Discord's own, in the size you pick. Replaces the FakeStickers plugin
+        * New in Fake Nitro, UserPFP avatars: shows the profile pictures people set in the UserPFP database, in profiles or everywhere. Its options explain how to get your own. Replaces the UserPFP plugin
+        * New in Fake Nitro, UserBG banners: shows the profile banners people set in the USRBG database when they have none from Nitro. Its options explain how to get your own, and the menu for changing your banner leads there too. Replaces the UserBG plugin
+        * New in Fake Nitro, Decor avatar decorations: shows the avatar decorations people picked in Decor when they have none from Discord, and you can pick your own in its options. Replaces the FakeDecor plugin
+        * New in Essential, Emoji menu: tapping an emoji in a message opens its menu right away, not up to half a second later or after other popups
+        * New in Essential, Navigation bar color: the bar with Android's back, home and recent apps buttons has the color of the screen above it in dark themes, not a grey or bluish one (Android 12 and later)
+        * New in Essential, Reaction width: reactions no longer have an empty space after their number, left from a longer number on another message
+        * Open at the first unread message: a channel no longer says "50+ new messages" without the red New Messages line when the last message you read was deleted, like in channels where a bot keeps reposting its message
+        * Compact messages: the line above a reply no longer has a profile picture, unless "Show profile pictures" is on, and messages with only emojis show them at their normal size instead of three times as big
+
         # 1.2.38
         * Fixes' settings: "Remove all replaced plugins" has its buttons again when you have many of those plugins. The list of names pushed them off the screen, and now it scrolls
 

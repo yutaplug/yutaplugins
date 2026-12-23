@@ -27,12 +27,20 @@ import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.copytoast.CopyToastFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
+import com.github.yutaplug.fixes.emojimenu.EmojiMenuFix
+import com.github.yutaplug.fixes.navigationbar.NavigationBarFix
+import com.github.yutaplug.fixes.reactionwidth.ReactionWidthFix
 import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
 import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
 import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.replyedits.ReplyEditsFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
+import com.github.yutaplug.fixes.fakenitro.DecorFix
+import com.github.yutaplug.fixes.fakenitro.FakeEmojisFix
+import com.github.yutaplug.fixes.fakenitro.FakeStickersFix
+import com.github.yutaplug.fixes.fakenitro.UserBgFix
+import com.github.yutaplug.fixes.fakenitro.UserPfpFix
 import com.github.yutaplug.fixes.forward.ForwardFix
 import com.github.yutaplug.fixes.forwardlook.ForwardLookFix
 import com.github.yutaplug.fixes.forumbrowse.ForumBrowseFix
@@ -250,6 +258,9 @@ class Fixes : Plugin() {
         ChatPositionFix(),
         MessagePressFix(),
         MediaHoldFix(),
+        EmojiMenuFix(),
+        NavigationBarFix(),
+        ReactionWidthFix(),
         StatusEmojiFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
@@ -402,8 +413,17 @@ class Fixes : Plugin() {
         SendScrollFix(),
     )
 
+    /** Nitro features without Nitro: behind one "Fake Nitro" row on the Other tab. */
+    private val fakeNitro: List<Fix> = listOf(
+        FakeEmojisFix(),
+        FakeStickersFix(),
+        UserPfpFix(),
+        UserBgFix(),
+        DecorFix(),
+    )
+
     /** Optional changes. Off until turned on. */
-    private val other: List<Fix> = listOf(
+    private val other: List<Fix> = fakeNitro + listOf(
         InstantSend(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
@@ -511,6 +531,7 @@ class Fixes : Plugin() {
         for (fix in layout) fix.category = Category.LAYOUT
         for (fix in hiding) fix.group = FixGroup.HIDE
         for (fix in modern) fix.group = FixGroup.MODERN
+        for (fix in fakeNitro) fix.group = FixGroup.NITRO
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 

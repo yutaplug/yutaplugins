@@ -132,7 +132,7 @@ internal abstract class Fix(
             "ViewProfileImages", "UserDetails", "ProfileBoard", "Frecents", "NewThemes", "NewMemberBadge",
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
-            "CopyLinks",
+            "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor",
         )
     }
 
@@ -298,6 +298,10 @@ internal enum class FixGroup(
         "Modern layout",
         "Gives parts of the app the look they have in newer Discord.",
         "This is experimental: some things may look wrong or change in later updates.",
+    ),
+    NITRO(
+        "Fake Nitro",
+        "Use emojis and stickers that need Nitro, and see the avatars, banners and decorations people set in community databases.",
     ),
     ;
 

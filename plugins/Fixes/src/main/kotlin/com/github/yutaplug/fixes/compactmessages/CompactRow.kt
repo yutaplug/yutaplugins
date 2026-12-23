@@ -12,6 +12,7 @@ import android.text.style.LineBackgroundSpan
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintLayout.LayoutParams.PARENT_ID
@@ -138,6 +139,8 @@ internal class CompactRow private constructor(private val row: ConstraintLayout,
         params.bottomMargin = 0
         line.layoutParams = params
         row.findViewById<TextView>(replyTextId)?.maxLines = 1
+        // Without a size, not hidden: Discord shows it again for each reply, and starts the text after what's before it.
+        if (!showAvatars) row.findViewById<View>(replyAvatarId)?.let { it.layoutParams = LinearLayout.LayoutParams(0, 0) }
     }
 
     /** Made to lie on the picture, so it's the view placed at the picture's own corner. */
@@ -311,6 +314,7 @@ internal class CompactRow private constructor(private val row: ConstraintLayout,
         private val avatarId by lazy { Utils.getResId("chat_list_adapter_item_text_avatar", "id") }
         private val spineId by lazy { Utils.getResId("chat_list_adapter_item_thread_embed_spine", "id") }
         private val replyId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
+        private val replyAvatarId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator_avatar", "id") }
         private val replyTextId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
         private val guidelineId by lazy { Utils.getResId("uikit_chat_guideline", "id") }
         private val guidelineSizeId by lazy { Utils.getResId("uikit_guideline_chat", "dimen") }

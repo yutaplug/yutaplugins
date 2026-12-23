@@ -172,13 +172,26 @@ internal class MissedMessages(private val fix: Fix) {
 
     private fun hasMissed(adapter: WidgetChatListAdapter, missed: Missed): Boolean {
         val model = ChatPlacement.chat(adapter) ?: return false
-        if (model.channelId != missed.channelId || model.newMessagesMarkerMessageId != missed.readId) return false
         val entries = model.list
+        if (model.channelId != missed.channelId || !isAfter(entries, model.newMessagesMarkerMessageId, missed.readId)) return false
         // The list still has its old rows, or is on its way somewhere already.
         if (adapter.internalData !== entries) return false
         if (WidgetChatListAdapter.`access$getScrollToWithHighlight$p`(adapter) != null) return false
         if (ChatPlacement.indexOfDivider(entries) >= 0) return true
         return hasMessages(entries) && !ChatPlacement.reaches(entries, missed.readId)
+    }
+
+    /** Whether the line goes after [readId], or after the message [DeletedLastRead] took for it since it's gone. */
+    private fun isAfter(entries: List<ChatListEntry>, marker: Long, readId: Long): Boolean {
+        if (marker == readId) return true
+        if (marker <= 0L || marker > readId) return false
+        for (entry in entries) {
+            if (entry !is MessageEntry) continue
+            val id = entry.message.id
+            // Something between them is there: the line is still where it was before.
+            if (id > marker && id <= readId) return false
+        }
+        return true
     }
 
     private fun hasMessages(entries: List<ChatListEntry>): Boolean {

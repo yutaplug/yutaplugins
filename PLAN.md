@@ -11,6 +11,7 @@ The old, long list of finished items up to 1.2.35, with technical details and ca
 
 Don't change code until the cause is known.
 
+- [ ] **Gift button missing with Modern chat box** (`modernlayout/ChatBoxCard`): it was gone once, and back after turning the fix off and on with a restart each time. Hidden while there's text is on purpose. The visibility code and Android's layout animation were read without finding the cause: needs Fixes' log from while it's missing ("Couldn't restyle the chat box").
 - [ ] **Reply preview gets cut off** (suggestion 157, arb, on the beta). The third mention runs off the right edge instead of wrapping. They use the ModernMentions plugin (not ours), whose avatars get cut off by themselves. It looks like lines broken for a narrower indent than the one drawn, but nothing in our code was found that does it; `profilestyles/ReplyIndent` (new in 1.2.34) only runs for names with a display name font. Waiting for: whether it happens with ModernMentions off, with Profile effects off, and in 1.2.33.
 - [ ] **Stutter and distorted colors in private calls** (my_ai). No cause found; their logs show no packet loss. The zoomed-in and sideways camera from the same report is fixed in 1.2.34 (`voice/WholeCamera`, `voice/Relay`, `voice/PinchZoom`). Only look again if they report it again, and ask for a screenshot of the colors.
 
@@ -22,8 +23,12 @@ Already built and released.
 - [ ] **Floating camera window** (my_ai; `voice/FloatingCamera`, `voice/FloatingVideo`): a test in a real call, both over other apps and only inside Discord.
 - [ ] **Voice changer sheet** (`voice/VoiceChangerSheet`): a look at it.
 - [ ] **Custom emojis in your status** (`customstatus/StatusEmojiFix`): toxy to confirm it works.
-- [ ] **Compact messages** (`compactmessages/`, replaces `IRC`): a look at it, with forwards, replies, long names, big emojis and system messages, and with profile pictures on and off.
+- [ ] **Compact messages** (`compactmessages/`, replaces `IRC`): a look at it, with forwards, replies, long names, emojis and system messages, and with profile pictures on and off.
 - [ ] **Modern layout** (`modernlayout/`, `channelmenu/`): a look at Modern channel menu on channels, categories and DMs, sorting it and the message menu with the modern look on and off, and Unfollow Channel Category in a server with onboarding.
+- [ ] **Fake Nitro** (`fakenitro/`): how fake emojis (several, animated, invisible link text) and stickers (animated and GIF) look to someone on normal Discord, also on a phone, and signing in to Decor and picking a decoration.
+- [ ] **Emoji menu** (`emojimenu/EmojiMenuFix`): whether tapping an emoji opens its menu right away now.
+- [ ] **Navigation bar color** (`navigationbar/NavigationBarFix`): Xyness to confirm the bar is black with an AMOLED theme and the buttons are easy to see.
+- [ ] **Reaction width** (`reactionwidth/ReactionWidthFix`, suggestion 216, Eragon): whether reactions with small numbers are narrow everywhere now, and still slide when the number changes.
 
 ## To build
 

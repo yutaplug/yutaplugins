@@ -1,11 +1,15 @@
 package com.github.yutaplug.fixes.compactmessages
 
 import android.content.Context
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
+import com.aliucord.patcher.PreHook
+import com.discord.stores.StoreMessageState
+import com.discord.utilities.textprocessing.MessagePreprocessor
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemSystemMessage
@@ -43,8 +47,22 @@ internal class CompactMessagesFix :
 
     private val listId by lazy { Utils.getResId("chat_list_recycler", "id") }
 
+    /** While Discord fills in a compact row (main thread). */
+    private var fillingRow = false
+
     override fun start(context: Context) {
         val showAvatars = isOptionOn(avatars)
+        // Messages of only emojis show them three times as big, which leaves room for few messages.
+        patcher.patch(
+            MessagePreprocessor::class.java.getDeclaredConstructor(
+                java.lang.Long.TYPE,
+                StoreMessageState.State::class.java,
+                List::class.java,
+                java.lang.Boolean.TYPE,
+                Int::class.javaObjectType,
+            ),
+            PreHook { call -> if (fillingRow && Looper.myLooper() === Looper.getMainLooper()) call.args[3] = false },
+        )
         patcher.patch(
             WidgetChatListAdapter::class.java.getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Integer.TYPE),
             object : XC_MethodHook() {
@@ -70,7 +88,12 @@ internal class CompactMessagesFix :
             // After-hooks run lowest priority first: by now the others have set the name, its badges and the text, and
             // Newer forwarded messages has placed a forward's text.
             object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    fillingRow = CompactRow.of((call.thisObject as WidgetChatListAdapterItemMessage).itemView) != null
+                }
+
                 override fun afterHookedMethod(call: MethodHookParam) {
+                    fillingRow = false
                     val entry = call.args[1] as? MessageEntry ?: return
                     val holder = call.thisObject as WidgetChatListAdapterItemMessage
                     val row = CompactRow.of(holder.itemView) ?: return
@@ -99,7 +122,10 @@ internal class CompactMessagesFix :
         remakeRows()
     }
 
-    override fun stop(context: Context) = remakeRows()
+    override fun stop(context: Context) {
+        fillingRow = false
+        remakeRows()
+    }
 
     private fun isChat(adapter: Any): Boolean = (adapter as WidgetChatListAdapter).recycler.id == listId
 

@@ -1,0 +1,281 @@
+package com.github.yutaplug.fixes.fakenitro
+
+import android.content.Context
+import android.os.Bundle
+import android.view.View
+import com.aliucord.patcher.Hook
+import com.aliucord.patcher.PreHook
+import com.discord.models.domain.emoji.Emoji
+import com.discord.models.domain.emoji.EmojiSet
+import com.discord.models.domain.emoji.ModelEmojiCustom
+import com.discord.stores.StoreEmoji
+import com.discord.stores.StoreStream
+import com.discord.widgets.chat.MessageManager
+import com.discord.widgets.chat.input.emoji.EmojiPickerViewModel
+import com.discord.widgets.chat.input.emoji.WidgetEmojiPickerSheet
+import com.discord.widgets.forums.ForumPostCreateManager
+import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOption
+import de.robv.android.xposed.XC_MethodHook
+import java.lang.ref.WeakReference
+import java.lang.reflect.Method
+import java.util.IdentityHashMap
+import java.util.WeakHashMap
+
+/**
+ * Emojis that need Nitro can be picked in the chat box, and are sent as a link to their picture. Discord's servers
+ * turn a real one into plain `:name:` text.
+ *
+ * The chat box's picker and suggestions get a copy of Discord's emoji lists in which every emoji can be used. The
+ * reaction and status pickers keep Discord's own, as a link can't be used there. What needs a link is only decided
+ * when the message is sent, from the channel it goes to.
+ */
+internal class FakeEmojisFix :
+    Fix(
+        "NitroSpoof",
+        "Fake emojis",
+        "Use animated emojis and emojis from other servers without Nitro. They're sent as a link to the emoji's " +
+            "picture. With this on, such links are shown as normal emojis, and people without it see a picture if you " +
+            "can embed links in the channel. Doesn't work for reactions.",
+        requiresRestart = true,
+        warning = "Getting around Nitro is against Discord's terms.",
+    ) {
+    override val alsoReplaces get() = listOf("FreeNitroEmojis")
+
+    private val size = FixChoice(
+        "fakeEmojiSize",
+        "Size",
+        "How big the picture is for people who don't have this option or a mod like it. You see a normal emoji either way.",
+        listOf(
+            "Tiny (32 pixels)" to "32",
+            "Small (48 pixels)" to "48",
+            "Medium (64 pixels)" to "64",
+            "Large (96 pixels)" to "96",
+            "Largest (128 pixels)" to "128",
+        ),
+        MediaLinks.EMOJI_SIZE.toString(),
+    )
+
+    private val invisible = FixOption(
+        "fakeEmojiInvisibleText",
+        "Invisible link text",
+        "In a message with other text or emojis, each link is named after its emoji. This names it with an invisible " +
+            "character instead, so people without this option only see a gap there, and the picture under the message.",
+        false,
+    )
+
+    override val fixChoices get() = listOf(size)
+
+    override val fixOptions get() = listOf(invisible)
+
+    // Both are read for each message that's sent.
+    override fun onChoiceChanged(choice: FixChoice) {}
+
+    override fun onOptionChanged(option: FixOption) {}
+
+    private val rows by lazy {
+        LinkRows("/emojis/", logger) { message ->
+            val ids = HashSet<Long>()
+            val text = MediaLinks.linksToEmojis(message.content, ids)
+            if (text == null) null else LinkRows.copy(message, text, ids.map { "/emojis/$it." }, emptyList())
+        }
+    }
+
+    /** The last lists the sheet pickers were given, as Discord made them. Each outlives its sheet. */
+    private val sheetStates = WeakHashMap<EmojiPickerViewModel, EmojiPickerViewModel.StoreState.Emoji>()
+
+    /** Whether the picker sheet that's open was opened from the chat box (searching), not to react. */
+    private var sheetIsForChat = false
+
+    /** The last list that was unlocked and the result: the picker asks again for every letter searched. */
+    private var lastUnlocked: Pair<WeakReference<EmojiSet>, EmojiSet>? = null
+
+    private val sheetListener by lazy {
+        WidgetEmojiPickerSheet::class.java.getDeclaredField("emojiPickerListenerDelegate").apply { isAccessible = true }
+    }
+    private val handleState by lazy {
+        EmojiPickerViewModel::class.java.declaredMethods.first { it.name == "handleStoreState" }.apply { isAccessible = true }
+    }
+
+    override fun start(context: Context) {
+        patchLists()
+        patchPickers()
+        patchSending()
+        rows.start(patcher)
+    }
+
+    override fun stop(context: Context) {
+        rows.stop()
+        sheetStates.clear()
+        lastUnlocked = null
+        sheetIsForChat = false
+    }
+
+    // region choosing
+
+    private fun patchLists() {
+        // Without the permission to use other servers' emojis Discord leaves them out. A link doesn't need it.
+        patcher.patch(
+            callOf("com.discord.stores.StoreEmoji\$getEmojiSet\$hasExternalEmojiPermissionObservable\$1", 1),
+            Hook { call -> if (!Sending.hasNitro()) call.result = true },
+        )
+        // The suggestions' list leaves out what you can't use, unless it's asked for.
+        patcher.patch(
+            StoreEmoji::class.java.getDeclaredMethod(
+                "getEmojiSet",
+                StoreEmoji.EmojiContext::class.java,
+                Boolean::class.javaPrimitiveType,
+                Boolean::class.javaPrimitiveType,
+            ),
+            PreHook { call -> if (call.args[0] is StoreEmoji.EmojiContext.Chat) call.args[1] = true },
+        )
+        // Highest: "Emojis with the same name" replaces this one.
+        patcher.patch(
+            callOf(
+                "com.discord.widgets.chat.input.autocomplete.sources.EmojiAutocompletableSource\$observeEmojiAutocompletables\$1",
+                2,
+            ),
+            object : XC_MethodHook(PRIORITY_HIGHEST) {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    call.args[0] = unlocked(call.args[0] as? EmojiSet ?: return)
+                }
+            },
+        )
+    }
+
+    private fun patchPickers() {
+        patcher.patch(
+            handleState,
+            // Lowest: other fixes keep the state to give it again later, which has to be Discord's own.
+            object : XC_MethodHook(PRIORITY_LOWEST) {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    val state = call.args[0] as? EmojiPickerViewModel.StoreState.Emoji ?: return
+                    val picker = call.thisObject as EmojiPickerViewModel
+                    if (picker !is EmojiPickerViewModel.Inline) {
+                        sheetStates[picker] = state
+                        if (!sheetIsForChat) return
+                    }
+                    call.args[0] = unlocked(state)
+                }
+            },
+        )
+        // Every picker sheet of a screen shares one view model, so its lists are made again when the next sheet is for
+        // something else.
+        patcher.patch(
+            WidgetEmojiPickerSheet::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
+            PreHook { call ->
+                val forChat = sheetListener.get(call.thisObject)?.javaClass?.name == CHAT_BOX_LISTENER
+                if (forChat == sheetIsForChat) return@PreHook
+                sheetIsForChat = forChat
+                for (entry in ArrayList(sheetStates.entries)) {
+                    try {
+                        handleState.invoke(entry.key ?: continue, entry.value)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't update the emoji picker", e)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun unlocked(state: EmojiPickerViewModel.StoreState.Emoji): EmojiPickerViewModel.StoreState.Emoji {
+        val last = lastUnlocked
+        val emojis = if (last != null && last.first.get() === state.emojiSet) {
+            last.second
+        } else {
+            unlocked(state.emojiSet).also { lastUnlocked = WeakReference(state.emojiSet) to it }
+        }
+        return EmojiPickerViewModel.StoreState.Emoji(
+            emojis,
+            state.emojiContext,
+            state.allGuilds,
+            state.searchInputStringUpper,
+            state.allowEmojisToAnimate,
+            state.selectedCategoryItemId,
+            LinkedHashSet(state.favoriteEmoji.map { unlocked(it) }),
+        )
+    }
+
+    /** [emojis] with every available emoji usable. Each unlocked one is made once, also when it's in several lists. */
+    private fun unlocked(emojis: EmojiSet): EmojiSet {
+        val made = IdentityHashMap<Emoji, Emoji>()
+        fun each(list: Collection<Emoji>): List<Emoji> = list.map { emoji ->
+            if (emoji.isUsable) emoji else made[emoji] ?: unlocked(emoji).also { made[emoji] = it }
+        }
+        val servers = LinkedHashMap<Long, List<Emoji>>()
+        for ((server, list) in emojis.customEmojis) servers[server] = each(list)
+        return EmojiSet(emojis.unicodeEmojis, servers, emojis.emojiIndex, each(emojis.recentEmojis), LinkedHashSet(each(emojis.favoriteEmoji)))
+    }
+
+    private fun unlocked(emoji: Emoji): Emoji =
+        if (emoji !is ModelEmojiCustom || emoji.isUsable || !emoji.isAvailable) emoji else ModelEmojiCustom(emoji, emoji.disambiguationIndex, true)
+
+    /** The `call` Rx invokes: the bridge taking objects when there is one, else the only one. */
+    private fun callOf(className: String, params: Int): Method {
+        val calls = Class.forName(className).declaredMethods.filter { it.name == "call" && it.parameterTypes.size == params }
+        return calls.firstOrNull { it.isBridge } ?: calls.first()
+    }
+
+    // endregion
+
+    // region sending
+
+    private fun patchSending() {
+        patchText(Sending.send, 0) { it[3] as Long? ?: StoreStream.getChannelsSelected().id }
+        // Message, channel, text, ...
+        patchText(MessageManager::class.java.declaredMethods.first { it.name == "editMessage" }, 2) { it[1] as Long }
+        // Context, message manager, channel, archive time, text, ...
+        patchText(
+            ForumPostCreateManager::class.java.declaredMethods.first { it.name == "createForumPostWithMessage" },
+            4,
+        ) { it[2] as Long }
+    }
+
+    private fun patchText(method: Method, at: Int, channelOf: (Array<Any?>) -> Long) {
+        patcher.patch(
+            method,
+            // After Paste stickers, which may keep the message for later.
+            object : XC_MethodHook(PRIORITY_HIGHEST - 1) {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    val text = call.args[at] as? String ?: return
+                    try {
+                        call.args[at] = withLinks(text, channelOf(call.args))
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't turn a message's emojis into links", e)
+                    }
+                }
+            },
+        )
+    }
+
+    private fun withLinks(text: String, channelId: Long): String {
+        val nitro = Sending.hasNitro()
+        val server = Sending.serverOf(channelId)
+        val mayUseOthers = Sending.mayUseOtherEmojis(server, channelId)
+        return MediaLinks.emojisToLinks(text, choiceOf(size).toIntOrNull() ?: MediaLinks.EMOJI_SIZE, isOptionOn(invisible)) { id, animated ->
+            val emoji = find(id)
+            when {
+                // Another server's, pasted: only Nitro might be able to send it.
+                emoji == null -> !nitro
+                !emoji.isAvailable -> true
+                emoji.guildId == server -> animated && !nitro
+                // Managed ones (Twitch) work everywhere, but not animated.
+                else -> !mayUseOthers || !(nitro || (emoji.isManaged && !animated))
+            }
+        }
+    }
+
+    private fun find(id: Long): ModelEmojiCustom? {
+        for (server in StoreEmoji.`access$getCustomEmojiStore$p`(StoreStream.getEmojis()).allGuildEmoji.values) server[id]?.let { return it }
+        return null
+    }
+
+    // endregion
+
+    private companion object {
+        /** What the chat box gives its emoji picker to answer to. */
+        const val CHAT_BOX_LISTENER =
+            "com.discord.widgets.chat.input.WidgetChatInputAttachments\$createAndConfigureExpressionFragment\$emojiPickerListener\$1"
+    }
+}

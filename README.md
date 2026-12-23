@@ -12,7 +12,7 @@ The main plugin of this repo: around 200 fixes and features for Discord 126.21 i
 | --- | --- | --- |
 | **Essential** | Fixes for what's broken. On by default. | Voice and video calls, slow uploads and downloads, archived threads, QR code login |
 | **Backports** | Features from newer Discord. Fixes asks once which ones you want. | Slash commands, voice messages, forwarding, new themes, activities, account switcher |
-| **Other** | Optional changes. Off by default. | Swipe to reply, silent typing, instant messages, reverse image search |
+| **Other** | Optional changes. Off by default. | Swipe to reply, silent typing, instant messages, reverse image search, fake Nitro emojis and stickers |
 | **Layout** | How the app looks. Mostly off by default. | Hide buttons you don't use, square server icons, newer icons |
 
 **[See everything in Fixes, explained](https://yutaplug.github.io/Aliucord/#fixes)**
@@ -28,7 +28,6 @@ Fixes replaces many standalone plugins, and offers to disable or uninstall the o
 | CustomTypingIndicator | Custom emojis and phrases in the typing bar. *Moving into Fixes.* |
 | DMActivities | Shows your friends' activities and statuses above your direct messages. |
 | DMButtonIcon | Changes the Direct Messages button's icon. |
-| FakeDecor | Sets a custom avatar decoration. Shares its API with Vencord. |
 | FallbackFont | Custom fonts for text, emoji and characters your device can't display. |
 | LargeUploads | Uploads files over your limit to a file host and sends them as links. |
 | LocalBadges | Adds badges to any profile, only visible to you. |
