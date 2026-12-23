@@ -44,6 +44,15 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     /** The search box's text as typed, put back when the page's view is made again. */
     private var typed = ""
 
+    /** Whether it was opened for one option ([searchFor]), which shows also when the filter would hide it. */
+    private var openedForOne = false
+
+    /** Opens the page with [text] in the search box. Called before it's opened. */
+    internal fun searchFor(text: String) {
+        typed = text
+        openedForOne = true
+    }
+
     /**
      * Whether [content] shows the search's matches. Picking a tab keeps the search: an option tab scrolls the matches
      * to its section, and Logs shows the Logs tab with the text left in the box for the next option tab.
@@ -288,7 +297,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         linearLayout.setBackgroundColor(background)
         pinned = pinnedArea(background)
         val savedFilter = plugin.settings.getInt(FILTER, SHOW_ALL)
-        shown = if (savedFilter >= 0 && savedFilter < FILTER_LABELS.size) savedFilter else SHOW_ALL
+        shown = if (!openedForOne && savedFilter >= 0 && savedFilter < FILTER_LABELS.size) savedFilter else SHOW_ALL
         addChangelogButton()
         addFilterButton()
 

@@ -51,8 +51,8 @@ internal class UncappedTimestampsFix :
         /** Views that ended where the time starts. */
         val endedAtTime = ArrayList<Int>()
 
-        /** Views centered in the header, with the height each one had. */
-        val centered = LinkedHashMap<Int, Int>()
+        /** Views held by the header's bottom, with the height each one had. */
+        val onHeaderBottom = LinkedHashMap<Int, Int>()
     }
 
     override fun start(context: Context) {
@@ -145,8 +145,9 @@ internal class UncappedTimestampsFix :
                 if (view.id !in changes.endedAtTime) changes.endedAtTime.add(view.id)
                 changed = true
             }
-            if (params.topToTop == PARENT_ID && params.bottomToBottom == PARENT_ID) {
-                changes.centered[view.id] = params.height
+            // Centered in the header, or only on its bottom like the role icon, which the tag follows.
+            if (params.bottomToBottom == PARENT_ID) {
+                changes.onHeaderBottom[view.id] = params.height
                 params.bottomToBottom = nameId
                 // As tall as the name, like it was as tall as the header.
                 if (params.height == ViewGroup.LayoutParams.MATCH_PARENT) params.height = 0
@@ -177,7 +178,7 @@ internal class UncappedTimestampsFix :
         var i = 0
         while (i < header.childCount) {
             val view = header.getChildAt(i++)
-            val height = changes.centered[view.id]
+            val height = changes.onHeaderBottom[view.id]
             val endedAtTime = view.id in changes.endedAtTime
             if (height == null && !endedAtTime) continue
             val params = view.layoutParams as ConstraintLayout.LayoutParams
@@ -191,7 +192,7 @@ internal class UncappedTimestampsFix :
             }
             view.layoutParams = params
         }
-        changes.centered.clear()
+        changes.onHeaderBottom.clear()
         changes.endedAtTime.clear()
 
         val params = time.layoutParams as ConstraintLayout.LayoutParams

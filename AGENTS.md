@@ -119,6 +119,7 @@ Always weigh performance and memory, in new code and in every change: Fixes runs
 - `Utils.getResId(name, type)` caches by name only and ignores the type after the first lookup, across all plugins. When Discord has the same name under two types (check `res/values/public.xml`; e.g. `voice_controls_sheet_view` is an id and a layout, `ic_close_24dp` an attr and a drawable), whoever asks second gets the wrong resource. Use it for only one of the types and look the other up with `resources.getIdentifier(name, type, "com.discord")`. 1.2.32's CallSwipe asked for the id first, and the soundboard, Voice Changer and Activities vanished from the call controls.
 - Never style a view by looking its style up by name (`TextView(ctx, null, 0, Utils.getResId("UiKit_...", "style"))`). Many of Discord's style names don't resolve that way, the lookup returns 0, and the view silently falls back to Android's default look: black text that doesn't match Discord's UI at all (the soundboard's section headers did this). Inflate a Discord layout that already has the view and take it out (e.g. `expression_picker_header_item` → `header_item_text` for section headers), or use the compile-time `com.lytefast.flexinput.R.i.<Style>` constant.
 - Don't show dialogs/sheets on `Utils.appActivity.supportFragmentManager`. Aliucord only sets `appActivity` in `AppActivity.onCreate`, so after the user opens and closes another screen (settings, search, the image viewer, plugin pages) it points at a destroyed activity, and Discord's `AppDialog`/`AppBottomSheet.show()` swallow the resulting exception, so the dialog silently never appears. Use `parentFragmentManager`/`requireActivity()` inside a fragment, or unwrap the clicked view's context to its `FragmentActivity`, and keep `Utils.appActivity` only as a fallback. Fixes' "Plugin menus" fix (`appactivity/AppActivityFix.kt`) also repoints it on `onResume`.
+- In a fix's `start`, never use `activity.window.decorView`: at app start it makes Android build the window before Discord has set it up, and the status bar stays hidden or blank. Use `window.peekDecorView()`, which is null until the window is there (Side panels on wide screens and Silent typing both did this).
 - Discord's `AppBottomSheet.show(manager, tag)` silently does nothing while a fragment with that tag is still in the manager, and `dismiss()` only queues the removal. To replace a sheet with another of the same class (e.g. a profile with another profile), dismiss it, run `manager.executePendingTransactions()`, then show the new one (see `mainprofile/MainProfileFix.kt`).
 - Never show an anonymous or local subclass of a fragment, dialog or sheet (`object : ConfirmDialog() { ... }`): Android refuses to add a fragment class that isn't public and static ("must be a public static class to be properly recreated from instance state"), and Discord's `show()` swallows the exception, so it silently never appears (the Activities sign-in question did this, and the activity waited forever). Use the class itself (`ConfirmDialog()` with its listeners, `isCancelable = false` when every way out has to be seen) or a named top-level class.
 - In a settings page opened with `Utils.openPageWithProxy` (any `SettingsPage`), never check `isAdded`, `view` or `isResumed`, and don't use `parentFragmentManager`. Aliucord's `AppFragmentProxy` runs the page's lifecycle by hand without adding it, so `isAdded` is always false and `view` null: an async callback that checks them silently does nothing, which is how the Devices page stayed on "Loading…". Keep the page's own open/closed flag (set in `onDestroyView`), take the context from `linearLayout.context`, and show dialogs on the activity unwrapped from that context (see `DevicesPage`).
@@ -266,6 +267,10 @@ Aliucord's CoreFixes makes `IconUtils.withSize` add `&size=` instead of `?size=`
 
 (`fakenitro/`, Other, five fixes behind one row, `FixGroup.NITRO`): Fake emojis (id `NitroSpoof`) and Fake stickers (id `FakeStickers`) send what your account can't use as a link (`MediaLinks`), and `LinkRows` shows such links as real ones by making the chat's rows from a changed copy of the message; the stored message stays as sent. Discord's Lottie stickers have no picture to link to, so they stay locked. Invisible link text is U+2800: Discord doesn't make a link of one whose text is only zero-width characters or special spaces. UserPFP and UserBG download their lists once a day (`OnlineList`); Decor has no list, so `DecorFix` asks for the people on screen, a few at once. Most of its decorations are still PNGs, which Discord's APNG decoder refuses, so only the ones whose name starts with `a_` are given to it. Decor's sign-in (`DecorAccount`) uses its Vencord client, as it has none for Fixes.
 
+### Settings search
+
+(`settingssearch/`, Backports): the search box is in User Settings' app bar, and its matches are a second scrolling list that takes the place of Discord's, whose rows are never moved or hidden. `SettingsRows` reads the rows from the screen at each search, so rows added by plugins are found too; tapping a match taps the real row. `DiscordOptions` reads the options on Discord's pages from their layouts' XML without inflating them. Options inside other plugins' pages can't be found, as they only exist once the page is built; those plugins are found by name.
+
 ## Discord's in-app popup (`NoticePopup`) is broken
 
 `com.discord.widgets.notice.NoticePopup` is the popup at the top of the screen (Discord's in-app message notifications use it; it's built on the Alerter library, `b.p.a.*`). Using it through `NoticePopup.enqueue` doesn't work reliably. `UpdatePopups` in `plugins/Fixes/.../updater/` works around all of this; copy it rather than calling `enqueue`.
@@ -340,6 +345,19 @@ $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$PWD\build\sock -XX:Active
 ### New machine
 
 On a new machine, `setup.ps1` (repo root, gitignored so it only exists locally; run with `powershell -ExecutionPolicy Bypass -File .\setup.ps1`) downloads the Android command-line tools, installs the SDK packages and adb, sets `ANDROID_HOME`, writes `local.properties`, adds the Gradle init script that works around `maven.aliucord.com` answering missing files with 502 (which otherwise fails every build), and connects adb to WSA. It only needs Temurin JDK 21 installed first.
+
+### Looking at videos
+
+Users often show a bug in a screen recording. ffmpeg isn't installed, and a hidden browser pane doesn't decode videos, but `scripts/video-frames.ps1` lays a video's frames out as one picture, each with its time, using Windows' own media tools. Save the picture in your temporary folder, never in the repo, then open it with your image reading tool:
+
+```powershell
+# The whole video first, to find the moment
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\video-frames.ps1 -Video "<video>" -Out "<temporary folder>\frames.png"
+# Then that moment up close: more frames in less time, and bigger
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\video-frames.ps1 -Video "<video>" -Out "<temporary folder>\close.png" -From 1.5 -To 2.5 -Count 26 -Columns 2 -Width 720
+```
+
+`-Top` and `-Bottom` (0 to 1) cut each frame to the part that matters, like `-Top 0.85` for the chat box in a recording of the whole screen. For animations, compare where things are from frame to frame (about 0.04 s apart), and check that the distances fit the cause you suspect.
 
 ### The rest
 

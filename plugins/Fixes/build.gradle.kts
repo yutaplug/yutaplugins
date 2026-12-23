@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.40"
+version = "1.2.41"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.41
+        * New in Backports, Settings search: a search box in User Settings that finds every row there, also ones added by plugins, the options on Discord's own pages, Fixes' options, and plugins with settings by name
+        * New in Essential, Side panels on wide screens: on tablets, unfolded phones and in landscape, the chat no longer turns grey and its images dark while the channel list or member list is open next to it, and the bar with the tabs swipes in from the side with the channel list instead of moving up over the chat box
+        * Full timestamps: role icons and tags like BOT stay next to the name when the time is on its own line, instead of covering the time
+        * Voice messages: the emoji button no longer slides over the microphone or under Send and then jumps back when you start typing, clear the text or send, also with Modern chat box
+        * Modern channel list: with Newer icons off, the Search, invite and Events buttons and the arrows have Discord's old icons, instead of always the new ones
+        * Onboarding and Browse Channels: the Channels & Roles and Browse Channels row has an old icon too while Newer icons is off. The option also replaces the FixOnboardingFork plugin now
+
         # 1.2.40
         * Searching the settings also finds the rows with a page of options, like Fake Nitro, Modern layout and Hide elements, not only the options in them
 

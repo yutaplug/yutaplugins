@@ -244,6 +244,8 @@ import com.github.yutaplug.fixes.voice.VoiceFix
 import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
 import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
 import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
+import com.github.yutaplug.fixes.widepanels.WidePanelsFix
+import com.github.yutaplug.fixes.settingssearch.SettingsSearchFix
 
 @AliucordPlugin(requiresRestart = true)
 class Fixes : Plugin() {
@@ -261,6 +263,7 @@ class Fixes : Plugin() {
         EmojiMenuFix(),
         NavigationBarFix(),
         ReactionWidthFix(),
+        WidePanelsFix(),
         StatusEmojiFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
@@ -343,6 +346,7 @@ class Fixes : Plugin() {
 
     /** Features from newer Discord. Off until turned on: asked once with [BackportsDialog], and again for new ones. */
     private val backports: List<Fix> = listOf(
+        SettingsSearchFix(),
         ModernMarkdown(),
         DiscordLinkMentions(),
         SlashCommandsFix(),

@@ -31,7 +31,14 @@ internal class BrowseRow(adapter: WidgetChannelsListAdapter) :
         val context = itemView.context
         itemView.findViewById<View>(Utils.getResId("channels_list_item_guild_scheduled_event_count", "id")).visibility = View.GONE
         val color = ThemeUi.color(context, "colorChannelDefault", 0xFF8E9297.toInt())
-        PickRow.ownIcon(OnboardingFix.current?.resources, "ic_browse_channels", color)?.let {
+        val fix = OnboardingFix.current
+        // The old icon while Newer icons is off, like the rest of the list.
+        val icon = if (fix?.plugin?.hasNewIcons() == false) {
+            PickRow.discordIcon(context, "ic_channels_24dp", color)
+        } else {
+            PickRow.ownIcon(fix?.resources, "ic_browse_channels", color)
+        }
+        icon?.let {
             itemView.findViewById<ImageView>(Utils.getResId("channels_list_item_guild_scheduled_event_icon", "id")).setImageDrawable(it)
         }
         val highlight = TypedValue()

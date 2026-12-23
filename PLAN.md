@@ -29,6 +29,9 @@ Already built and released.
 - [ ] **Emoji menu** (`emojimenu/EmojiMenuFix`): whether tapping an emoji opens its menu right away now.
 - [ ] **Navigation bar color** (`navigationbar/NavigationBarFix`): Xyness to confirm the bar is black with an AMOLED theme and the buttons are easy to see.
 - [ ] **Reaction width** (`reactionwidth/ReactionWidthFix`, suggestion 216, Eragon): whether reactions with small numbers are narrow everywhere now, and still slide when the number changes.
+- [ ] **Settings search** (`settingssearch/`, asked by Xyness): a look at the box in both themes, and that results open the right page, also for plugins' rows and with Collapsible settings.
+- [ ] **Side panels on wide screens** (`widepanels/`, kanta_127, Z Fold 6): whether the chat stays bright, the tab bar swipes in with the channel list, and both survive folding. Also whether the status bar stays after a restart (HattyChocolate).
+- [ ] **Emoji button in the chat box** (`voicemessages/`, HattyChocolate): whether it no longer snaps back.
 
 ## To build
 

@@ -35,7 +35,7 @@ internal class BoostBar(context: Context) : LinearLayout(context) {
         val color = ThemeUi.color(context, "colorInteractiveActive", WHITE)
         count.setTextColor(color)
         count.gravity = Gravity.END or Gravity.CENTER_VERTICAL
-        val arrow = ModernListFix.icon("ic_small_chevron_right", color)
+        val arrow = ModernListFix.matchingIcon(context, "ic_small_chevron_right", "ic_arrow_right_24dp", color)
         val size = ThemeUi.dp(context, 18)
         arrow?.setBounds(0, 0, size, size)
         count.setCompoundDrawablesRelative(null, null, arrow, null)

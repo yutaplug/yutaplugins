@@ -35,6 +35,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.modernlayout.ChatBoxCard
 import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
+import com.github.yutaplug.fixes.readonlykeyboard.FlexInputUpdates
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import java.lang.ref.WeakReference
 
@@ -151,6 +152,21 @@ internal class VoiceMessagesFix :
                     addButtons(call.args[0] as View)
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the voice message button", e)
+                }
+            },
+        )
+        // In the same go as Discord shows or hides Send, so the row is laid out once, with everything in place. Only
+        // following that layout was too late: Android was then moving the emoji button to where it would be without
+        // the microphone's change, and only put it right, with a jump, once that animation was over.
+        patcher.patch(
+            FlexInputUpdates.configureUI,
+            Hook { call ->
+                try {
+                    val bar = (FlexInputUpdates.fragmentOf(call.thisObject)?.view ?: return@Hook)
+                        .findViewById<View>(outsideId)?.parent ?: return@Hook
+                    for (ref in boxes) ref.get()?.let { if (it.bar === bar) update(it) }
+                } catch (e: Throwable) {
+                    logger.error("Couldn't update the voice message button", e)
                 }
             },
         )

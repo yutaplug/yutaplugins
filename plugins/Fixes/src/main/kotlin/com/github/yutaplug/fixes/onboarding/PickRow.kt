@@ -67,5 +67,12 @@ internal class PickRow(context: Context, titleText: CharSequence, descriptionTex
             if (resources == null || id == 0) return null
             return ResourcesCompat.getDrawable(resources, id, null)?.mutate()?.apply { if (color != null) setTint(color) }
         }
+
+        /** One of Discord's icons, in [color]. */
+        fun discordIcon(context: Context, name: String, color: Int): Drawable? {
+            val id = Utils.getResId(name, "drawable")
+            if (id == 0) return null
+            return ContextCompat.getDrawable(context, id)?.mutate()?.apply { setTint(color) }
+        }
     }
 }

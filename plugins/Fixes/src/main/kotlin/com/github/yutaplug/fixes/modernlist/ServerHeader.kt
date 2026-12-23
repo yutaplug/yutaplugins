@@ -129,7 +129,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
             gravity = Gravity.CENTER_VERTICAL
             maxLines = 1
             compoundDrawablePadding = dp(6)
-            val glass = ModernListFix.icon("ic_list_search", strong)
+            val glass = ModernListFix.matchingIcon(context, "ic_list_search", "ic_search_white_24dp", strong)
             glass?.setBounds(0, 0, dp(18), dp(18))
             setCompoundDrawablesRelative(glass, null, null, null)
         }
@@ -150,7 +150,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         background = buttonBackground()
         scaleType = ImageView.ScaleType.CENTER_INSIDE
         setPadding(dp(7), dp(7), dp(7), dp(7))
-        setImageDrawable(ModernListFix.icon("ic_invite_people", strong))
+        setImageDrawable(ModernListFix.matchingIcon(context, "ic_invite_people", "ic_guild_invite_24dp", strong))
         contentDescription = context.getString(Utils.getResId("invite_members", "string"))
         setOnClickListener { button -> shown?.let { ModernListFix.openInvite(button, it.guildId) } }
         setOnLongClickListener {
@@ -161,7 +161,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
 
     /** What Discord's Events row does, with its count of events after the icon. */
     private fun eventsButton(): View {
-        val calendar = ModernListFix.icon("ic_server_events", strong)
+        val calendar = ModernListFix.matchingIcon(context, "ic_server_events", "ic_event_24dp", strong)
         calendar?.setBounds(0, 0, dp(18), dp(18))
         eventsLabel.textSize = 14f
         eventsLabel.setTextColor(strong)
@@ -182,7 +182,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
 
     /** The server's badge and an arrow, as one drawable after the name: a long name is then cut off before them. */
     private fun afterName(server: ServerSummary): Drawable? {
-        val arrow = ModernListFix.icon("ic_small_chevron_right", strong) ?: return null
+        val arrow = ModernListFix.matchingIcon(context, "ic_small_chevron_right", "ic_arrow_right_24dp", strong) ?: return null
         val badge = when {
             server.badge != 0 -> ContextCompat.getDrawable(context, server.badge)
             server.kindIcon != null -> server.kindIcon.badge(strong)

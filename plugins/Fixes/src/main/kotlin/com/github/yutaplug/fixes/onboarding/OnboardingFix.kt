@@ -56,7 +56,7 @@ internal class OnboardingFix :
         // Which servers hide channels only comes when Discord connects.
         requiresRestart = true,
     ) {
-    override val alsoReplaces get() = listOf("ChannelBrowser")
+    override val alsoReplaces get() = listOf("ChannelBrowser", "FixOnboardingFork")
 
     lateinit var followed: FollowedChannels
         private set

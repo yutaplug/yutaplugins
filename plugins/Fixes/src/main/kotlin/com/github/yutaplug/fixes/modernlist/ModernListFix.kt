@@ -527,6 +527,10 @@ internal class ModernListFix :
         /** One of Fixes' own icons, in [color], or in its own colors without one. */
         fun icon(name: String, color: Int?): Drawable? = PickRow.ownIcon(current?.resources, name, color)
 
+        /** The same, but with Newer icons off, Discord's old icon for the same thing, [discords]. */
+        fun matchingIcon(context: Context, name: String, discords: String, color: Int): Drawable? =
+            if (hasNewIcons()) icon(name, color) else PickRow.discordIcon(context, discords, color)
+
         /** Newer Discord's banner height. 126.21's is 150. */
         private const val BANNER_DP = 130
 
