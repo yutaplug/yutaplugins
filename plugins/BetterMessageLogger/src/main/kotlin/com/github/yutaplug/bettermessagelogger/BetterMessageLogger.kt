@@ -15,8 +15,8 @@ import com.discord.stores.StoreMessages
 import com.discord.stores.StoreMessagesLoader
 import com.discord.stores.StoreStream
 import com.discord.utilities.embed.EmbedResourceUtils
+import com.discord.utilities.io.NetworkUtils
 import com.discord.utilities.uri.UriHandler
-import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
 import com.discord.widgets.chat.list.model.WidgetChatListModelMessages.MessagesWithMetadata
 import de.robv.android.xposed.XC_MethodHook
 import java.io.File
@@ -202,17 +202,38 @@ class BetterMessageLogger : Plugin() {
                 frame.result = null
             },
         )
+        // Every download button ends up here (files in chat, the image viewer, Fixes' button on media), after Discord
+        // asked for storage access. Android's downloader, which it uses, only takes web links.
         hook(
-            WidgetChatListAdapterEventsHandler::class.java,
-            "onQuickDownloadClicked",
+            NetworkUtils::class.java,
+            "downloadFile",
+            Context::class.java,
             Uri::class.java,
             String::class.java,
+            String::class.java,
+            Function1::class.java,
+            Function1::class.java,
             hook = PreHook { frame ->
-                val file = log.media?.fileOf((frame.args[0] as Uri).toString()) ?: return@PreHook
-                LocalFiles.download(file, frame.args[1] as String)
-                frame.result = true
+                val file = log.media?.fileOf(frame.args[1]?.toString()) ?: return@PreHook
+                val succeeded = frame.args[4]
+                val failed = frame.args[5]
+                LocalFiles.download(
+                    file,
+                    frame.args[2] as String?,
+                    { saved -> callBack(succeeded, saved) },
+                    { error ->
+                        logger.error("Could not copy ${file.name} to Downloads", error)
+                        callBack(failed, error)
+                    },
+                )
+                frame.result = null
             },
         )
+    }
+
+    /** Runs one of Discord's own callbacks. By reflection, since Kotlin's cast to a function type fails on them. */
+    private fun callBack(function: Any?, value: Any) = guard("report a download") {
+        function?.javaClass?.getMethod("invoke", Any::class.java)?.invoke(function, value)
     }
 
     private fun logChanged() {

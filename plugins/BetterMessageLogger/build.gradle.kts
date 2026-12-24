@@ -1,9 +1,11 @@
-version = "1.1.3"
+version = "1.1.4"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.4
+        * Fixed saved images and videos of deleted messages not downloading from the image viewer, or with the download button of Fixes
         # 1.1.3
         * Import database, at the bottom of the settings: adds the messages and edit history of another log to yours, like the BetterMessageLogger.db in the Aliucord folder of your old phone. Messages you already have aren't doubled, and places and people you ignore are left out
         * It also imports the log of the MessageLogger plugin, right from this phone or from its exported message_logger.db

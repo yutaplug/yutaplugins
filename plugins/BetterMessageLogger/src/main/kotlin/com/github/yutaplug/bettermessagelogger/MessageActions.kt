@@ -226,15 +226,21 @@ internal object LocalFiles {
         }
     }
 
-    /** What Discord's download button does for web files: a copy in Downloads. */
-    fun download(file: File, name: String) {
+    /**
+     * What Discord's download does for web files: a copy in Downloads, called [name] when it has one. Then one of the
+     * callbacks runs on the main thread, [done] with the copy's name.
+     */
+    fun download(file: File, name: String?, done: (String) -> Unit, failed: (Exception) -> Unit) {
         Utils.threadPool.execute {
-            val message = try {
+            try {
                 @Suppress("DEPRECATION")
                 val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 check(downloads.isDirectory || downloads.mkdirs())
                 val clean = StringBuilder()
-                for (char in name) clean.append(if (char in "\\/:*?\"<>|") '_' else char)
+                for (char in name.orEmpty()) clean.append(if (char in "\\/:*?\"<>|") '_' else char)
+                // Media of link embeds is named after the page's title, which has no extension.
+                val ending = ".${file.extension}"
+                if (clean.isNotEmpty() && ending.length > 1 && !clean.endsWith(ending, ignoreCase = true)) clean.append(ending)
                 val base = clean.toString().ifEmpty { file.name }
                 var target = File(downloads, base)
                 var copy = 2
@@ -245,11 +251,10 @@ internal object LocalFiles {
                 }
                 file.copyTo(target)
                 MediaScannerConnection.scanFile(Utils.appContext, arrayOf(target.path), null, null)
-                "Saved to Downloads"
-            } catch (_: Exception) {
-                "Couldn't save ${file.name}"
+                Utils.mainThread.post { done(target.name) }
+            } catch (error: Exception) {
+                Utils.mainThread.post { failed(error) }
             }
-            Utils.mainThread.post { Utils.showToast(message) }
         }
     }
 }
