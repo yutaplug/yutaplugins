@@ -155,6 +155,7 @@ import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
 import com.github.yutaplug.fixes.rolecolors.EnhancedRoleColorsFix
 import com.github.yutaplug.fixes.voicenames.VoiceDisplayNamesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
+import com.github.yutaplug.fixes.quietnotifications.QuietNotificationsFix
 import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
 import com.github.yutaplug.fixes.reportraid.RaidReportRow
@@ -339,6 +340,7 @@ class Fixes : Plugin() {
         ForumPostSwipe(),
         InAppPopupsFix(),
         NotificationTextFix(),
+        QuietNotificationsFix(),
         PolicyUpdatesFix(),
         PluginsFilterFix(),
         AllPluginsToggleFix(),

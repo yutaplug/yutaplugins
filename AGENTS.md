@@ -264,6 +264,10 @@ Aliucord's CoreFixes makes `IconUtils.withSize` add `&size=` instead of `?size=`
 
 (`notificationtext/`, Essential): Android's notifications for messages. On Android a push is a map of strings, and its `message` is JSON with only the message's `author`, `mentions`, `embeds`, `components`, `sticker_items` and `poll` (docs.discord.food, "Push Notifications"); 126.21 reads only `message_content` and the old `stickers`. `PushSummary` makes the text of a message without any, once, in `NotificationData`'s `Map` constructor, so Discord saves it with the notification. Discord logs every push whole ("Got notification: ...", in logcat), which shows what one had.
 
+### Notification light, vibration and sounds
+
+(`quietnotifications/`, Essential): since Android 8 a notification's light, vibration and sound come from its channel, which an app can't change once it's made, so while a switch is on `QuietChannels` sends notifications to a copy of their channel without them. Aliucord loads plugins only when Discord's screen opens, so no fix runs for a push that starts Discord after Android closed it. The camera flash for notifications is Android's own accessibility option, which an app can't turn off.
+
 ### Bot message layouts and forms
 
 (`componentsv2/`, `forms/`): the component types and their fields are in Discord's own docs (`discord/discord-api-docs`, `developers/components/reference.mdx`), which had collapsibles (24), overflow menus (25, with menu actions, 26) and color pickers (28) before docs.discord.food did. A type `V2Views.build` doesn't know is left out without a trace, so a message with a hole in it usually means a new type. Overflow menus sit inside action rows, which Discord draws itself: `V2Views.addMenus` puts their button between Discord's. A picked action is sent as a button's tap with a made-up `ComponentType` numbered 26. Which collapsible items are open is kept in `Collapsibles`, by message, since chat rows are rebuilt all the time. Thumbnail sizes (85, 60, 40dp, and when the responsive ones shrink) are from the web app.

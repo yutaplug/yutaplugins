@@ -38,6 +38,7 @@ Already built and released.
 - [ ] **Jump to bottom button** (suggestion 221; `jumpbutton/`): that it shows after about a screen, also with long messages and images.
 - [ ] **Emoji picker's search bar** (suggestion 222; `pickertopbar/`): that it stays hidden until the top, also for GIFs and stickers.
 - [ ] **Search preview in pinned messages** (suggestion 217; `searchpreview/`): Jump to Message, and that going back returns to the pins.
+- [ ] **Notification light, vibration and sounds** (`quietnotifications/`): real notifications with each switch on, with Discord in the background, and vibration also with the phone on vibrate. The light needs a phone with a notification LED (HattyChocolate has an S4 with LineageOS).
 
 ## To build
 

@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.42"
+version = "1.2.43"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,9 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.43
+        * New in Essential, Notification light, vibration and sounds: "Disable notifications light", "Disable notifications vibration" and "Disable sounds" in the Notifications settings work on Android 8 and newer, where they did nothing before. Sounds you picked in Android's settings are kept. If you turned one of them on before, it does what it says now, also for calls. After Android closes Discord in the background, they work again once you open it
+
         # 1.2.42
         * New in Backports, DM previews: shows the last message under each name in the DM list, like newer Discord, also in group DMs. It takes the place of the person's status and the group's member count, and replaces the Glance plugin
         * New in Backports, Jump to bottom button: the button that takes you to the newest message shows up once you are about a screen up, like in newer Discord, instead of 15 messages up. You can also pick another distance, from any amount to 5 screens
