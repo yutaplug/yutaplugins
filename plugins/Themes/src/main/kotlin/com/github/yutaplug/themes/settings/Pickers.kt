@@ -10,6 +10,7 @@ import com.discord.utilities.colors.ColorPickerUtils
 import com.github.yutaplug.themes.BLOCKED_COLOR_DARK
 import com.github.yutaplug.themes.ColorEngine
 import com.github.yutaplug.themes.FixesIcons
+import com.github.yutaplug.themes.ResourceIds
 
 /** What each `simple_colors` key changes, shown in the name picker. */
 internal val SIMPLE_DESCRIPTIONS = mapOf(
@@ -49,14 +50,14 @@ internal fun originalColor(context: Context, type: ColorListPage.Type, name: Str
 }.getOrNull()
 
 private fun resourceColor(context: Context, name: String): Int? {
-    val id = Utils.getResId(name, "color")
+    val id = ResourceIds.find(name, "color")
     if (id == 0) return null
     return ColorEngine.bypass { ContextCompat.getColorStateList(context, id)?.defaultColor }
 }
 
 /** The drawable as Discord ships it, with the theme turned off, or null. */
 internal fun originalDrawable(context: Context, name: String): Drawable? {
-    val id = Utils.getResId(name, "drawable")
+    val id = ResourceIds.find(name, "drawable")
     if (id == 0) return FixesIcons.original(name)
     return runCatching { ColorEngine.bypass { ContextCompat.getDrawable(context, id) } }.getOrNull()?.mutate()
 }

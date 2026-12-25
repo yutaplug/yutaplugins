@@ -264,7 +264,7 @@ class Themes : Plugin() {
     }
 
     private fun apply(state: ThemeState, recreate: Boolean) {
-        if (state.hasColors && !colorsInstalled) {
+        if (state.needsColorEngine && !colorsInstalled) {
             ColorEngine.install(patcher)
             colorsInstalled = true
         }

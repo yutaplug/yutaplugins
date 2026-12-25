@@ -58,6 +58,14 @@ internal class ThemeState(
 
     val hasColors = colorById.size() != 0 || attrById.size() != 0 || valueMap.size() != 0
 
+    /** Whether [ColorEngine]'s hooks have anything to do: also for a theme with only drawable tints or special colors. */
+    val needsColorEngine
+        get() = hasColors ||
+            tintById.size() != 0 ||
+            statusBar != null ||
+            inputBackground != null ||
+            blockedBackground != null
+
     val hasIcons get() = iconById.size() != 0
 
     fun color(id: Int): Int? = colorById.find(id)

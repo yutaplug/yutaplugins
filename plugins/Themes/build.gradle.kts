@@ -1,8 +1,12 @@
-version = "1.0.13"
+version = "1.0.14"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.14
+        * Fix themes that only have drawable tints (or only a status bar or blocked message color) doing nothing.
+        * Fix some of a theme's colors not being applied, and texts turning invisible in other plugins, like in the Fixes plugin's debug log.
+
         # 1.0.13
         * Themes can replace the Fixes plugin's rules channel icon (Fixes 1.2.31 or later): it's ic_rules_channel in the Icons page of the theme editor.
 

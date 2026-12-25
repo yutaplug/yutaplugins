@@ -6,7 +6,6 @@ import android.net.Uri
 import android.util.SparseArray
 import android.util.SparseIntArray
 import com.aliucord.Constants
-import com.aliucord.Utils
 import org.json.JSONObject
 import java.io.File
 import java.lang.reflect.Modifier
@@ -151,7 +150,7 @@ internal object ThemeResolver {
         // By name: only direct Resources.getColor(id) calls, as in Themer.
         val colorById = SparseIntArray()
         c.colors.forEach { (name, color) ->
-            val id = Utils.getResId(name, "color")
+            val id = ResourceIds.find(name, "color")
             if (id == 0) warnings += "Unknown color $name" else colorById.put(id, color)
         }
 
@@ -164,13 +163,13 @@ internal object ThemeResolver {
 
         val attrById = SparseIntArray()
         c.attrs.forEach { (name, color) ->
-            val id = Utils.getResId(name, "attr")
+            val id = ResourceIds.find(name, "attr")
             if (id == 0) warnings += "Unknown attribute $name" else attrById.put(id, color)
         }
 
         val tintById = SparseIntArray()
         c.tints.forEach { (name, color) ->
-            val id = Utils.getResId(name, "drawable")
+            val id = ResourceIds.find(name, "drawable")
             if (id == 0) warnings += "Unknown drawable $name" else tintById.put(id, color)
         }
 
@@ -217,7 +216,7 @@ internal object ThemeResolver {
         val rawById = SparseArray<File>()
         if (ThemeStore.customSounds) {
             c.raws.forEach { (name, url) ->
-                val id = Utils.getResId(name, "raw")
+                val id = ResourceIds.find(name, "raw")
                 if (id == 0) {
                     warnings += "Unknown sound $name"
                     return@forEach
@@ -230,14 +229,14 @@ internal object ThemeResolver {
         val fixesIcons = HashMap<String, ThemeIcon>()
         if (ThemeStore.customIcons) {
             c.icons.forEach { (name, entry) ->
-                val id = Utils.getResId(name, "drawable")
+                val id = ResourceIds.find(name, "drawable")
                 val ofFixes = name in FixesIcons.NAMES
                 if (id == 0 && !ofFixes) {
                     warnings += "Unknown drawable $name"
                     return@forEach
                 }
                 if (entry.isDrawable) {
-                    val target = Utils.getResId(entry.source, "drawable")
+                    val target = ResourceIds.find(entry.source, "drawable")
                     when {
                         target == 0 -> warnings += "Icon $name: unknown drawable ${entry.source}"
                         ofFixes -> fixesIcons[name] = ThemeIcon(name, null, target, entry.keepColors)
