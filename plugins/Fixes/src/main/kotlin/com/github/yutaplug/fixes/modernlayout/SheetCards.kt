@@ -204,7 +204,7 @@ internal abstract class SheetCards<Model>(
         /** The space next to the cards, and between a card's edge and its icons, in dp. */
         const val SIDE = 16
         private const val ICON = 24
-        private const val ICON_GAP = 16
+        const val ICON_GAP = 16
 
         /** Show more, which is on a card of its own. */
         private const val MORE_CARD = -1

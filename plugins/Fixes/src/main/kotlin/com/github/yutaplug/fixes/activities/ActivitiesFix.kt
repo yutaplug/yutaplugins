@@ -34,6 +34,8 @@ import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.frecents.FrecencyStore
+import com.github.yutaplug.fixes.modernlayout.ChatBoxCard
+import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import rx.Subscription
@@ -67,10 +69,16 @@ internal class ActivitiesFix :
 
     /**
      * A chat box's button, with the Discord buttons it follows: [leader], whose visibility it takes (the gallery
-     * button, else gift), and [gift], which it's placed next to. Kept in the button's tag, so it lives as long as the
-     * button does.
+     * button, else gift), and [gift], which it's placed next to, and the text field ([text], in [input]). Kept in the
+     * button's tag, so it lives as long as the button does.
      */
-    private class ChatButton(val button: ImageView, val leader: View, val gift: View)
+    private class ChatButton(
+        val button: ImageView,
+        val leader: View,
+        val gift: View,
+        val input: View?,
+        val text: TextView?,
+    )
 
     /**
      * The chat box buttons, held weakly: the views hold each other only, so a closed chat screen is freed. Held
@@ -119,6 +127,14 @@ internal class ActivitiesFix :
         false,
     )
 
+    val chatHiddenTyping = FixOption(
+        "activitiesChatButtonHiddenTyping",
+        "Hide the chat box button while typing",
+        "With Modern chat box, hides the chat box button while there is text, like the gift button. Without Modern " +
+            "chat box, it always hides while you type.",
+        false,
+    )
+
     val chatIcon = FixChoice(
         "activitiesChatButtonIcon",
         "Chat box button icon",
@@ -136,12 +152,37 @@ internal class ActivitiesFix :
         ICON_CONTROLLER,
     )
 
-    override val fixOptions get() = listOf(chatHidden, chatBeforeGift, callHidden, pickerHidden)
+    val pickerIcon = FixChoice(
+        "activitiesPickerTabIcon",
+        "+ menu tab icon",
+        "The icon of the Apps tab in the chat box's + menu. Applies the next time the menu opens.",
+        listOf("Apps" to ICON_APPS, "Compass" to ICON_COMPASS, "Controller" to ICON_CONTROLLER),
+        ICON_APPS,
+    )
 
-    override val fixChoices get() = listOf(chatIcon, callIcon)
+    override val fixOptions get() = listOf(chatHidden, chatBeforeGift, chatHiddenTyping, callHidden, pickerHidden)
+
+    override val fixChoices get() = listOf(chatIcon, callIcon, pickerIcon)
+
+    private val modernChatBox by lazy { plugin.fixes.firstOrNull { it is ModernChatBoxFix } }
+
+    override fun blockedReason(option: FixOption): String? {
+        if (option !== chatBeforeGift && option !== chatHiddenTyping) return null
+        if (isOptionOn(chatHidden)) return "The chat box button is hidden."
+        val modern = modernChatBox?.started == true
+        return when {
+            option === chatBeforeGift && modern ->
+                "Modern chat box is on, so the gift button is next to the emoji button instead."
+            option === chatHiddenTyping && !modern ->
+                "Modern chat box is off, so the button already hides while you type."
+            else -> null
+        }
+    }
 
     /** Applied to the buttons at once, like the options. */
     override fun onChoiceChanged(choice: FixChoice) {
+        // Read each time the + menu makes its tabs.
+        if (choice === pickerIcon) return
         if (choice === callIcon) {
             for (row in ArrayList(controlsRows)) setCallIcon(row)
             for (button in ArrayList(sheetButtons.values)) button.get()?.let { setCallIcon(it) }
@@ -365,7 +406,8 @@ internal class ActivitiesFix :
         }
     }
 
-    private fun iconFor(picked: String, context: Context): Drawable? {
+    /** The icon for [picked], a value of one of the icon choices. */
+    fun iconFor(picked: String, context: Context): Drawable? {
         val own = plugin.resources
         if (picked == ICON_APPS && own != null) {
             val apps = own.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes")
@@ -417,7 +459,13 @@ internal class ActivitiesFix :
         button.setOnClickListener { view ->
             StoreStream.getChannelsSelected().selectedChannel?.k()?.let { openSheet(view.context, it) }
         }
-        val chat = ChatButton(button, row.findViewById(Utils.getResId("gallery_btn", "id")) ?: gift, gift)
+        val chat = ChatButton(
+            button,
+            row.findViewById(Utils.getResId("gallery_btn", "id")) ?: gift,
+            gift,
+            root.findViewById(Utils.getResId("main_input_container", "id")),
+            root.findViewById(Utils.getResId("text_input", "id")),
+        )
         button.tag = chat
         place(chat)
         chatButtons.removeAll { it.get() == null }
@@ -473,8 +521,18 @@ internal class ActivitiesFix :
         // Discord hides its left buttons while you type (the gallery button tells, since Hide gift button may hide
         // the gift button by itself).
         val leftShown = chat.leader.visibility == View.VISIBLE
-        val wanted = if (!isOptionOn(chatHidden) && leftShown && channelId != null && !ActivityLauncher.needsCall(channelId)) View.VISIBLE else View.GONE
+        val shown = leftShown && !isOptionOn(chatHidden) && !hiddenByText(chat) &&
+            channelId != null && !ActivityLauncher.needsCall(channelId)
+        val wanted = if (shown) View.VISIBLE else View.GONE
         if (chat.button.visibility != wanted) chat.button.visibility = wanted
+    }
+
+    /** Modern chat box keeps the left buttons while you type, so there [chatHiddenTyping] goes by the text itself. */
+    private fun hiddenByText(chat: ChatButton): Boolean {
+        val text = chat.text ?: return false
+        if (text.length() == 0 || !isOptionOn(chatHiddenTyping)) return false
+        val bar = chat.input?.parent as? View ?: return false
+        return ChatBoxCard.of(bar) != null
     }
 
     // endregion

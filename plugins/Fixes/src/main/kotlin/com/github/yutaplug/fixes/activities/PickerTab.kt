@@ -3,7 +3,6 @@ package com.github.yutaplug.fixes.activities
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffColorFilter
 import android.view.View
-import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
@@ -16,7 +15,7 @@ import com.lytefast.flexinput.fragment.FlexInputFragment
 /**
  * An Apps tab in the chat box's + menu (gallery, files, camera, and Aliucord's polls), like newer Discord's Apps button
  * there. The menu's tabs are its pages: one more page is added in chats (it's made with Discord's controller icon, then
- * its tab gets the Apps icon), and choosing its tab (tapped or swiped to) closes the menu and opens [AppLauncherSheet].
+ * its tab gets the picked icon), and choosing its tab (tapped or swiped to) closes the menu and opens [AppLauncherSheet].
  */
 internal object PickerTab {
     private const val TAB_TAG = "fixes.activities"
@@ -79,11 +78,8 @@ internal object PickerTab {
                 val icon = Utils.getResId("ic_controller_24dp", "drawable")
                 if (icon == 0 || call.args[0] as Int != icon) return@Hook
                 val tab = call.thisObject as TabLayout.Tab
-                // Newer Discord's Apps icon, from Fixes' own resources (the page had to be made with one of Discord's).
-                fix.plugin.resources?.let { own ->
-                    val apps = own.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes")
-                    if (apps != 0) ResourcesCompat.getDrawable(own, apps, null)?.let { tab.setIcon(it) }
-                }
+                // The picked icon. The page had to be made with one of Discord's, and the Apps one is Fixes' own.
+                fix.iconFor(fix.choiceOf(fix.pickerIcon), tab.view.context)?.let { tab.setIcon(it.mutate()) }
                 val color = ThemeUi.color(tab.view.context, "flexInputIconColor", 0xFFB9BBBE.toInt())
                 tab.icon?.colorFilter = PorterDuffColorFilter(color, PorterDuff.Mode.SRC_ATOP)
             },

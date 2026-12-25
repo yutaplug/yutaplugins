@@ -83,8 +83,7 @@ internal class NotificationTextFix :
         if ((content.get(data) as String?)?.trim()?.isNotEmpty() == true) return
         // Discord has its own texts for these.
         if (messageType.getInt(data) == USER_JOIN || activityType.get(data) == MessageActivityType.JOIN) return
-        val text = PushSummary(push, ::nameOf).build() ?: return
-        content.set(data, MADE + text)
+        content.set(data, MADE + PushSummary(push, ::nameOf).build())
     }
 
     /** The part after the sender's name, when both don't surely fit on one line. */

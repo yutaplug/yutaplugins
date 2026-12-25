@@ -23,6 +23,7 @@ import com.discord.api.message.reaction.MessageReactionEmoji
 import com.discord.api.user.User
 import com.discord.stores.StoreApplicationInteractions
 import com.discord.stores.StoreStream
+import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.discord.utilities.textprocessing.node.EmojiNode
 import com.discord.views.ReactionView
@@ -72,11 +73,14 @@ internal class ReactionsSheet(
     /** The channel's server (0 in DMs), read once. */
     private val serverId by lazy { guildId() }
 
+    /** A person's name and picture in the list. */
+    private class Shown(val name: TextView, val picture: SimpleDraweeView?, val user: User?)
+
     /**
-     * Names shown before Discord had the person's server member (big servers only load members on demand): their
-     * role color and style are put on once the member arrives ([watchMembers]). Rows of this sheet only.
+     * People shown before Discord had their server member (big servers only load members on demand): their role
+     * color, style and server avatar are put on once the member arrives ([askForMembers]). Rows of this sheet only.
      */
-    private val unstyled = HashMap<Long, Pair<TextView, User?>>()
+    private val unstyled = HashMap<Long, Shown>()
     private var members: Subscription? = null
 
     override fun onViewCreated(view: View, bundle: Bundle?) {
@@ -282,13 +286,12 @@ internal class ReactionsSheet(
             logger.error("Couldn't build a row", e)
             return null
         }
-        row.findViewById<SimpleDraweeView>(Utils.getResId("manage_reactions_result_user_avatar", "id"))?.let {
-            MGImages.setImage(it, avatarUrl(userId, person))
-        }
+        val picture = row.findViewById<SimpleDraweeView>(Utils.getResId("manage_reactions_result_user_avatar", "id"))
+        picture?.let { MGImages.setImage(it, serverAvatarUrl(userId) ?: avatarUrl(userId, person)) }
         val user = userOf(person)
         row.findViewById<TextView>(Utils.getResId("manage_reactions_result_user_name", "id"))?.let { name ->
             name.text = nameOf(userId, person)
-            if (!styleName(name, userId, user)) unstyled[userId] = name to user
+            if (!styleName(name, userId, user)) unstyled[userId] = Shown(name, picture, user)
         }
         row.findViewById<ImageView>(Utils.getResId("manage_reactions_result_remove_reaction", "id"))?.apply {
             val mine = userId == StoreStream.getUsers().me?.id
@@ -367,9 +370,10 @@ internal class ReactionsSheet(
         }
         val iterator = unstyled.entries.iterator()
         while (iterator.hasNext()) {
-            val (userId, entry) = iterator.next()
+            val (userId, shown) = iterator.next()
             if (!known.containsKey(userId)) continue
-            styleName(entry.first, userId, entry.second)
+            styleName(shown.name, userId, shown.user)
+            if (shown.picture != null) serverAvatarUrl(userId)?.let { MGImages.setImage(shown.picture, it) }
             iterator.remove()
         }
     }
@@ -456,12 +460,21 @@ internal class ReactionsSheet(
             ?: text(person, "username")
     }
 
+    /** Their avatar for this server, or null when they have none here or Discord hasn't loaded their member yet. */
+    private fun serverAvatarUrl(userId: Long): String? = try {
+        StoreStream.getGuilds().members[serverId]?.get(userId)
+            ?.takeIf { it.hasAvatar() }
+            ?.let { IconUtils.INSTANCE.getForGuildMember(it, AVATAR_SIZE, false) }
+    } catch (_: Throwable) {
+        null
+    }
+
     private fun avatarUrl(userId: Long, person: JSONObject): String {
         val avatar = text(person, "avatar")
         return if (avatar.isEmpty()) {
             "https://cdn.discordapp.com/embed/avatars/${(userId shr 22) % 6}.png"
         } else {
-            "https://cdn.discordapp.com/avatars/$userId/$avatar.png?size=64"
+            "https://cdn.discordapp.com/avatars/$userId/$avatar.png?size=$AVATAR_SIZE"
         }
     }
 
@@ -479,6 +492,7 @@ internal class ReactionsSheet(
 
     private companion object {
         const val PAGE = 100
+        const val AVATAR_SIZE = 64
         const val MAX_PEOPLE = 1000
         const val MANAGE_MESSAGES = 8192L
         const val NO_COLOR = -0x1000000

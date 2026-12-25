@@ -27,6 +27,8 @@ import java.util.concurrent.Callable
 internal class ServerApp(
     val guildId: Long,
     val integrationId: Long,
+    /** 0 when Discord didn't say. */
+    val applicationId: Long,
     val name: String,
     val iconUrl: String,
     val description: String,
@@ -131,6 +133,7 @@ internal class ServerIntegrations(private val patcher: FixPatcher, private val l
         return ServerApp(
             guildId,
             integrationId,
+            text(application, "id")?.toLongOrNull() ?: 0L,
             text(application, "name") ?: text(json, "name") ?: "Unknown app",
             iconUrl(application, bot) ?: "$CDN/embed/avatars/${(integrationId shr 22) % DEFAULT_AVATARS}.png",
             text(application, "description").orEmpty(),

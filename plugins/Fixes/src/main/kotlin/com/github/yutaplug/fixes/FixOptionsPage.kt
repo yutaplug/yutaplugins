@@ -46,22 +46,21 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         linearLayout.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
         preview = fix.optionsPreview(context)?.also { addView(it) }
 
+        val switches = OptionSwitches(context, fix) { row, option, all ->
+            if (fix.onlyOptions) {
+                toggleOnly(row, option)
+            } else {
+                row.setOnCheckedListener { checked ->
+                    plugin.settings.setBool(option.key, checked)
+                    if (fix.started) fix.onOptionChanged(option)
+                    refreshPreview()
+                    plugin.refreshOptionRows()
+                    all.refresh()
+                }
+            }
+        }
         for (option in fix.fixOptions) {
-            addView(
-                makeSwitch(context, fix, option).apply {
-                    if (fix.blockedReason(option) != null) return@apply
-                    if (fix.onlyOptions) {
-                        toggleOnly(this, option)
-                        return@apply
-                    }
-                    setOnCheckedListener { checked ->
-                        plugin.settings.setBool(option.key, checked)
-                        if (fix.started) fix.onOptionChanged(option)
-                        refreshPreview()
-                        plugin.refreshOptionRows()
-                    }
-                },
-            )
+            addView(switches.add(option))
             for (action in fix.fixActions) if (action.under === option) addAction(action)
         }
 

@@ -14,6 +14,8 @@ Don't change code until the cause is known.
 - [ ] **Gift button missing with Modern chat box** (`modernlayout/ChatBoxCard`): it was gone once, and back after turning the fix off and on with a restart each time. Hidden while there's text is on purpose. The visibility code and Android's layout animation were read without finding the cause: needs Fixes' log from while it's missing ("Couldn't restyle the chat box").
 - [ ] **Reply preview gets cut off** (suggestion 157, arb, on the beta). The third mention runs off the right edge instead of wrapping. They use the ModernMentions plugin (not ours), whose avatars get cut off by themselves. It looks like lines broken for a narrower indent than the one drawn, but nothing in our code was found that does it; `profilestyles/ReplyIndent` (new in 1.2.34) only runs for names with a display name font. Waiting for: whether it happens with ModernMentions off, with Profile effects off, and in 1.2.33.
 - [ ] **Stutter and distorted colors in private calls** (my_ai). No cause found; their logs show no packet loss. The zoomed-in and sideways camera from the same report is fixed in 1.2.34 (`voice/WholeCamera`, `voice/Relay`, `voice/PinchZoom`). Only look again if they report it again, and ask for a screenshot of the colors.
+- [ ] **New themes misses some colors** (`newthemes/LookTable`): `Utils.getResId` remembers a name with the first type asked for, and `build` asks for names like `primary_600` as a color first, then as an attribute, so the attribute gets the color's id and isn't changed. Look those up by type, as `ThemeUi` does since 1.2.44, and compare the themes before and after.
+- [ ] **Share icon stays white with a theme's tint** (POT OF FLOOF): Themes 1.0.14 fixes themes with only drawable tints, but their other icons were tinted already. If it's still white there, it needs their theme file and whether they use Themes or Themer.
 
 ## Waiting for a test or an answer
 
@@ -39,6 +41,7 @@ Already built and released.
 - [ ] **Emoji picker's search bar** (suggestion 222; `pickertopbar/`): that it stays hidden until the top, also for GIFs and stickers.
 - [ ] **Search preview in pinned messages** (suggestion 217; `searchpreview/`): Jump to Message, and that going back returns to the pins.
 - [ ] **Notification light, vibration and sounds** (`quietnotifications/`): real notifications with each switch on, with Discord in the background, and vibration also with the phone on vibrate. The light needs a phone with a notification LED (HattyChocolate has an S4 with LineageOS).
+- [ ] **New in 1.2.44**: a look at Reaction popups (`reactionpopups/`), Floating profile bar (`modernlayout/ProfileBar`), Thread menu (`channelmenu/ThreadMenuFix`), Command permissions (`serversettings/`), Discord's own stickers sent as GIFs (`fakenitro/StickerGifs`), Image order in the gallery (`galleryorder/`), Missing messages (`missingmessages/`) and Flickering mentions in embeds (`embedmentions/`).
 
 ## To build
 

@@ -47,7 +47,7 @@ internal class ServerSettingsLists :
         "Server settings",
         "Fixes the bans list and audit log not loading in server settings, and invites with newer durations " +
             "(like 30 days) not showing or counting down. Bots and apps are listed under Integrations, where you can " +
-            "remove them.",
+            "choose who can use their commands, and remove them.",
     ) {
     private var integrations: ServerIntegrations? = null
 

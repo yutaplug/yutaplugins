@@ -26,7 +26,10 @@ import com.github.yutaplug.fixes.dmlist.DmListTopFix
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.copytoast.CopyToastFix
+import com.github.yutaplug.fixes.galleryorder.GalleryOrderFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
+import com.github.yutaplug.fixes.embedmentions.EmbedMentionsFix
+import com.github.yutaplug.fixes.missingmessages.MissingMessagesFix
 import com.github.yutaplug.fixes.emojimenu.EmojiMenuFix
 import com.github.yutaplug.fixes.navigationbar.NavigationBarFix
 import com.github.yutaplug.fixes.reactionwidth.ReactionWidthFix
@@ -131,6 +134,7 @@ import com.github.yutaplug.fixes.messagemenu.MenuFix
 import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
 import com.github.yutaplug.fixes.channelmenu.ChannelLinkFix
 import com.github.yutaplug.fixes.channelmenu.ChannelMenuFix
+import com.github.yutaplug.fixes.channelmenu.ThreadMenuFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
 import com.github.yutaplug.fixes.themeschedule.ThemeScheduleFix
 import com.github.yutaplug.fixes.themeshortcut.ThemeShortcutFix
@@ -146,6 +150,7 @@ import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
 import com.github.yutaplug.fixes.jumpbutton.JumpButtonFix
 import com.github.yutaplug.fixes.pickertopbar.PickerTopBarFix
 import com.github.yutaplug.fixes.dmpreviews.DmPreviewsFix
+import com.github.yutaplug.fixes.reactionpopups.ReactionPopupsFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
@@ -235,6 +240,7 @@ import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
 import com.github.yutaplug.fixes.modernlayout.ModernChannelMenuFix
 import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
 import com.github.yutaplug.fixes.modernlayout.ModernMessageMenuFix
+import com.github.yutaplug.fixes.modernlayout.ProfileBarFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
@@ -265,6 +271,7 @@ class Fixes : Plugin() {
         UpdaterFix(),
         FirstUnreadFix(),
         ChatPositionFix(),
+        MissingMessagesFix(),
         MessagePressFix(),
         MediaHoldFix(),
         EmojiMenuFix(),
@@ -319,6 +326,8 @@ class Fixes : Plugin() {
         PickerIconBarFix(),
         MediaPermissionFix(),
         AttachmentPreviewFix(),
+        GalleryOrderFix(),
+        EmbedMentionsFix(),
         VideoDecoderFix(),
         IPv4FirstFix(),
         ScreenRefreshFix(),
@@ -427,6 +436,7 @@ class Fixes : Plugin() {
         JumpButtonFix(),
         PickerTopBarFix(),
         DmPreviewsFix(),
+        ReactionPopupsFix(),
     )
 
     /** Nitro features without Nitro: behind one "Fake Nitro" row on the Other tab. */
@@ -502,6 +512,7 @@ class Fixes : Plugin() {
         ModernChatBoxFix(),
         ModernMessageMenuFix(),
         ModernChannelMenuFix(),
+        ProfileBarFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -510,6 +521,7 @@ class Fixes : Plugin() {
         FixesShortcutFix(),
         BiggerMediaPickerFix(),
         ChannelMenuFix(),
+        ThreadMenuFix(),
         ChannelSpacingFix(),
         ChannelThreadIconsFix(),
         CollapsedCategoriesFix(),

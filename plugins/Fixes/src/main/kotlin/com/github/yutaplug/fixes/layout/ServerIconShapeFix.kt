@@ -4,8 +4,11 @@ import android.content.Context
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
+import android.widget.ImageView
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
@@ -25,8 +28,9 @@ import b.f.g.f.c as Rounding
 
 /**
  * Server icons in the server list are circles (and a rounded square while selected) in 126.21. This gives them, and
- * the Direct Messages button, folders and the small icons in them, and the Favorites star, square corners of a chosen
- * roundness (newer Discord's by default), whether selected or not.
+ * the Direct Messages button, folders and the small icons in them, the Favorites star, and the buttons under the
+ * servers (Add a Server, Discover), square corners of a chosen roundness (newer Discord's by default), whether
+ * selected or not.
  *
  * Every row the server list binds is gone over afterwards: images get new corners (keeping the overlay color Fresco
  * rounds them with, so animated icons still look right; an image found unrounded is clipped instead), and circle or
@@ -40,7 +44,7 @@ internal class ServerIconShapeFix :
         "SquareServers",
         "Square server icons",
         "Server icons in the server list are rounded squares like in newer Discord instead of circles, along with " +
-            "Direct Messages and folders. Pick how rounded their corners are in the options.",
+            "Direct Messages, folders, Add a Server and Discover. Pick how rounded their corners are in the options.",
     ) {
     private val cornersChoice = FixChoice(
         "squareServersCorners",
@@ -83,7 +87,14 @@ internal class ServerIconShapeFix :
         true,
     )
 
-    override val fixOptions get() = listOf(dmsOption, folderIconsOption, foldersOption)
+    private val buttonsOption = FixOption(
+        "squareServersButtons",
+        "Add a Server and Discover too",
+        "The buttons under your servers get the same corners. Off, they stay round.",
+        true,
+    )
+
+    override val fixOptions get() = listOf(buttonsOption, dmsOption, folderIconsOption, foldersOption)
 
     /** [folderIconsOption], read once per bound row instead of for each view in it. */
     private var folderIconsOn = true
@@ -93,6 +104,12 @@ internal class ServerIconShapeFix :
 
     /** Each image this rounded: Discord's rounding, and the one this gave it. */
     private val images = WeakHashMap<SimpleDraweeView, Rerounded>()
+
+    /** The buttons' images this made narrower, with their gravity before. */
+    private val narrowed = WeakHashMap<SimpleDraweeView, Int>()
+
+    /** The rows for unavailable servers, with the icon this gave them. */
+    private val outages = WeakHashMap<ImageView, WeakReference<SquaredOutageIcon>>()
 
     /** Each background this squared, with its shape before. */
     private val backgrounds = WeakHashMap<GradientDrawable, Reshaped>()
@@ -129,6 +146,10 @@ internal class ServerIconShapeFix :
                             return
                         }
                         val radius = radius(holder.itemView.context)
+                        if (holder is GuildListViewHolder.SimpleViewHolder || holder is GuildListViewHolder.DiscordHubViewHolder) {
+                            reshapeButton(holder, radius)
+                            return
+                        }
                         folderIconsOn = isOptionOn(folderIconsOption)
                         reshape(holder.itemView, radius)
                     } catch (e: Throwable) {
@@ -162,25 +183,78 @@ internal class ServerIconShapeFix :
     override fun stop(context: Context) {
         running = false
         for (image in ArrayList(images.keys)) giveBack(image)
+        for (image in ArrayList(narrowed.keys)) widen(image)
+        for (view in ArrayList(outages.keys)) giveBackOutage(view)
         for (background in ArrayList(backgrounds.keys)) giveBack(background)
         images.clear()
+        narrowed.clear()
+        outages.clear()
         backgrounds.clear()
         decorations.clear()
         redraw()
     }
 
     /**
-     * Which rows get the shape: servers (with the Favorites star), folders, the Direct Messages button, and unread
-     * DMs with their option. Add a Server, Discover and the other buttons stay round: their circle is drawn in a view
-     * wider than the circle, which corners would show as a wide rounded box.
+     * Which rows get the shape: servers (with the Favorites star), folders, the Direct Messages button, the buttons
+     * under the servers ([reshapeButton]) and unread DMs with their options.
      */
     private fun shapes(holder: GuildListViewHolder): Boolean = when (holder) {
         is GuildListViewHolder.GuildViewHolder,
         is GuildListViewHolder.FolderViewHolder,
         is GuildListViewHolder.FriendsViewHolder,
         -> true
+        is GuildListViewHolder.SimpleViewHolder,
+        is GuildListViewHolder.DiscordHubViewHolder,
+        -> isOptionOn(buttonsOption)
         is GuildListViewHolder.PrivateChannelViewHolder -> isOptionOn(dmsOption)
         else -> false
+    }
+
+    /**
+     * Add a Server, Discover (a copy of it) and the student hubs button, and the icon for unavailable servers. The
+     * divider and the help button are the same kind of row, but have no shape to change.
+     *
+     * The buttons' circle is drawn in the middle of an image as wide as the list, where corners would make a wide box,
+     * so that image is made as wide as a server icon first.
+     */
+    private fun reshapeButton(holder: GuildListViewHolder, radius: Float) {
+        val row = holder.itemView
+        if (row is ImageView) {
+            if (holder.itemViewType != UNAVAILABLE_ROW) return
+            val known = outages[row]?.get()
+            if (known != null && row.drawable === known) {
+                known.radius = radius
+                return
+            }
+            val icon = SquaredOutageIcon(row.drawable ?: return)
+            icon.radius = radius
+            row.setImageDrawable(icon)
+            outages[row] = WeakReference(icon)
+            return
+        }
+        val image = (row as? FrameLayout)?.getChildAt(0) as? SimpleDraweeView ?: return
+        val params = image.layoutParams as? FrameLayout.LayoutParams ?: return
+        if (params.width == ViewGroup.LayoutParams.MATCH_PARENT && iconSize > 0) {
+            narrowed[image] = params.gravity
+            params.width = iconSize
+            params.gravity = Gravity.CENTER
+            image.layoutParams = params
+        }
+        reround(image, uniform(radius))
+    }
+
+    /** Makes a button's image as wide as the list again. */
+    private fun widen(image: SimpleDraweeView) {
+        val gravity = narrowed.remove(image) ?: return
+        val params = image.layoutParams as? FrameLayout.LayoutParams ?: return
+        params.width = ViewGroup.LayoutParams.MATCH_PARENT
+        params.gravity = gravity
+        image.layoutParams = params
+    }
+
+    private fun giveBackOutage(view: ImageView) {
+        val ours = outages.remove(view)?.get() ?: return
+        if (view.drawable === ours) view.setImageDrawable(ours.original)
     }
 
     override fun onChoiceChanged(choice: FixChoice) = redraw()
@@ -396,7 +470,12 @@ internal class ServerIconShapeFix :
 
     /** Gives back Discord's rounding and backgrounds to [view] and everything in it. */
     private fun restore(view: View) {
-        if (view is SimpleDraweeView) giveBack(view)
+        if (view is SimpleDraweeView) {
+            giveBack(view)
+            widen(view)
+        } else if (view is ImageView) {
+            giveBackOutage(view)
+        }
         (view.background as? GradientDrawable)?.let { giveBack(it) }
         if (view is ViewGroup) {
             var i = 0
@@ -426,6 +505,9 @@ internal class ServerIconShapeFix :
     private companion object {
         /** The default corners, like newer Discord's server icons. */
         const val NEWER_RADIUS_DP = 14
+
+        /** The list's own view type for its unavailable servers row. */
+        const val UNAVAILABLE_ROW = 4
 
         /** A closed folder's corners next to a server's: newer Discord's 12px on 44px, against 14dp on 46dp. */
         const val CLOSED_FOLDER = (12f / 44f) / (14f / 46f)

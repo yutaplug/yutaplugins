@@ -10,7 +10,8 @@ import java.util.regex.Pattern
 /**
  * The text for a push whose message has none of its own, from what else the push says about the message: its embeds,
  * Components v2, poll, stickers and attachments (docs.discord.food, "Message Create Structure"). [nameOf] looks up
- * who or what a mention is for (its kind, `@`, `&` or `#`, and its id), when the push doesn't say.
+ * who or what a mention is for (its kind, `@`, `&` or `#`, and its id), when the push doesn't say. There's always a
+ * text, so a notification without one was made while Fixes wasn't running (Aliucord starts with Discord's screen).
  */
 internal class PushSummary(
     private val push: Map<String, String>,
@@ -20,9 +21,7 @@ internal class PushSummary(
     private var length = 0
     private val mentioned = HashMap<Long, String>()
 
-    fun build(): String? {
-        // Discord wants these hidden until the notification is opened.
-        if (push["is_spoiler_channel"].toBoolean()) return null
+    fun build(): String {
         val message = push["message"]?.let {
             try {
                 JSONObject(it)
@@ -30,6 +29,8 @@ internal class PushSummary(
                 null
             }
         }
+        // Discord wants what's in these hidden until the notification is opened.
+        if (push["is_spoiler_channel"].toBoolean()) return kind(message)
         if (message != null) {
             each(message.optJSONArray("mentions")) { user ->
                 val name = text(user.optJSONObject("member"), "nick") ?: text(user, "global_name") ?: text(user, "username")
@@ -40,19 +41,65 @@ internal class PushSummary(
             addComponents(message.optJSONArray("components"), 0)
         }
         if (lines.isEmpty()) {
-            val question = push["poll_question"] ?: text(message?.optJSONObject("poll")?.optJSONObject("question"), "text")
-            if (question != null && question.trim().isNotEmpty()) add("Poll: $question")
+            val question = clean(pollQuestion(message) ?: "")
+            if (question.isNotEmpty()) addClean("Poll: $question")
         }
         if (lines.isEmpty()) {
             text(message?.optJSONArray("sticker_items")?.optJSONObject(0), "name")?.let { add("Sent a sticker: $it") }
         }
         if (lines.isEmpty()) media(message)?.let { lines.add(it) }
-        if (lines.isEmpty()) return null
+        if (lines.isEmpty()) return kind(message)
         val all = lines.joinToString("\n")
         return if (all.length <= MAX_LENGTH) all else all.substring(0, MAX_LENGTH).trim() + "…"
     }
 
+    private fun pollQuestion(message: JSONObject?): String? =
+        push["poll_question"]?.takeIf { it.trim().isNotEmpty() }
+            ?: text(message?.optJSONObject("poll")?.optJSONObject("question"), "text")
+
+    /** Only what kind of message it is, giving away nothing that's in it. */
+    private fun kind(message: JSONObject?): String {
+        val flags = push["message_flags"]?.toLongOrNull() ?: 0
+        return when {
+            push["message_reference_type"] == FORWARD -> "Forwarded a message"
+            push["message_type_"] == POLL_RESULT -> "Poll ended"
+            pollQuestion(message) != null || message?.optJSONObject("poll") != null -> "Sent a poll"
+            (message?.optJSONArray("sticker_items")?.length() ?: 0) > 0 -> "Sent a sticker"
+            flags and VOICE_MESSAGE != 0L -> "Sent a voice message"
+            // The variants Discord allows in a spoiler channel, where the others would tell how many there are.
+            push["attachment_text_variant"] == "1" -> "Sent an image"
+            push["attachment_text_variant"] == "3" -> "Sent a GIF"
+            push["attachment_text_variant"] == "4" -> "Sent a video"
+            else -> "New message"
+        }
+    }
+
+    /** An ended poll's results: the fields' names are Discord's own keys ("Poll Result Embed Structure"). */
+    private fun addPollResult(embed: JSONObject) {
+        val values = HashMap<String, String>()
+        each(embed.optJSONArray("fields")) { field ->
+            val value = text(field, "value")
+            if (value != null) values[field.optString("name")] = value
+        }
+        val question = clean(values["poll_question_text"] ?: "")
+        addClean(if (question.isEmpty()) "Poll ended" else "Poll ended: $question")
+        val total = values["total_votes"]?.toIntOrNull() ?: return
+        val votes = if (total == 1) "1 vote" else "$total votes"
+        val emoji = values["victor_answer_emoji_name"]?.let {
+            if (values.containsKey("victor_answer_emoji_id")) ":$it:" else it
+        }
+        val winner = clean(values["victor_answer_text"] ?: emoji ?: "")
+        addClean(
+            when {
+                total == 0 -> "No votes"
+                winner.isEmpty() -> "No single winner ($votes)"
+                else -> "Winner: $winner (${values["victor_answer_votes"] ?: "?"} of $votes)"
+            },
+        )
+    }
+
     private fun addEmbed(embed: JSONObject) {
+        if (embed.optString("type") == "poll_result") return addPollResult(embed)
         add(text(embed.optJSONObject("author"), "name"))
         add(text(embed, "title"))
         add(text(embed, "description"))
@@ -173,6 +220,11 @@ internal class PushSummary(
         const val MEDIA_GALLERY = 12
         const val FILE = 13
         const val COLLAPSIBLES = 24
+
+        /** `message_reference_type`, `message_type_` and a bit of `message_flags`. */
+        const val FORWARD = "1"
+        const val POLL_RESULT = "46"
+        const val VOICE_MESSAGE = 1L shl 13
 
         val SPOILER: Pattern = Pattern.compile("\\|\\|.+?\\|\\|", Pattern.DOTALL)
         val LINK: Pattern = Pattern.compile("\\[([^\\[\\]\\n]+)\\]\\(<?[a-zA-Z][a-zA-Z0-9+.-]*:[^\\s)]+(?:\\s+\"[^\"\\n]*\")?\\)")

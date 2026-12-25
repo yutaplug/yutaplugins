@@ -16,12 +16,14 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.discovery.AppAbout
+import com.github.yutaplug.fixes.onboarding.PickRow
 import com.github.yutaplug.fixes.updater.UpdaterUi
 import com.lytefast.flexinput.R
 import org.json.JSONObject
 
 /**
- * A bot or app from a server's Integrations page: who added it, its description, and Remove, which asks first.
+ * A bot or app from a server's Integrations page: who added it, its description, who can use its commands
+ * ([AppCommandsPage]), and Remove, which asks first.
  *
  * Run by Aliucord's page proxy: never checks isAdded or view, and shows dialogs on the activity (see AGENTS.md).
  */
@@ -53,6 +55,8 @@ internal class ServerAppPage(private val app: ServerApp) : SettingsPage() {
             AppAbout.addTo(linearLayout, logger)?.let { AppAbout.show(it, app.description, logger) }
         }
 
+        if (app.applicationId != 0L && CommandTargets.canManage(app.guildId)) addCommandsRow()
+
         val remove = UpdaterUi.button(context, "Remove", UpdaterUi.Kind.RED) { confirm(it) }
         linearLayout.addView(
             remove,
@@ -64,6 +68,24 @@ internal class ServerAppPage(private val app: ServerApp) : SettingsPage() {
     override fun onDestroyView() {
         open = false
         super.onDestroyView()
+    }
+
+    /** Like newer Discord, only for those who can manage roles, which changing command permissions needs. */
+    private fun addCommandsRow() {
+        val context = linearLayout.context
+        val row = PickRow(context, "Command permissions", "Who can use this app's commands, and in which channels")
+        row.check.visibility = View.GONE
+        row.icon.setImageDrawable(
+            PickRow.discordIcon(context, "ic_slash_command_24dp", ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)),
+        )
+        row.view.setOnClickListener { Utils.openPageWithProxy(it.context, AppCommandsPage(app)) }
+        val card = PickRow.card(context)
+        card.addView(row.view)
+        linearLayout.addView(
+            card,
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                .apply { topMargin = ThemeUi.dp(context, 24) },
+        )
     }
 
     private fun addLine(view: TextView, text: String, top: Int) {

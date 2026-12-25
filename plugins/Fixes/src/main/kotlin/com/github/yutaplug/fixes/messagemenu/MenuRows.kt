@@ -100,6 +100,12 @@ internal abstract class MenuRows(
         fun added(label: String, icon: String, from: String, option: String? = null, optionDefault: Boolean = true) =
             Row(TEXT_KEY + label, label, icon, from, option, optionDefault)
 
+        /** Whether [view] is the menu's header, which has the view [titleId] in it, or the line right under it. */
+        fun isHeader(view: View, titleId: Int): Boolean {
+            if (view is ViewGroup) return view.findViewById<View>(titleId) != null
+            return view.javaClass == View::class.java && view.id == View.NO_ID && (view.parent as? ViewGroup)?.indexOfChild(view) == 1
+        }
+
         /** The row itself, or the first text in it for a row made of several views. */
         fun textOf(row: View): TextView? {
             if (row is TextView) return row

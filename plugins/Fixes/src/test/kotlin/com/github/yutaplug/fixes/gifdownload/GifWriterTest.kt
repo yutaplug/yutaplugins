@@ -144,6 +144,68 @@ class GifWriterTest {
     }
 
     @Test
+    fun ownColorsAreKeptAndSeeThroughPixelsLeftOut() {
+        // Four flat colours that the general palette doesn't have, and a see-through one.
+        val drawn = intArrayOf(0xFF5865F2.toInt(), 0xFFFAA61A.toInt(), 0xFF23272A.toInt(), 0xFF99AAB5.toInt(), 0x40FFFFFF)
+        val frames = List(3) { n -> IntArray(50 * 20) { drawn[(it / 7 + n) % drawn.size] } }
+        val colors = GifColors()
+        colors.count(frames[0])
+        val out = ByteArrayOutputStream()
+        val writer = GifWriter(out, 50, 20, colors)
+        for (frame in frames) writer.frame(frame, 5)
+        writer.finish()
+        val gif = read(out.toByteArray())
+        assertEquals(listOf(5, 5, 5), gif.delays)
+        for (n in 0..2) {
+            for (i in 0..frames[n].size - 1) {
+                val index = gif.frames[n][i]
+                if (frames[n][i] ushr 24 < 128) {
+                    assertEquals(GifColors.CLEAR, index)
+                } else {
+                    assertTrue(index != GifColors.CLEAR)
+                    assertEquals(frames[n][i] and 0xFFFFFF, gif.palette[index])
+                }
+            }
+        }
+    }
+
+    @Test
+    fun manyColorsAreMadeFewer() {
+        // A gradient with far more than 255 colours, and a second frame with ones that weren't counted.
+        val size = 256
+        val gradient = IntArray(size * size) { (0xFF shl 24) or ((it % size) shl 16) or ((it / size) shl 8) or 0x40 }
+        val other = IntArray(size * size) { (0xFF shl 24) or ((it % size) shl 16) or ((it / size) shl 8) or 0x60 }
+        val colors = GifColors()
+        colors.count(gradient)
+        val out = ByteArrayOutputStream()
+        val writer = GifWriter(out, size, size, colors)
+        writer.frame(gradient, 5)
+        writer.frame(other, 5)
+        writer.finish()
+        val gif = read(out.toByteArray())
+        for (i in 0..gradient.size - 1) {
+            for (frame in 0..1) {
+                val expected = if (frame == 0) gradient[i] else other[i]
+                val actual = gif.palette[gif.frames[frame][i]]
+                for (shift in intArrayOf(16, 8, 0)) {
+                    val diff = Math.abs(((expected shr shift) and 0xFF) - ((actual shr shift) and 0xFF))
+                    assertTrue("pixel $i of frame $frame is off by $diff", diff <= 40)
+                }
+            }
+        }
+    }
+
+    @Test
+    fun emptyDrawingStillWrites() {
+        val colors = GifColors()
+        val out = ByteArrayOutputStream()
+        val writer = GifWriter(out, 4, 4, colors)
+        writer.frame(IntArray(16), 5)
+        writer.finish()
+        for (index in read(out.toByteArray()).frames[0]) assertEquals(GifColors.CLEAR, index)
+    }
+
+    @Test
     fun noisyFrameFillsTheCodeTableAndDecodes() {
         // Random pixels fill LZW's 4096-entry table many times over (12-bit codes, clear codes).
         val random = Random(7)

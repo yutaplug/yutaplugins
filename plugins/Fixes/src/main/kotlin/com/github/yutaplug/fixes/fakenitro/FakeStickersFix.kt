@@ -1,10 +1,13 @@
 package com.github.yutaplug.fixes.fakenitro
 
 import android.content.Context
+import android.net.Uri
+import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.api.channel.Channel
 import com.discord.api.permission.Permission
+import com.discord.api.premium.PremiumTier
 import com.discord.api.sticker.Sticker
 import com.discord.api.sticker.StickerFormatType
 import com.discord.api.sticker.StickerPartial
@@ -12,33 +15,42 @@ import com.discord.api.sticker.StickerType
 import com.discord.models.user.User
 import com.discord.stores.StoreStream
 import com.discord.utilities.permissions.PermissionUtils
+import com.discord.utilities.premium.PremiumUtils
 import com.discord.utilities.premium.PremiumUtilsKt
+import com.discord.utilities.rest.SendUtils
 import com.discord.utilities.stickers.StickerUtils
 import com.discord.utilities.user.UserUtils
+import com.discord.widgets.chat.MessageManager
 import com.discord.widgets.chat.input.sticker.StickerPickerViewModel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
+import com.lytefast.flexinput.model.Attachment
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
+import java.io.File
+import java.lang.reflect.Method
 
 /**
- * Stickers that need Nitro can be picked, and are sent as a link to their picture. Lottie ones stay locked: they're
- * drawings made of instructions, and Discord has no picture of them.
+ * Stickers that need Nitro can be picked, and are sent as a link to their picture. Lottie ones, which most of
+ * Discord's own are, are drawings made of instructions, and Discord has no picture of them: those are drawn on the
+ * phone and sent as a GIF file ([StickerGifs]).
  */
 internal class FakeStickersFix :
     Fix(
         "FakeStickers",
         "Fake stickers",
-        "Use stickers from other servers, and some of Discord's own, without Nitro. They're sent as a link to the " +
+        "Use stickers from other servers, and Discord's own, without Nitro. They're sent as a link to the " +
             "sticker's picture. With this on, such links are shown as normal stickers, and people without it see a " +
-            "picture if you can embed links in the channel. Most of Discord's own stickers have no picture and stay locked.",
+            "picture if you can embed links in the channel. Most of Discord's own stickers have no picture, so they're " +
+            "sent as a GIF file, which everyone sees as a GIF and which takes a moment to make the first time.",
         warning = "Getting around Nitro is against Discord's terms.",
     ) {
     private val size = FixChoice(
         "fakeStickerSize",
         "Size",
-        "How big the picture is for people who don't have this option or a mod like it. You see a normal sticker " +
-            "either way. Bigger animated ones take longer to load.",
+        "How big the picture is for people who don't have this option or a mod like it, and how big GIF files are " +
+            "for everyone. You see a sticker sent as a link as a normal one either way. Bigger animated ones take " +
+            "longer to load.",
         listOf(
             "Tiny (64 pixels)" to "64",
             "Small (96 pixels)" to "96",
@@ -79,8 +91,15 @@ internal class FakeStickersFix :
                     val channel = StoreStream.getChannels().getChannel(channelId)
                     val permissions = StoreStream.getPermissions().permissionsByChannel[channelId]
                     val me = StoreStream.getUsers().me
-                    val links = stickers.filter { it is Sticker && hasPicture(it) && needsLink(it, me, channel, permissions) }
-                    if (links.isEmpty()) return
+                    val locked = stickers.filter { it is Sticker && needsLink(it, me, channel, permissions) }
+                    if (locked.isEmpty()) return
+                    val links = locked.filter { hasPicture(it as Sticker) }
+                    val drawn = locked.filter { it !in links }.map { it as Sticker }
+                    if (drawn.isNotEmpty() && !Sending.may(Permission.ATTACH_FILES, channel?.i() ?: 0L, channelId)) {
+                        Utils.showToast("This sticker is sent as a GIF, and you can't send files in this channel")
+                        call.result = false
+                        return
+                    }
                     val text = StringBuilder((call.args[0] as String?)?.trim() ?: "")
                     for (sticker in links) {
                         if (text.isNotEmpty()) text.append('\n')
@@ -88,11 +107,92 @@ internal class FakeStickersFix :
                     }
                     call.args[0] = text.toString()
                     call.args[4] = stickers.filter { it !in links }
+                    if (drawn.isNotEmpty()) sendDrawn(call, drawn, channelId)
                 }
             },
         )
         rows.start(patcher)
     }
+
+    /**
+     * Adds the GIFs of [drawn] to the message's files. When one has to be made first, which takes a moment, the message
+     * is sent again once it's there.
+     */
+    private fun sendDrawn(call: XC_MethodHook.MethodHookParam, drawn: List<Sticker>, channelId: Long) {
+        // One that's refused now keeps its text in the chat box, so Discord gets to refuse it before anything is made.
+        if (isRefused(call)) return
+        val args = call.args.clone()
+        args[3] = channelId
+        args[4] = (args[4] as List<*>).filter { it !in drawn }
+        val pixels = pixels()
+        val kept = drawn.map { StickerGifs.kept(it, pixels) }
+        if (!kept.contains(null)) {
+            call.args[4] = args[4]
+            call.args[2] = withFiles(call.args[2] as MessageManager.AttachmentsRequest?, drawn, kept.filterNotNull())
+            return
+        }
+        val manager = call.thisObject
+        val send = call.method as Method
+        call.result = true
+        Utils.showToast("Making a GIF of the sticker…")
+        Utils.threadPool.execute {
+            val files = try {
+                drawn.map { StickerGifs.make(it, pixels) }
+            } catch (e: Throwable) {
+                logger.error("Couldn't make a GIF of a sticker", e)
+                null
+            }
+            Utils.mainThread.post {
+                try {
+                    if (files == null) {
+                        Utils.showToast("Couldn't make a GIF of the sticker")
+                        // What was sent with it still goes.
+                        val others = (args[2] as MessageManager.AttachmentsRequest?)?.attachments
+                        if ((args[0] as String).isEmpty() && others.isNullOrEmpty() && (args[4] as List<*>).isEmpty()) return@post
+                    } else {
+                        args[2] = withFiles(args[2] as MessageManager.AttachmentsRequest?, drawn, files)
+                    }
+                    send.invoke(manager, *args)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't send a sticker's GIF", e)
+                }
+            }
+        }
+    }
+
+    /** Whether Discord won't send this message, as it's too long or has a file that's too large. */
+    private fun isRefused(call: XC_MethodHook.MethodHookParam): Boolean {
+        val most = if (Sending.tier() == PremiumTier.TIER_2) {
+            SendUtils.MAX_MESSAGE_CHARACTER_COUNT_PREMIUM
+        } else {
+            SendUtils.MAX_MESSAGE_CHARACTER_COUNT
+        }
+        if ((call.args[0] as String).length > most) return true
+        val request = call.args[2] ?: return false
+        val check = MessageManager::class.java.getDeclaredMethod("validateAttachments", MessageManager.AttachmentsRequest::class.java)
+        check.isAccessible = true
+        return check.invoke(call.thisObject, request) is MessageManager.AttachmentValidationResult.FilesTooLarge
+    }
+
+    private fun withFiles(
+        request: MessageManager.AttachmentsRequest?,
+        stickers: List<Sticker>,
+        files: List<File>,
+    ): MessageManager.AttachmentsRequest {
+        val all = ArrayList<Attachment<*>>(request?.attachments ?: emptyList())
+        var megabytes = request?.currentFileSizeMB ?: 0f
+        var at = 0
+        while (at < files.size) {
+            val name = stickers[at].h().filter { it.isLetterOrDigit() || it == '-' || it == '_' }
+            all.add(Attachment<Any?>(stickers[at].id, Uri.fromFile(files[at]), (if (name.isEmpty()) "sticker" else name) + ".gif", null, false))
+            megabytes += files[at].length() / 1048576f
+            at++
+        }
+        val most = request?.maxFileSizeMB ?: PremiumUtils.INSTANCE.getMaxFileSizeMB(StoreStream.getUsers().me)
+        return MessageManager.AttachmentsRequest(megabytes, most, all)
+    }
+
+    private fun pixels() = choiceOf(size).toIntOrNull() ?: MediaLinks.STICKER_SIZE
 
     override fun stop(context: Context) {
         rows.stop()
@@ -141,11 +241,7 @@ internal class FakeStickersFix :
             Hook { call ->
                 val sticker = call.args[0] as Sticker
                 if (!needsLink(sticker, call.args[1] as User, call.args[2] as Channel?, call.args[3] as Long?)) return@Hook
-                call.result = if (hasPicture(sticker)) {
-                    StickerUtils.StickerSendability.SENDABLE
-                } else {
-                    StickerUtils.StickerSendability.SENDABLE_WITH_PREMIUM
-                }
+                call.result = StickerUtils.StickerSendability.SENDABLE
             },
         )
     }
@@ -161,6 +257,7 @@ internal class FakeStickersFix :
         return !nitro || (server != 0L && !PermissionUtils.can(Permission.USE_EXTERNAL_STICKERS, permissions))
     }
 
+    /** Not a Lottie one: Discord only has the instructions it's drawn from. */
     private fun hasPicture(sticker: Sticker) = sticker.a() != StickerFormatType.LOTTIE
 
     private fun linkOf(sticker: Sticker): String {
@@ -170,7 +267,7 @@ internal class FakeStickersFix :
             sticker.a() == StickerFormatType.APNG -> MediaLinks.Kind.ANIMATED
             else -> MediaLinks.Kind.STILL
         }
-        return MediaLinks.stickerLink(sticker.id, kind, sticker.h(), choiceOf(size).toIntOrNull() ?: MediaLinks.STICKER_SIZE)
+        return MediaLinks.stickerLink(sticker.id, kind, sticker.h(), pixels())
     }
 
     private fun partial(found: MediaLinks.FoundSticker): StickerPartial {

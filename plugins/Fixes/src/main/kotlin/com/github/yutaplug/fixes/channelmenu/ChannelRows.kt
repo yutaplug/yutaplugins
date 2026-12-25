@@ -1,7 +1,6 @@
 package com.github.yutaplug.fixes.channelmenu
 
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import com.aliucord.Utils
 import com.discord.app.AppBottomSheet
@@ -89,11 +88,7 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
 
     override fun listOf(sheet: AppBottomSheet): LinearLayout? = sheet.view?.findViewById<View>(muteId)?.parent as? LinearLayout
 
-    /** The header with the channel's name, and the line right under it. */
-    override fun isTop(view: View): Boolean {
-        if (view is ViewGroup) return view.findViewById<View>(titleId) != null
-        return view.javaClass == View::class.java && view.id == View.NO_ID && (view.parent as? ViewGroup)?.indexOfChild(view) == 1
-    }
+    override fun isTop(view: View): Boolean = isHeader(view, titleId)
 
     override fun isDanger(key: String) = key == CLOSE_DM
 }

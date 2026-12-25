@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.43"
+version = "1.2.44"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,25 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.44
+        * New in Backports, Reaction popups: a popup at the top of the screen shows when someone reacts to one of your messages while you use the app, with their server nickname and server profile picture. Tapping it opens the message. It can also be only for direct messages, and replaces the ReactionNotifier plugin
+        * New in Layout, Floating profile bar (in Modern layout): a floating card with your picture, name and status takes the place of the tabs at the bottom, like in newer Discord, with Friends, Search and a bell for your mentions next to it, each of which can be hidden in its options. Tap your name for your settings and again to go back, or hold it to change your status
+        * New in Essential, Image order in the gallery: old images from some apps (like Ancestry) no longer stay above your newest ones when you pick an image to send
+        * New in Essential, Missing messages: messages sent while the app was in the background are no longer missing when you open their channel, like from a notification. It happened after closing the app before it had finished connecting
+        * New in Essential, Flickering mentions in embeds: roles, people and channels mentioned in an embed no longer turn into "deleted-role", "invalid-user" or "deleted-channel" for a moment, like when you react to a message to get a role
+        * New in Layout, Thread menu: hide, sort and put behind "Show more" the options in the menu from holding a thread or a forum post, like Channel menu does for channels
+        * Modern channel menu: the menu from holding a thread or a forum post is on cards too
+        * Copy channel link: threads and forum posts have Copy Link in their menu too
+        * Voice and stage channel menu: holding a stage channel always opens its menu, also with the MuteVoiceAndStageChannels plugin, which muted it instead. Voice and stage channels have Mute Channel in their menu
+        * Fake stickers: the rest of Discord's own stickers can be sent too, as a GIF made on your phone. Most of them were locked before, with a message about Nitro. You need to be allowed to send files in the channel
+        * Fake emojis: emojis that are locked because their server lost its boosts can be sent too, as a link like the others, also if you have Nitro. The reactions at the top of the message menu no longer offer emojis you can't react with
+        * Server settings: a bot's page under Integrations has Command permissions, like newer Discord. Choose which roles, members and channels can use the bot's commands, for all of them together or one command at a time. You need Manage Roles in the server
+        * Square server icons: Add a Server, Discover and the other round buttons under your servers get the same corners as the servers. Turn off its new option "Add a Server and Discover too" to keep them round
+        * Reactions sheet: people show with their server profile picture when they have one, instead of their account's
+        * Message notifications: forwarded messages, voice messages, files and messages in spoiler channels say what was sent instead of having no text, and a poll that ended shows its question and the winner. After Android closes Discord in the background, notifications can still be empty until you open it
+        * Apps and activities: a new option hides the chat box button while you type with Modern chat box on, and the icon of the + menu's Apps tab can be changed too. Options that do nothing right now, like the chat box button's place while it's hidden, are greyed out and say why
+        * Debug log: entries are no longer invisible when you use the Themes plugin
+
         # 1.2.43
         * New in Essential, Notification light, vibration and sounds: "Disable notifications light", "Disable notifications vibration" and "Disable sounds" in the Notifications settings work on Android 8 and newer, where they did nothing before. Sounds you picked in Android's settings are kept. If you turned one of them on before, it does what it says now, also for calls. After Android closes Discord in the background, they work again once you open it
 

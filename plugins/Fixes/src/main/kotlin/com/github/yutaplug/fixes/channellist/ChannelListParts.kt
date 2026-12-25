@@ -16,6 +16,7 @@ import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.WidgetChannelsListItemChannelActions
+import com.discord.widgets.channels.list.WidgetChannelsListItemThreadActions
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.github.yutaplug.fixes.ThemeUi
 import java.util.concurrent.ConcurrentHashMap
@@ -40,18 +41,25 @@ internal object ChannelListParts {
      * A row for the channel long-press sheet: a copy of its own Mute row, so it has the same padding, font and icon
      * spacing. Placed after the sheet's row [afterId] (or the Mute row), and reused when the sheet is shown again.
      */
-    fun sheetRow(sheet: WidgetChannelsListItemChannelActions, id: Int, afterId: Int): TextView? {
-        val root = sheet.view ?: return null
+    fun sheetRow(sheet: WidgetChannelsListItemChannelActions, id: Int, afterId: Int): TextView? =
+        rowIn(sheet.view, "widget_channels_list_item_actions", "text_action_mute", id, afterId)
+
+    /** The same for a thread's long-press sheet. */
+    fun threadSheetRow(sheet: WidgetChannelsListItemThreadActions, id: Int, afterId: Int): TextView? =
+        rowIn(sheet.view, "widget_channels_list_item_thread_actions", "channels_list_item_thread_actions_mute", id, afterId)
+
+    /** The row [id] of the sheet [root], or a new copy of its row [copied] from the sheet's [layout], after [afterId]. */
+    private fun rowIn(root: View?, layout: String, copied: String, id: Int, afterId: Int): TextView? {
+        if (root == null) return null
         root.findViewById<TextView>(id)?.let { return it }
-        val muteId = Utils.getResId("text_action_mute", "id")
-        val mute = root.findViewById<View>(muteId) ?: return null
-        val container = mute.parent as? ViewGroup ?: return null
-        val template = LayoutInflater.from(root.context)
-            .inflate(Utils.getResId("widget_channels_list_item_actions", "layout"), null) as ViewGroup
-        val row = template.findViewById<TextView>(muteId) ?: return null
+        val copiedId = Utils.getResId(copied, "id")
+        val original = root.findViewById<View>(copiedId) ?: return null
+        val container = original.parent as? ViewGroup ?: return null
+        val template = LayoutInflater.from(root.context).inflate(Utils.getResId(layout, "layout"), null) as ViewGroup
+        val row = template.findViewById<TextView>(copiedId) ?: return null
         (row.parent as ViewGroup).removeView(row)
         row.id = id
-        val after = container.findViewById<View>(afterId)?.takeIf { it.parent === container } ?: mute
+        val after = container.findViewById<View>(afterId)?.takeIf { it.parent === container } ?: original
         container.addView(row, container.indexOfChild(after) + 1)
         return row
     }

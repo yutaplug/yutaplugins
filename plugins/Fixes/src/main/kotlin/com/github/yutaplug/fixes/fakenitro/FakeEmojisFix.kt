@@ -25,7 +25,8 @@ import java.util.WeakHashMap
 
 /**
  * Emojis that need Nitro can be picked in the chat box, and are sent as a link to their picture. Discord's servers
- * turn a real one into plain `:name:` text.
+ * turn a real one into plain `:name:` text. The same goes for "unavailable" ones, which nobody can use, with Nitro or
+ * not: those over a server's limit after it lost its boosts.
  *
  * The chat box's picker and suggestions get a copy of Discord's emoji lists in which every emoji can be used. The
  * reaction and status pickers keep Discord's own, as a link can't be used there. What needs a link is only decided
@@ -35,9 +36,10 @@ internal class FakeEmojisFix :
     Fix(
         "NitroSpoof",
         "Fake emojis",
-        "Use animated emojis and emojis from other servers without Nitro. They're sent as a link to the emoji's " +
-            "picture. With this on, such links are shown as normal emojis, and people without it see a picture if you " +
-            "can embed links in the channel. Doesn't work for reactions.",
+        "Use animated emojis and emojis from other servers without Nitro, and emojis that are locked because their " +
+            "server lost its boosts. They're sent as a link to the emoji's picture. With this on, such links are shown " +
+            "as normal emojis, and people without it see a picture if you can embed links in the channel. Doesn't work " +
+            "for reactions.",
         requiresRestart = true,
         warning = "Getting around Nitro is against Discord's terms.",
     ) {
@@ -99,6 +101,9 @@ internal class FakeEmojisFix :
     /** The last list that was unlocked and the result: the picker asks again for every letter searched. */
     private var lastUnlocked: Pair<WeakReference<EmojiSet>, EmojiSet>? = null
 
+    /** Set on a thread while the message menu asks for its emojis there. */
+    private val forMessageMenu = ThreadLocal<Boolean>()
+
     private val sheetListener by lazy {
         WidgetEmojiPickerSheet::class.java.getDeclaredField("emojiPickerListenerDelegate").apply { isAccessible = true }
     }
@@ -128,7 +133,17 @@ internal class FakeEmojisFix :
             callOf("com.discord.stores.StoreEmoji\$getEmojiSet\$hasExternalEmojiPermissionObservable\$1", 1),
             Hook { call -> if (!Sending.hasNitro()) call.result = true },
         )
-        // The suggestions' list leaves out what you can't use, unless it's asked for.
+        // The message menu's emojis are reactions, so it keeps Discord's list, without what you can't use.
+        patcher.patch(
+            callOf("com.discord.widgets.chat.list.actions.WidgetChatListActions\$Model\$Companion\$get\$2", 1),
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(call: MethodHookParam) = forMessageMenu.set(true)
+
+                override fun afterHookedMethod(call: MethodHookParam) = forMessageMenu.remove()
+            },
+        )
+        // The suggestions' list leaves out what you can't use and what's locked, unless it's asked for. The list for
+        // editing a message has to be the same: emojis with the same name are numbered by their place in it.
         patcher.patch(
             StoreEmoji::class.java.getDeclaredMethod(
                 "getEmojiSet",
@@ -136,7 +151,11 @@ internal class FakeEmojisFix :
                 Boolean::class.javaPrimitiveType,
                 Boolean::class.javaPrimitiveType,
             ),
-            PreHook { call -> if (call.args[0] is StoreEmoji.EmojiContext.Chat) call.args[1] = true },
+            PreHook { call ->
+                if (call.args[0] !is StoreEmoji.EmojiContext.Chat || forMessageMenu.get() == true) return@PreHook
+                call.args[1] = true
+                call.args[2] = true
+            },
         )
         // Highest: "Emojis with the same name" replaces this one.
         patcher.patch(
@@ -205,19 +224,34 @@ internal class FakeEmojisFix :
         )
     }
 
-    /** [emojis] with every available emoji usable. Each unlocked one is made once, also when it's in several lists. */
+    /** [emojis] with every emoji usable and available. Each unlocked one is made once, also when it's in several lists. */
     private fun unlocked(emojis: EmojiSet): EmojiSet {
         val made = IdentityHashMap<Emoji, Emoji>()
         fun each(list: Collection<Emoji>): List<Emoji> = list.map { emoji ->
-            if (emoji.isUsable) emoji else made[emoji] ?: unlocked(emoji).also { made[emoji] = it }
+            if (emoji.isUsable && emoji.isAvailable) emoji else made[emoji] ?: unlocked(emoji).also { made[emoji] = it }
         }
         val servers = LinkedHashMap<Long, List<Emoji>>()
         for ((server, list) in emojis.customEmojis) servers[server] = each(list)
         return EmojiSet(emojis.unicodeEmojis, servers, emojis.emojiIndex, each(emojis.recentEmojis), LinkedHashSet(each(emojis.favoriteEmoji)))
     }
 
-    private fun unlocked(emoji: Emoji): Emoji =
-        if (emoji !is ModelEmojiCustom || emoji.isUsable || !emoji.isAvailable) emoji else ModelEmojiCustom(emoji, emoji.disambiguationIndex, true)
+    private fun unlocked(emoji: Emoji): Emoji {
+        if (emoji !is ModelEmojiCustom || (emoji.isUsable && emoji.isAvailable)) return emoji
+        return ModelEmojiCustom(
+            emoji.id,
+            emoji.name,
+            emoji.roles,
+            emoji.isRequireColons,
+            emoji.isManaged,
+            emoji.disambiguationIndex,
+            // Its name with its number, like "cat-1".
+            emoji.firstName,
+            emoji.isAnimated,
+            true,
+            true,
+            emoji.guildId,
+        )
+    }
 
     /** The `call` Rx invokes: the bridge taking objects when there is one, else the only one. */
     private fun callOf(className: String, params: Int): Method {

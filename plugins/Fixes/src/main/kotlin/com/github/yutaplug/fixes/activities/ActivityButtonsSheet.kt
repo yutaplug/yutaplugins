@@ -8,9 +8,8 @@ import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.widgets.BottomSheet
-import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.FixChoice
-import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.OptionSwitches
 import com.lytefast.flexinput.R
 
 /**
@@ -33,24 +32,20 @@ internal class ActivityButtonsSheet(private val fix: ActivitiesFix? = null) : Bo
                 setPaddingRelative(paddingStart, paddingTop, paddingEnd, 0)
             },
         )
-        for (option in listOf(owner.chatHidden, owner.chatBeforeGift, owner.callHidden, owner.pickerHidden)) {
-            addView(toggle(owner, option))
+        val switches = OptionSwitches(context, owner) { row, option, all ->
+            row.setOnCheckedListener { on ->
+                owner.setOption(option, on)
+                all.refresh()
+            }
         }
-        addChoice(owner, owner.chatIcon)
-        addChoice(owner, owner.callIcon)
+        for (option in owner.fixOptions) addView(switches.add(option))
+        for (choice in owner.fixChoices) addChoice(owner, choice)
         addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply {
                 text = "They can be changed again in Fixes' settings, under Apps and activities."
                 background = null
             },
         )
-    }
-
-    private fun toggle(owner: ActivitiesFix, option: FixOption): CheckedSetting {
-        val row = Utils.createCheckedSetting(requireContext(), CheckedSetting.ViewType.SWITCH, option.title, option.description)
-        row.isChecked = owner.isOptionOn(option)
-        row.setOnCheckedListener { on -> owner.setOption(option, on) }
-        return row
     }
 
     /** A row from Discord's Account settings (the title, then the value and an arrow) that opens a SelectDialog. */
