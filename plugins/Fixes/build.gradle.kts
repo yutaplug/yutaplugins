@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.45"
+version = "1.2.46"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,23 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.46
+        * Favorite channels: the Favorites server lists the threads you're in under their channels, and the Favorites category at the top of a server keeps the order you gave your channels in newer Discord's Favorites too
+        * Voice and video calls: streams that kept loading because the streamer's app doesn't send VP8 video can play in H264 now. They take a few seconds longer to start
+        * Voice and video calls: /davevoice is more private: it leaves out connection details that aren't needed when you ask for help
+        * New in Backports, Post and thread options: the menu from holding a forum post has more of newer Discord's options. React to a post without opening it, and follow, close, pin or delete it. Threads get Join, Close and Delete. You only see the ones you're allowed to use
+        * Modern channel menu: the menu of threads and forum posts has its options in the same order as newer Discord, and only Delete is red
+        * New in Other: Bluetooth call quality (replaces FixBluetoothAudioQuality). Calls on Bluetooth headphones sound as good as music, using the phone's own microphone. Wired earphones and the speaker keep working as they always did
+        * New in Essential, Blurry server icons: server icons no longer turn blurry when you move servers around in the server list
+        * Logs: shared, saved and copied logs hide the keys of your calls too
+        * Reply previews: tapping the bar that counts the new messages goes to the red "New messages" line again, instead of highlighting the message above it
+        * Unread messages: Open at the first unread message, Remember chat position, Unread while the chat is covered and Clear the New messages line when sending are now one option in Other, with a switch for each in its settings. It's off until you turn it on, unless you had turned one of them on yourself: then you keep what you had
+        * Unread messages: the bar that counts the new messages no longer disappears for a moment when the app reconnects, and it and the red line show up sooner once it has. The channel the app opens with no longer sometimes has no bar because its new messages were marked as read too early, and a channel no longer sometimes stays unread at the bottom until you scroll up and down
+        * Unread messages: going to an older message, like by tapping a reply, no longer changes the number on that bar
+        * Unread messages: new option "Exact number of new messages" (off) makes that bar count up to 1000, instead of stopping at "50+"
+        * Markdown: link previews no longer get a big gap in their text when a site's description has many empty lines, like some YouTube videos
+        * Christmas surprise: if you've seen it, its options let you pick the date it plays on, like December 24 if that's when you celebrate
+
         # 1.2.45
         * New themes: a few backgrounds that kept Discord's own color, mostly in the light themes, get the theme's color
         * Always animate: animated profile pictures are round instead of square

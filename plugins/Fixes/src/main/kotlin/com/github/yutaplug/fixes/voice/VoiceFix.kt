@@ -160,6 +160,8 @@ internal class VoiceFix :
             CommandsAPI.CommandResult("```\n$text\n```", null, false)
         }
 
+        H265Decoder.patch(patcher)
+
         VoiceChanger.load(settings)
         VoiceChanger.patch(patcher, logger)
 

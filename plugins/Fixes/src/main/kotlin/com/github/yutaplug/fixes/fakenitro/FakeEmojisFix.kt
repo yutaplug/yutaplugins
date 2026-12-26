@@ -104,6 +104,16 @@ internal class FakeEmojisFix :
     /** Set on a thread while the message menu asks for its emojis there. */
     private val forMessageMenu = ThreadLocal<Boolean>()
 
+    /** Runs [ask], which asks for a chat's emojis to react with: Discord's own list, as a link can't be used there. */
+    fun <T> forReactions(ask: () -> T): T {
+        forMessageMenu.set(true)
+        try {
+            return ask()
+        } finally {
+            forMessageMenu.remove()
+        }
+    }
+
     private val sheetListener by lazy {
         WidgetEmojiPickerSheet::class.java.getDeclaredField("emojiPickerListenerDelegate").apply { isAccessible = true }
     }

@@ -184,7 +184,7 @@ internal object FixAges {
         ),
         // 1.2.22
         listOf(
-            "FirstUnread", "ChatPosition", "StatusEmoji", "CallMuteBadges", "ProfileInHeader", "WholeMessagePress",
+            "FirstUnread", "StatusEmoji", "CallMuteBadges", "ProfileInHeader", "WholeMessagePress",
         ),
         // 1.2.25
         listOf(
@@ -228,7 +228,7 @@ internal object FixAges {
         // 1.2.36
         listOf(
             "SentSpoilers", "QuickDownload", "HideMessageChatActions", "MemberLookup",
-            "EditMessagesLocally", "GroupIcons", "ChannelFlash", "UnreadWhileAway", "ReadOnSend",
+            "EditMessagesLocally", "GroupIcons", "ChannelFlash",
             "NotificationText", "SearchKept", "ReplyEdits", "DmListTop", "ThemeSchedule", "LetMeRead", "IRC",
         ),
         // 1.2.37
@@ -245,6 +245,8 @@ internal object FixAges {
         listOf("QuietNotifications"),
         // 1.2.44
         listOf("GalleryOrder", "ReactionNotifier", "ModernProfileBar", "EmbedMentions", "MissingMessages", "ThreadMenu"),
+        // 1.2.46
+        listOf("FixBluetoothAudioQuality", "PostMenu", "ServerIconQuality"),
     )
 
     private val places = HashMap<String, Int>().apply {

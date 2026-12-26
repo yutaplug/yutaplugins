@@ -20,6 +20,8 @@ internal object LogSecrets {
     private val masks = listOf(
         // A labelled secret, as a header ("Authorization: Bot xyz"), JSON ("token":"xyz") or a parameter (token=xyz).
         Mask("(?i)(\"?\\b(?:$NAMES)\\b\"?\\s*[=:]\\s*\"?(?:(?:bearer|bot|basic)\\s+)?)[^\\s\",;}&]+", "‹hidden›", keepPrefix = true),
+        // A call's transport key, a list of bytes ("secret_key":[12,236,...]). Its end is missing when the line was cut short.
+        Mask("(?i)(\"?\\bsecret_?key\"?\\s*[=:]\\s*)\\[[\\d, -]*\\]?", "‹hidden›", keepPrefix = true),
         // A bare account token (three dot-separated base64url parts) or an old two-factor one.
         Mask("(?<![A-Za-z0-9_-])(?:mfa\\.[A-Za-z0-9_-]{20,}|[A-Za-z0-9_-]{23,28}\\.[A-Za-z0-9_-]{6,7}\\.[A-Za-z0-9_-]{27,})(?![A-Za-z0-9_-])", "‹token›"),
         // Everything after a link's "?".

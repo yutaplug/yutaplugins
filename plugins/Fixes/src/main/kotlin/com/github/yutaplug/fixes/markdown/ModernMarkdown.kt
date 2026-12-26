@@ -4,7 +4,11 @@ import android.content.Context
 import android.text.SpannableStringBuilder
 import android.widget.TextView
 import com.aliucord.patcher.PreHook
+import com.discord.api.message.embed.EmbedType
 import com.discord.utilities.view.text.LinkifiedTextView
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
+import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.chat.list.entries.EmbedEntry
 import com.discord.simpleast.code.CodeNode
 import com.discord.simpleast.core.parser.Parser
 import com.discord.utilities.textprocessing.AstRenderer
@@ -140,9 +144,21 @@ internal class ModernMarkdown :
         return false
     }
 
-    /** Embed titles and field values have parsers of their own. */
+    /**
+     * Embed titles and field values have parsers of their own. A link's preview shows several empty lines in a row as
+     * one, since a site's description (like a YouTube video's) can have a dozen; a bot's embed keeps the ones it sent.
+     */
     private fun patchEmbeds(markdown: ChatMarkdown) {
-        val embeds = Class.forName("com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed")
+        val embeds = WidgetChatListAdapterItemEmbed::class.java
+        // Discord parses an embed's texts inside onConfigure, on the main thread.
+        var linkPreview = false
+        patcher.patch(
+            embeds.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            PreHook { call ->
+                val type = (call.args[1] as? EmbedEntry)?.embed?.k()
+                linkPreview = type != null && type != EmbedType.RICH
+            },
+        )
         fun parser(name: String): Any? = embeds.getDeclaredField(name).apply { isAccessible = true }.get(null)
         val titles = parser("UI_THREAD_TITLES_PARSER")
         val values = parser("UI_THREAD_VALUES_PARSER")
@@ -155,7 +171,8 @@ internal class ModernMarkdown :
                     else -> return@PreHook
                 }
                 try {
-                    call.result = markdown.parse(call.args[0] as CharSequence, call.args[1] as MessageParseState, part)
+                    call.result =
+                        markdown.parse(call.args[0] as CharSequence, call.args[1] as MessageParseState, part, linkPreview)
                 } catch (e: Throwable) {
                     logger.error("Could not show an embed's Markdown; Discord's own is used", e)
                 }

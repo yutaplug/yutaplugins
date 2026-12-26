@@ -1,12 +1,12 @@
 package com.github.yutaplug.fixes.chatposition
 
-import android.content.Context
+import com.aliucord.api.PatcherAPI
 import com.aliucord.patcher.PreHook
 import com.discord.stores.StoreStream
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.model.WidgetChatListModel
-import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.unreadchat.UnreadPart
 
 /**
  * 126.21 never saves where a chat was scrolled to: coming back to a channel, it goes to its unread messages, or else
@@ -18,13 +18,7 @@ import com.github.yutaplug.fixes.Fix
  * where it was, loading the messages around it first when they aren't loaded any more. Kept in memory only, for the
  * last [MAX_CHANNELS] channels.
  */
-internal class ChatPositionFix :
-    Fix(
-        "ChatPosition",
-        "Remember chat position",
-        "Coming back to a channel returns to where you were in it, instead of a few messages below or the newest " +
-            "message.",
-    ) {
+internal class ChatPosition(api: PatcherAPI) : UnreadPart("ChatPosition", api) {
     private class Spot(val messageId: Long, val top: Int)
 
     private val spots = object : LinkedHashMap<Long, Spot>(16, 0.75f, true) {
@@ -34,7 +28,7 @@ internal class ChatPositionFix :
     /** The channel whose saved message is being loaded again. */
     private var loadingChannel = 0L
 
-    override fun start(context: Context) {
+    override fun start() {
         patcher.patch(
             WidgetChatListAdapter::class.java.getDeclaredMethod("setData", WidgetChatListAdapter.Data::class.java),
             PreHook { call ->
@@ -60,7 +54,7 @@ internal class ChatPositionFix :
         )
     }
 
-    override fun stop(context: Context) {
+    override fun stop() {
         spots.clear()
         loadingChannel = 0L
     }

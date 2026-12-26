@@ -1,9 +1,9 @@
 package com.github.yutaplug.fixes.chatposition
 
-import android.content.Context
 import android.os.SystemClock
 import android.view.View
 import com.aliucord.Utils
+import com.aliucord.api.PatcherAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.models.message.Message
@@ -14,7 +14,7 @@ import com.discord.widgets.chat.list.WidgetChatList
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterEventsHandler
 import com.discord.widgets.chat.list.model.WidgetChatListModel
-import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.unreadchat.UnreadPart
 import rx.functions.Action0
 import java.lang.ref.WeakReference
 
@@ -34,15 +34,10 @@ import java.lang.ref.WeakReference
  * and marks them read once they're in: that's held back too.
  *
  * [MissedMessages] does the same for messages Discord hears of only after the channel opened, and [DeletedLastRead]
- * finds the first unread message when the last one you read was deleted.
+ * finds the first unread message when the last one you read was deleted. Tapping the bar goes to the divider the same
+ * way ([UnreadBarJump]).
  */
-internal class FirstUnreadFix :
-    Fix(
-        "FirstUnread",
-        "Open at the first unread message",
-        "Opening a channel with many unread messages starts at the first of them, at the top of the screen, instead " +
-            "of somewhere in the middle of them.",
-    ) {
+internal class FirstUnread(api: PatcherAPI) : UnreadPart("FirstUnread", api) {
     /** The channel whose unread messages are being loaded, and the message to show the divider after. */
     @Volatile private var loadingChannel = 0L
 
@@ -51,6 +46,10 @@ internal class FirstUnreadFix :
     /** The channel going to its divider, and until when at most that's waited for. */
     private var holding = 0L
     private var holdingUntil = 0L
+
+    /** The chat whose place was held back, to look at it again if its scroll never says it's done. */
+    private var heldBack: WeakReference<WidgetChatListAdapter>? = null
+    private val lookAgain = Runnable { publishHeldBack() }
 
     /** The scroll waiting for the list to get its rows, and how often it has. */
     private var waiting: WeakReference<WidgetChatListAdapter.ScrollToWithHighlight>? = null
@@ -64,7 +63,7 @@ internal class FirstUnreadFix :
 
     private val bannerId by lazy { Utils.getResId("chat_status_unread_messages", "id") }
 
-    override fun start(context: Context) {
+    override fun start() {
         val run = WidgetChatListAdapter.ScrollToWithHighlight::class.java.getDeclaredMethod("run")
         patcher.patch(
             run,
@@ -108,11 +107,16 @@ internal class FirstUnreadFix :
                     holding = 0L
                 } else if (state.channelId == holding && state.isAtBottomIgnoringTouch) {
                     call.result = null
+                    if (adapter != null) lookAgainLater(adapter)
                 }
             },
         )
         missed.start()
-        DeletedLastRead.patch(this)
+        DeletedLastRead.patch(patcher)
+        UnreadBarJump.patch(patcher) { channelId, readId ->
+            loadingChannel = channelId
+            loadingTarget = readId
+        }
         // Loading around a message that's gone (deleted since) would make Discord mark the channel read instead.
         patcher.patch(
             StoreMessagesLoader::class.java.getDeclaredMethod(
@@ -137,12 +141,41 @@ internal class FirstUnreadFix :
         )
     }
 
-    override fun stop(context: Context) {
+    override fun stop() {
         missed.stop()
+        Utils.mainThread.removeCallbacks(lookAgain)
+        heldBack = null
         loadingChannel = 0L
         loadingTarget = 0L
         holding = 0L
         waiting = null
+    }
+
+    private fun lookAgainLater(adapter: WidgetChatListAdapter) {
+        heldBack = WeakReference(adapter)
+        Utils.mainThread.removeCallbacks(lookAgain)
+        Utils.mainThread.postDelayed(lookAgain, holdingUntil - SystemClock.uptimeMillis() + 1)
+    }
+
+    /**
+     * Discord only looks at where the chat is when it moves. When what it saw was held back for a scroll that ended
+     * some other way, a chat at the bottom stayed unread until you scrolled up and down again.
+     */
+    private fun publishHeldBack() {
+        val adapter = heldBack?.get() ?: return
+        // The scroll finished, and Discord looked again by itself.
+        if (holding == 0L) {
+            heldBack = null
+            return
+        }
+        if (SystemClock.uptimeMillis() <= holdingUntil) {
+            lookAgainLater(adapter)
+            return
+        }
+        holding = 0L
+        heldBack = null
+        // A list that's gone counts as being at the bottom.
+        if (adapter.recycler.isAttachedToWindow) WidgetChatListAdapter.`access$publishInteractionState`(adapter)
     }
 
     /** The chat's list, or null when these events are from another one. */
@@ -182,7 +215,8 @@ internal class FirstUnreadFix :
         if (WidgetChatListAdapter.`access$getScrollToWithHighlight$p`(adapter) !== scroll) return false
         val chat = ChatPlacement.chat(adapter) ?: return false
         val id = scroll.messageId
-        val loaded = id != 0L && chat.channelId == loadingChannel && id == loadingTarget
+        val tapped = UnreadBarJump.started(scroll)
+        val loaded = tapped || (id != 0L && chat.channelId == loadingChannel && id == loadingTarget)
         if (id != 0L && !loaded) return false
         if (chat.newMessagesMarkerMessageId <= 0L) return false
         val divider = ChatPlacement.indexOfDivider(chat.list)

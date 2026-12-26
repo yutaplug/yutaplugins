@@ -1,13 +1,12 @@
 package com.github.yutaplug.fixes.unreadchat
 
-import android.content.Context
 import com.aliucord.Utils
+import com.aliucord.api.PatcherAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.models.application.Unread
 import com.discord.stores.StoreMessages
 import com.discord.stores.StoreStream
-import com.github.yutaplug.fixes.Fix
 import rx.Observable
 import rx.functions.Func2
 import rx.subjects.BehaviorSubject
@@ -17,14 +16,8 @@ import rx.subjects.BehaviorSubject
  * message marks the channel read, but leaves the line (so does the Mark As Read of the bar at the top). Here a send
  * takes both away: the message they follow is dropped when it's older than the newest one at the time of sending.
  */
-internal class ReadOnSendFix :
-    Fix(
-        "ReadOnSend",
-        "Clear the New messages line when sending",
-        "Sending a message in a channel takes away the red \"New messages\" line and the bar at the top that counts " +
-            "the new messages.",
-    ) {
-    override fun start(context: Context) {
+internal class ReadOnSend(api: PatcherAPI) : UnreadPart("ReadOnSend", api) {
+    override fun start() {
         SentPlace.active = true
         // Runs once per opened channel.
         patcher.patch(
@@ -50,7 +43,7 @@ internal class ReadOnSendFix :
         )
     }
 
-    override fun stop(context: Context) {
+    override fun stop() {
         SentPlace.active = false
     }
 

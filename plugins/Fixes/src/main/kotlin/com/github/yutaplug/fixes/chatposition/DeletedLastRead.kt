@@ -3,7 +3,7 @@ package com.github.yutaplug.fixes.chatposition
 import com.aliucord.patcher.PreHook
 import com.discord.models.application.Unread
 import com.discord.models.message.Message
-import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixPatcher
 
 /**
  * Discord counts a channel's unread messages back to the last one read, and puts the "New messages" line after it. When
@@ -11,11 +11,11 @@ import com.github.yutaplug.fixes.Fix
  * ("50+ new messages") and there's no line. Here the newest message left from before it takes its place.
  */
 internal object DeletedLastRead {
-    fun patch(fix: Fix) {
+    fun patch(patcher: FixPatcher) {
         // Makes the open channel's unread state each time its loaded messages change.
         val type = Class.forName("com.discord.stores.StoreReadStates\$computeUnreadMarker\$4\$1")
         val markerField = type.getDeclaredField("\$marker").apply { isAccessible = true }
-        fix.patcher.patch(
+        patcher.patch(
             type.declaredMethods.first { it.name == "call" && it.returnType == Any::class.java },
             PreHook { call ->
                 val marker = markerField.get(call.thisObject) as Unread.Marker

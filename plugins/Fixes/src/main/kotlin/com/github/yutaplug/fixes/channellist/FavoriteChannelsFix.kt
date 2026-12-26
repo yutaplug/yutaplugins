@@ -402,8 +402,8 @@ internal class FavoriteChannelsFix :
         }
 
         val section = ArrayList<ChannelListItem>()
-        addCategory(section, guildId, FAVORITES_ID, "Favorites", favorites, rowsOf)
-        addCategory(section, guildId, PINNED_ID, "Pinned", pinned, rowsOf)
+        addCategory(section, guildId, FAVORITES_ID, "Favorites", FavoriteList.layout().inOneList(favorites), rowsOf)
+        addCategory(section, guildId, PINNED_ID, "Pinned", pinned.sortedBy { it.w() }, rowsOf)
         if (section.isEmpty()) {
             logger.verbose("Server $guildId: ${favorites.size} favorite and ${pinned.size} pinned channels, none in its list to move")
             return null
@@ -423,7 +423,7 @@ internal class FavoriteChannelsFix :
     }
 
     /**
-     * Adds a made-up category named [name] with [channels]' rows to [section], in the server's channel order. Text
+     * Adds a made-up category named [name] with [channels]' rows to [section], in the order given. Text
      * channels Discord left out of its list (read, or in a muted category, while it's collapsed) get a row of their own;
      * nothing is added when none of them can be shown.
      */
@@ -439,7 +439,7 @@ internal class FavoriteChannelsFix :
         val permissions = StoreStream.getPermissions().permissionsByChannel
         val overrides = StoreStream.getUserGuildSettings().guildSettings[guildId]
         val groups = ArrayList<List<ChannelListItem>>()
-        for (channel in channels.sortedBy { it.w() }) {
+        for (channel in channels) {
             val rows = rowsOf[channel.k()]
             if (rows != null) {
                 groups.add(rows)

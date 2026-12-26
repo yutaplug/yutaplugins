@@ -59,7 +59,7 @@ internal class MessageMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
     }
 
     /** How many buttons fit in the menu's emoji row, up to newer Discord's six (more only on tablets), and their gap. */
-    private class EmojiRow(emojis: RecyclerView, recent: Int) {
+    class EmojiRow(emojis: RecyclerView, recent: Int) {
         val count: Int
         val space: Int
 
@@ -78,7 +78,7 @@ internal class MessageMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
     }
 
     companion object {
-        private const val EMOJI_BUTTON = 48
+        const val EMOJI_BUTTON = 48
         private const val EMOJIS = 6
 
         fun start(fix: Fix) {

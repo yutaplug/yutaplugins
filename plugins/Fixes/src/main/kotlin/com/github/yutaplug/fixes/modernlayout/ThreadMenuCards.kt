@@ -23,6 +23,7 @@ internal class ThreadMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLayo
 
     init {
         dressArchiveRow()
+        calmLeaveRow()
     }
 
     /** Archive Settings has its icon in a view of its own, which nothing sets again. */
@@ -34,9 +35,15 @@ internal class ThreadMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLayo
         icon.setPaddingRelative(0, 0, ThemeUi.dp(context, ICON_GAP), 0)
     }
 
+    /** Leave is red in 126.21. In newer Discord only Delete is. */
+    private fun calmLeaveRow() {
+        val normal = list.findViewById<TextView>(Utils.getResId(ThreadRows.EDIT, "id"))?.textColors ?: return
+        list.findViewById<TextView>(Utils.getResId(ThreadRows.LEAVE, "id"))?.setTextColor(normal)
+    }
+
     override fun show(model: WidgetChannelsListItemThreadActions.Model) {
         isMuted = model.isMuted
-        isPost = model.parentChannel?.D() in FORUMS
+        isPost = ThreadRows.isPost(model)
         header.shapeIcon(model.guild != null)
         ThreadRows.hideDividers(list)
         arrange()
@@ -59,6 +66,10 @@ internal class ThreadMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLayo
             ThreadRows.TAGS -> "pencil"
             ThreadRows.UNARCHIVE -> "clock"
             ThreadRows.LOCK -> "lock"
+            ThreadRows.JOIN -> "userplus"
+            ThreadRows.CLOSE -> "circlex"
+            ThreadRows.PIN -> "pin"
+            ThreadRows.DELETE -> "trash"
             ThreadRows.LEAVE -> "doorexit"
             ThreadRows.COPY_ID -> "idcard"
             else -> return null
@@ -67,9 +78,6 @@ internal class ThreadMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLayo
     }
 
     companion object {
-        /** Forum and media channels, whose threads are posts. */
-        private val FORUMS = setOf(15, 16)
-
         fun start(fix: Fix) = follow(fix, ThreadRows.setUp, ThreadRows) { sheet, list -> ThreadMenuCards(fix, sheet, list) }
     }
 }

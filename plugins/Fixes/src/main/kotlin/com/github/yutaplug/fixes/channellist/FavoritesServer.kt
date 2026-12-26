@@ -26,12 +26,16 @@ import com.discord.models.guild.Guild
 import com.discord.stores.StoreCollapsedChannelCategories
 import com.discord.stores.StoreNavigation
 import com.discord.stores.StoreStream
+import com.discord.stores.StoreThreadsActiveJoined
+import com.discord.utilities.permissions.PermissionUtils
+import com.discord.utilities.threads.ThreadUtils
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.items.ChannelListBottomNavSpaceItem
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemCategory
 import com.discord.widgets.channels.list.items.ChannelListItemTextChannel
+import com.discord.widgets.channels.list.items.ChannelListItemThread
 import com.discord.widgets.channels.list.items.ChannelListItemVoiceChannel
 import com.discord.widgets.guilds.list.GuildListItem
 import com.discord.widgets.guilds.list.GuildListViewHolder
@@ -39,6 +43,7 @@ import com.discord.widgets.guilds.list.WidgetGuildListAdapter
 import com.discord.widgets.guilds.list.WidgetGuildsList
 import com.github.yutaplug.fixes.FixPatcher
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.archivedthreads.InactiveThreads
 import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONArray
 import org.json.JSONObject
@@ -47,8 +52,9 @@ import java.lang.ref.WeakReference
 
 /**
  * The Favorites server of newer Discord: a star under the Direct Messages button in the server list that shows the
- * favorite channels of every server, each server under its own collapsible category, then the categories of favorites
- * made in newer Discord. Holding it (or tapping the Favorites header) offers Hide Favorites and Reset Favorites.
+ * favorite channels of every server and their threads, each server under its own collapsible category, then the
+ * categories of favorites made in newer Discord. Holding it (or tapping the Favorites header) offers Hide Favorites
+ * and Reset Favorites.
  *
  * It isn't a real server: Discord's selected server stays whatever it was, and opening a favorite selects that
  * channel's own server as usual. While Favorites is open, the server list shows the star as selected instead, and the
@@ -68,6 +74,9 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private var discordItems: List<GuildListItem>? = null
 
     @Volatile private var unreadChannels: Set<Long> = emptySet()
+
+    /** The active threads you're in, of every server, by their id. */
+    @Volatile private var joinedThreads: Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread> = emptyMap()
     private var lastSelectedChannel = 0L
     private var menu: WeakReference<View>? = null
 
@@ -193,12 +202,18 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         }
 
         val mentions = mentionCounts()
+        val threads = threadsOf(favorites, mentions)
         var mentionTotal = 0
         var unread = false
         for (group in favorites) {
             for (channel in group.channels) {
                 mentionTotal += mentions[channel.k()] ?: 0
-                if (!unread && channel.k() in unreadChannels && !isMuted(channel.i(), channel.k())) unread = true
+                val muted = isMuted(channel.i(), channel.k())
+                if (!unread && !muted && channel.k() in unreadChannels) unread = true
+                for (thread in threads[channel.k()] ?: continue) {
+                    mentionTotal += mentions[thread.k()] ?: 0
+                    if (!unread && !muted && thread.k() in unreadChannels && !isThreadMuted(thread.k())) unread = true
+                }
             }
         }
         val star = GuildListItem.GuildItem(
@@ -313,6 +328,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         val selected = StoreStream.getChannelsSelected().id
         val voice = StoreStream.getVoiceChannelSelected().selectedVoiceChannelId
         val mentions = mentionCounts()
+        val threads = threadsOf(favorites, mentions)
         val permissions = StoreStream.getPermissions().permissionsByChannel
         val voiceStates = try {
             StoreStream.getVoiceStates().get()
@@ -330,8 +346,9 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                 val muted = isMuted(guildId, id)
                 val unread = id in unreadChannels && !muted
                 val mentionCount = mentions[id] ?: 0
+                val threadRows = threadRows(threads[id], id == selected, collapsed || muted, selected, mentions)
                 // A collapsed category still shows its selected and unread channels, like Discord's own.
-                if (collapsed && id != selected && !unread && mentionCount == 0) continue
+                if (collapsed && id != selected && !unread && mentionCount == 0 && threadRows.isEmpty()) continue
                 items.add(
                     if (channel.D() in VOICE_TYPES) {
                         val inside = voiceStates[guildId]?.values?.count { it.a() == id } ?: 0
@@ -343,11 +360,65 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                         ChannelListItemTextChannel(channel, id == selected, mentionCount, unread, muted, false, false, false, false)
                     },
                 )
+                items.addAll(threadRows)
             }
         }
         // Keeps the list's last rows clear of the bottom navigation, like Discord's own list.
         if (model.items.any { it is ChannelListBottomNavSpaceItem }) items.add(ChannelListBottomNavSpaceItem(GUILD_ID))
         return model.copy(pseudoGuild, items, true, false, false, emptyList())
+    }
+
+    /**
+     * The threads to list under the channels of [groups], by channel, in Discord's order: the active ones you're in,
+     * and the one that's open.
+     */
+    private fun threadsOf(groups: List<Group>, mentions: Map<Long, Int>): Map<Long, Collection<Channel>> {
+        val parents = HashSet<Long>()
+        for (group in groups) for (channel in group.channels) parents.add(channel.k())
+        val joined = HashMap<Long, MutableMap<Long, StoreThreadsActiveJoined.ActiveJoinedThread>>()
+        for ((id, thread) in joinedThreads) {
+            val parent = thread.channel.u()
+            if (parent in parents) joined.getOrPut(parent) { HashMap() }[id] = thread
+        }
+        val selected = StoreStream.getChannelsSelected().selectedChannel
+        return ThreadUtils.INSTANCE.sortThreadsForChannelList(InactiveThreads.listed(joined, mentions, unreadChannels), selected)
+    }
+
+    /**
+     * The rows of a channel's [threads], with the line that joins them to it. With [onlyNew] (its category is
+     * collapsed, or the channel is muted) they're only the unread ones, unless the channel or a thread of it is open.
+     */
+    private fun threadRows(
+        threads: Collection<Channel>?,
+        channelOpen: Boolean,
+        onlyNew: Boolean,
+        selected: Long,
+        mentions: Map<Long, Int>,
+    ): List<ChannelListItemThread> {
+        if (threads == null || threads.isEmpty()) return emptyList()
+        val permissions = StoreStream.getPermissions().permissionsByChannel
+        val all = !onlyNew || channelOpen || threads.any { it.k() == selected }
+        val rows = ArrayList<ChannelListItemThread>()
+        for (thread in threads) {
+            val id = thread.k()
+            if (!PermissionUtils.INSTANCE.hasAccess(thread, permissions[id])) continue
+            val muted = isThreadMuted(id)
+            val unread = id in unreadChannels
+            val mentionCount = mentions[id] ?: 0
+            if (!all && (!unread || muted) && mentionCount == 0) continue
+            rows.add(ChannelListItemThread(thread, id == selected, mentionCount, unread, false, muted))
+        }
+        var at = 0
+        while (at < rows.size) {
+            rows[at].spineType = when {
+                rows.size == 1 -> WidgetChannelListModel.ThreadSpineType.Single.INSTANCE
+                at == 0 -> WidgetChannelListModel.ThreadSpineType.Start.INSTANCE
+                at == rows.size - 1 -> WidgetChannelListModel.ThreadSpineType.End.INSTANCE
+                else -> WidgetChannelListModel.ThreadSpineType.Middle.INSTANCE
+            }
+            at++
+        }
+        return rows
     }
 
     /** A made-up category named after [group], for Discord's own category row. */
@@ -447,6 +518,8 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         false
     }
 
+    private fun isThreadMuted(threadId: Long) = joinedThreads[threadId]?.muted == true
+
     private fun mentionCounts(): Map<Long, Int> = try {
         StoreStream.getMentions().mentionCounts
     } catch (_: Throwable) {
@@ -487,6 +560,14 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         subscriptions.add(
             StoreStream.getReadStates().unreadChannelIds.subscribe {
                 unreadChannels = this ?: emptySet()
+                refreshSoon()
+            },
+        )
+        // This store has no static getter, and from Kotlin StoreStream.Companion is the class, so the field is read.
+        val stores = StoreStream::class.java.getField("Companion").get(null) as StoreStream.Companion
+        subscriptions.add(
+            stores.threadsActiveJoined.observeAllActiveJoinedThreadsById().subscribe {
+                joinedThreads = this ?: emptyMap()
                 refreshSoon()
             },
         )

@@ -1,21 +1,18 @@
 package com.github.yutaplug.fixes.unreadchat
 
-import android.content.Context
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
+import com.aliucord.api.PatcherAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.utils.RxUtils.subscribe
 import com.discord.models.application.Unread
-import com.discord.stores.SelectedChannelAnalyticsLocation
-import com.discord.stores.StoreChannelsSelected
 import com.discord.stores.StoreStream
 import com.discord.utilities.channel.ChannelSelector
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemTextChannel
 import com.discord.widgets.channels.list.items.ChannelListItemThread
-import com.github.yutaplug.fixes.Fix
 import rx.Observable
 import rx.Subscription
 import rx.functions.Func2
@@ -28,13 +25,7 @@ import rx.functions.Func2
  * unread) nor puts the unread mark next to it, so while the chat is covered both do. The "New messages" line is worked
  * out only when a channel opens, so that's done again when coming back to unread messages.
  */
-internal class UnreadWhileAwayFix :
-    Fix(
-        "UnreadWhileAway",
-        "Unread while the chat is covered",
-        "New messages in the open channel stay unread while you're in the channel list, the member list or another " +
-            "tab, until you go back to the chat.",
-    ) {
+internal class UnreadWhileAway(api: PatcherAPI) : UnreadPart("UnreadWhileAway", api) {
     @Volatile private var covered = false
 
     /** Off once the fix stops: what it added to Discord's streams stays there until another channel opens. */
@@ -48,11 +39,7 @@ internal class UnreadWhileAwayFix :
     private val channelMarkId by lazy { Utils.getResId("channels_item_channel_unread", "id") }
     private val threadMarkId by lazy { Utils.getResId("channels_item_thread_unread", "id") }
 
-    private val openChannel by lazy {
-        StoreChannelsSelected::class.java.getDeclaredField("selectedChannel").apply { isAccessible = true }
-    }
-
-    override fun start(context: Context) {
+    override fun start() {
         active = true
         followed = false
         // Which channel to mark read, or 0 for none. Runs once per opened channel, like the one below.
@@ -90,39 +77,17 @@ internal class UnreadWhileAwayFix :
             if (away != covered) {
                 covered = away
                 countMentions(away)
-                if (away && !followed) followOpenChannel()
+                if (away && !followed) OpenChannel.setUpAgain(logger)
             }
         }
     }
 
-    override fun stop(context: Context) {
+    override fun stop() {
         active = false
         watch?.unsubscribe()
         watch = null
         if (covered) countMentions(false)
         covered = false
-    }
-
-    /**
-     * The channel Discord opens at startup is often set up before Fixes starts, as is the open one when the fix is
-     * turned on. Discord sets a channel up again when anything about it differs, so this changes the one thing that's
-     * only for its analytics: from where the channel was opened.
-     */
-    private fun followOpenChannel() {
-        ChannelSelector.getInstance().dispatcher.schedule {
-            try {
-                val store = StoreStream.getChannelsSelected()
-                val open = openChannel.get(store) as? StoreChannelsSelected.ResolvedSelectedChannel.Channel
-                // Setting it up again would undo your Mark Unread: left for the next time then.
-                if (open != null && StoreStream.getMessageAck().getForChannel(open.channel.k())?.isLockedAck != true) {
-                    val from = if (open.analyticsLocation == null) SelectedChannelAnalyticsLocation.CHANNEL_LIST else null
-                    openChannel.set(store, StoreChannelsSelected.ResolvedSelectedChannel.Channel(open.channel, open.peekParent, from))
-                    store.markChanged()
-                }
-            } catch (e: Throwable) {
-                logger.error("Couldn't follow the open channel", e)
-            }
-        }
     }
 
     /** Hooks a lambda of Discord's that returns a stream, at the untyped method its caller uses. */

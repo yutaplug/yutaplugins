@@ -53,6 +53,7 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
         text: CharSequence,
         startState: MessageParseState = MessageParseState.`access$getInitialState$cp`(),
         part: Part = Part.MESSAGE,
+        oneEmptyLine: Boolean = false,
     ): MutableList<ChatNode> {
         val blocks = part == Part.MESSAGE || part == Part.LIST_ITEM
         val discords = Rules.INSTANCE
@@ -84,6 +85,7 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
         parser.addRule(LiveEmojiRule(discords.createUnicodeEmojiRule()))
         parser.addRule(ShortTimestampRule())
         parser.addRule(discords.createTimestampRule())
+        if (oneEmptyLine) parser.addRule(EmptyLinesRule())
         parser.addRule(LineBreakRule())
         // Bold, italics, underline, strikethrough and plain text.
         parser.addRules(e.a<MessageRenderContext, MessageParseState>(false, false))
@@ -171,6 +173,12 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
 private class LineBreakRule : ChatRule(LINE_BREAK) {
     override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
         ChatSpec(PlainText<MessageRenderContext>("\n"), state)
+}
+
+/** Several empty lines in a row, shown as one, as 126.21's own parser does. */
+private class EmptyLinesRule : ChatRule(EMPTY_LINES) {
+    override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec =
+        ChatSpec(PlainText<MessageRenderContext>("\n\n"), state)
 }
 
 /** `\*` and the like: the character itself, never Markdown. */
@@ -268,6 +276,7 @@ private object AnchoredEmoji {
 /** The small rules' patterns, compiled once rather than for each parse. */
 private val NEVER_MATCHES: Pattern = Pattern.compile("(?!)")
 private val LINE_BREAK: Pattern = Pattern.compile("^\\n")
+private val EMPTY_LINES: Pattern = Pattern.compile("^\\n(?:[ \\t]*\\n){2,}")
 private val ESCAPED: Pattern = Pattern.compile("^\\\\([^0-9A-Za-z\\s])")
 private val REPLY_MARKER: Pattern = Pattern.compile("^ *(?:#{1,3}|-#) +(?=\\S)")
 private val COLOR_CODE: Pattern = Pattern.compile("^#([0-9a-fA-F]{8}|[0-9a-fA-F]{6})(?![0-9a-zA-Z])")

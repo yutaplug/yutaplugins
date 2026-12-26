@@ -8,6 +8,8 @@ import java.net.InetSocketAddress
 import java.net.SocketAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import com.github.yutaplug.fixes.voice.H264 as H264Format
+import com.github.yutaplug.fixes.voice.H265 as H265Format
 
 /**
  * UDP relay on 127.0.0.1 between Discord 126.21's voice engine and Discord's media server.
@@ -74,10 +76,32 @@ internal class Relay(
     @Volatile var droppedOther = 0L
     @Volatile var otherPayloadTypes = ""
 
-    // video (VP8 only, see VoiceGateway.selectProtocol)
+    // video (VP8, and H264 or H265 for streams that don't come in VP8, see VoiceGateway.offerOtherVideo)
     @Volatile var videoPayloadType = -1
 
     @Volatile var videoRtxPayloadType = -1
+
+    /** H264's payload types once it was offered to the server, -1 before. Only received, never sent. */
+    @Volatile var h264PayloadType = -1
+
+    @Volatile var h264RtxPayloadType = -1
+
+    /** Whether H265 was offered too, with [H265_PAYLOAD_TYPE]. */
+    @Volatile var h265Offered = false
+
+    /** Video packets that came from the server, whether or not they made it into a frame. */
+    @Volatile var videoReceived = 0L
+        private set
+
+    /** Which format the engine is set to decode. It knows one at a time. */
+    @Volatile var engineVideoCodec = VP8
+        private set
+
+    /** Sets the engine to another video format, and waits for it. */
+    @Volatile var switchEngineVideo: ((String) -> Unit)? = null
+
+    /** Called about once a second while the relay runs, off the main thread. */
+    @Volatile var everySecond: (() -> Unit)? = null
 
     /** RTX SSRC -> the media SSRC it retransmits, ours and other users'. */
     val rtxToMedia = java.util.concurrent.ConcurrentHashMap<Int, Int>()
@@ -89,7 +113,15 @@ internal class Relay(
         }
     }
 
-    private val incomingVideo = IncomingVideo(keys) { plain ->
+    private val incomingVideo = IncomingVideo(keys) { deliverVideo(it) }
+    private val incomingH264 = IncomingNalVideo(H264Format, keys::decrypt, SystemClock::elapsedRealtime) { deliverVideo(it) }
+    private val incomingH265 = IncomingNalVideo(H265Format, keys::decrypt, SystemClock::elapsedRealtime) { packet ->
+        // It's hidden in H264 for the engine.
+        packet[1] = ((packet[1].toInt() and 0x80) or h264PayloadType).toByte()
+        deliverVideo(packet)
+    }
+
+    private fun deliverVideo(plain: ByteArray) {
         val to = engine
         val out = localOut
         if (to != null && out != null) {
@@ -103,7 +135,8 @@ internal class Relay(
 
     val videoStats: String
         get() = "out ${outgoingVideo.frames} frames ($videoSent packets, ${outgoingVideo.dropped} dropped), " +
-            "in ${incomingVideo.decoded} frames ($videoDelivered packets, ${incomingVideo.failed} undecryptable)"
+            "in ${incomingVideo.decoded + incomingH264.decoded + incomingH265.decoded} frames ($videoReceived packets, $videoDelivered delivered, " +
+            "${incomingVideo.failed + incomingH264.failed + incomingH265.failed} undecryptable)"
 
     val localLayout: String
         get() = localIn?.let { "${if (it.rtpsizeHeader) "rtpsize" else "fixed"} header${if (localLocked) "" else " (assumed)"}" }
@@ -356,13 +389,7 @@ internal class Relay(
             val pt = Rtp.payloadType(plain)
             if (pt != opusPayloadType) {
                 val parts = Rtp.parse(plain)
-                when {
-                    parts == null -> droppedOther++
-                    pt == videoPayloadType -> incomingVideo.onPacket(parts)
-                    pt == videoRtxPayloadType ->
-                        incomingVideo.onRtx(parts, rtxToMedia[Rtp.ssrc(plain)], videoPayloadType)
-                    else -> droppedOther++
-                }
+                if (parts == null) droppedOther++ else onServerVideo(pt, parts)
                 continue
             }
             val parts = Rtp.parse(plain) ?: continue
@@ -373,12 +400,51 @@ internal class Relay(
         }
     }
 
+    private fun onServerVideo(pt: Int, parts: Rtp.Parts) {
+        when (pt) {
+            videoPayloadType -> {
+                videoReceived++
+                engineDecodes(VP8)
+                incomingVideo.onPacket(parts)
+            }
+            videoRtxPayloadType -> incomingVideo.onRtx(parts, rtxToMedia[Rtp.ssrc(parts.packet)], videoPayloadType)
+            h264PayloadType -> {
+                videoReceived++
+                engineDecodes(H264)
+                incomingH264.onPacket(parts)
+            }
+            h264RtxPayloadType -> IncomingVideo.original(parts, rtxToMedia[Rtp.ssrc(parts.packet)], h264PayloadType)
+                ?.let { incomingH264.onPacket(it) }
+            H265_PAYLOAD_TYPE -> if (h265Offered) {
+                videoReceived++
+                engineDecodes(H265)
+                incomingH265.onPacket(parts)
+            }
+            H265_RTX_PAYLOAD_TYPE -> if (h265Offered) {
+                IncomingVideo.original(parts, rtxToMedia[Rtp.ssrc(parts.packet)], H265_PAYLOAD_TYPE)
+                    ?.let { incomingH265.onPacket(it) }
+            }
+            else -> droppedOther++
+        }
+    }
+
+    private fun engineDecodes(codec: String) {
+        if (engineVideoCodec == codec) return
+        engineVideoCodec = codec
+        switchEngineVideo?.invoke(codec)
+    }
+
     // endregion
 
     private fun keepAliveLoop() {
         var counter = 0L
         while (running) {
             Thread.sleep(1000)
+            try {
+                everySecond?.invoke()
+            } catch (e: Throwable) {
+                log("checking the video failed: $e")
+            }
             if (externalAddress == null) continue
             if (SystemClock.elapsedRealtime() - lastServerSend < 5000) continue
             val ka = ByteArray(8)
@@ -403,5 +469,15 @@ internal class Relay(
         } catch (e: Throwable) {
             if (running) log("send to engine failed: $e")
         }
+    }
+
+    companion object {
+        const val VP8 = "VP8"
+        const val H264 = "H264"
+        const val H265 = "H265"
+
+        /** The app gives its own formats 101 and up, two each, and Opus 120. */
+        const val H265_PAYLOAD_TYPE = 124
+        const val H265_RTX_PAYLOAD_TYPE = 125
     }
 }

@@ -14,6 +14,7 @@ import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.NewMessagesEntry
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.chatposition.ChatPlacement
+import com.github.yutaplug.fixes.chatposition.UnreadBarJump
 import de.robv.android.xposed.XC_MethodHook
 
 /**
@@ -90,17 +91,20 @@ internal class ReplyPreviewFix :
             WidgetChatListAdapter.ScrollToWithHighlight::class.java.getDeclaredMethod("getNewMessageEntryIndex", List::class.java),
             Hook { call -> messageNotDivider(call) },
         )
+        UnreadBarJump.patch(patcher)
     }
 
     /**
      * The "New messages" divider has the id of the message above it, the last one read. Looking for the row to jump to,
      * Discord takes the divider over a message with that id, also when the jump is to the message itself (a tapped
      * reply, a link, a pin): the divider is only scrolled to, never highlighted, so with both already on screen nothing
-     * happened. A jump to the unread messages has no message id (0) and still goes to the divider.
+     * happened. A jump to the unread messages has no message id (0) and still goes to the divider, and so does tapping
+     * the bar that counts them, which does have that id ([UnreadBarJump]).
      */
     private fun messageNotDivider(call: XC_MethodHook.MethodHookParam) {
-        val id = (call.thisObject as WidgetChatListAdapter.ScrollToWithHighlight).messageId
-        if (id <= StoreMessagesLoader.SCROLL_TO_LATEST) return
+        val scroll = call.thisObject as WidgetChatListAdapter.ScrollToWithHighlight
+        val id = scroll.messageId
+        if (id <= StoreMessagesLoader.SCROLL_TO_LATEST || UnreadBarJump.started(scroll)) return
         val found = call.result as? Int ?: return
         @Suppress("UNCHECKED_CAST")
         val entries = call.args[0] as List<ChatListEntry>

@@ -2,13 +2,16 @@ package com.github.yutaplug.fixes.christmas
 
 import android.app.Activity
 import android.app.Application
+import android.app.DatePickerDialog
 import android.content.Context
 import android.os.Bundle
 import android.os.SystemClock
+import android.text.format.DateUtils
 import android.view.ViewGroup
 import com.aliucord.Utils
 import com.github.yutaplug.fixes.BuildConfig
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import java.lang.ref.WeakReference
@@ -16,15 +19,16 @@ import java.util.Calendar
 import java.util.Random
 
 /**
- * On December 25 there are Christmas effects ([Scene]) over the app each time it starts, with a "Ho ho ho". A
- * surprise: it's not in the settings ([secret]) until it has played once, and from then on its switch turns it off. A
- * test build (`-PchristmasTest`) always shows the switch, and plays it on any day.
+ * On December 25, or the day picked in its options, there are Christmas effects ([Scene]) over the app each time it
+ * starts, with a "Ho ho ho". A surprise: it's not in the settings ([secret]) until it has played once, and from then on
+ * its switch turns it off. A test build (`-PchristmasTest`) always shows the switch, and plays it on any day.
  */
 internal class ChristmasFix :
     Fix(
         "Christmas",
         "Christmas surprise",
-        "Snow or other effects and a \"Ho ho ho\" each time the app starts on December 25. Merry Christmas!",
+        "Snow or other effects and a \"Ho ho ho\" each time the app starts on December 25, or on the day you celebrate. " +
+            "Merry Christmas!",
     ),
     Application.ActivityLifecycleCallbacks {
     override val secret: Boolean get() = !BuildConfig.CHRISTMAS_TEST && !settings.getBool(REVEALED, false)
@@ -55,7 +59,7 @@ internal class ChristmasFix :
     private val anyDayOption = FixOption(
         "christmasAnyDay",
         "Any day",
-        "Plays on every day of the year, not only on December 25.",
+        "Plays on every day of the year, not only on the date below.",
         default = false,
     )
     private val endlessOption = FixOption(
@@ -82,13 +86,65 @@ internal class ChristmasFix :
     override val fixOptions: List<FixOption> =
         listOf(anyDayOption, endlessOption, soundOption, randomOption) + Scene.values().map { it.option }
 
+    override val fixActions: List<FixAction>
+        get() = listOf(
+            FixAction(
+                "Date",
+                "The day it plays on each year, like December 24 if that's when you celebrate.",
+                shows = { dateText() },
+                under = anyDayOption,
+            ) { pickDate(it) },
+        )
+
+    /** The day it plays on, as month * 100 + day. */
+    private fun date(): Int = settings.getInt(DATE, DECEMBER_25)
+
+    /** [date] in this year. */
+    private fun thisYears(): Calendar = Calendar.getInstance().apply {
+        val date = date()
+        set(Calendar.DAY_OF_MONTH, 1)
+        set(Calendar.MONTH, date / 100 - 1)
+        set(Calendar.DAY_OF_MONTH, dayIn(this, date))
+    }
+
+    private fun dateText(): String = DateUtils.formatDateTime(
+        Utils.appContext,
+        thisYears().timeInMillis,
+        DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_NO_YEAR,
+    )
+
+    /** Android's date picker, which 126.21 uses itself for scheduled events, with only this year's days. */
+    private fun pickDate(context: Context) {
+        val current = thisYears()
+        val dialog = DatePickerDialog(
+            context,
+            { _, _, month, day ->
+                val picked = (month + 1) * 100 + day
+                if (picked != date()) {
+                    settings.setInt(DATE, picked)
+                    refreshOptionsPage()
+                    // Shows the effects if that's today, and ends them if it isn't anymore.
+                    if (!playsOnAnyDay()) plugin.restartFix(this)
+                }
+            },
+            current.get(Calendar.YEAR),
+            current.get(Calendar.MONTH),
+            current.get(Calendar.DAY_OF_MONTH),
+        )
+        current.set(Calendar.DAY_OF_YEAR, 1)
+        dialog.datePicker.minDate = current.timeInMillis
+        current.set(Calendar.DAY_OF_YEAR, current.getActualMaximum(Calendar.DAY_OF_YEAR))
+        dialog.datePicker.maxDate = current.timeInMillis
+        dialog.show()
+    }
+
     private fun playsOnAnyDay(): Boolean = BuildConfig.CHRISTMAS_TEST || isOptionOn(anyDayOption)
 
-    private fun playsToday(): Boolean = playsOnAnyDay() || isChristmas(Calendar.getInstance())
+    private fun playsToday(): Boolean = playsOnAnyDay() || isChristmas(Calendar.getInstance(), date())
 
     override fun start(context: Context) {
         played = false
-        if (playsOnAnyDay() || isNearChristmas(Calendar.getInstance())) begin(context, STEADY_MS)
+        if (playsOnAnyDay() || isNearChristmas(Calendar.getInstance(), date())) begin(context, STEADY_MS)
     }
 
     private fun begin(context: Context, delay: Long) {
@@ -245,18 +301,27 @@ internal class ChristmasFix :
         private const val RETRY_MS = 500L
         private const val MAX_TRIES = 40
 
-        fun isChristmas(day: Calendar): Boolean =
-            day.get(Calendar.MONTH) == Calendar.DECEMBER && day.get(Calendar.DAY_OF_MONTH) == 25
+        /** The day picked in the options, as month * 100 + day. */
+        private const val DATE = "christmasDate"
+        const val DECEMBER_25 = 1225
+
+        /** Whether [day] is [date], given as month * 100 + day. */
+        fun isChristmas(day: Calendar, date: Int): Boolean =
+            day.get(Calendar.MONTH) == date / 100 - 1 && day.get(Calendar.DAY_OF_MONTH) == dayIn(day, date)
+
+        /** [date]'s day in [month]: February 29 is the 28th in most years. */
+        private fun dayIn(month: Calendar, date: Int): Int =
+            Math.min(date % 100, month.getActualMaximum(Calendar.DAY_OF_MONTH))
 
         /**
-         * The day before counts too: a notification can start the app then, and it's opened on the 25th. On any other
-         * day the fix does nothing at all.
+         * The day before counts too: a notification can start the app then, and it's opened on the day itself. On any
+         * other day the fix does nothing at all.
          */
-        private fun isNearChristmas(day: Calendar): Boolean {
-            if (isChristmas(day)) return true
+        private fun isNearChristmas(day: Calendar, date: Int): Boolean {
+            if (isChristmas(day, date)) return true
             val tomorrow = day.clone() as Calendar
             tomorrow.add(Calendar.DAY_OF_MONTH, 1)
-            return isChristmas(tomorrow)
+            return isChristmas(tomorrow, date)
         }
     }
 }

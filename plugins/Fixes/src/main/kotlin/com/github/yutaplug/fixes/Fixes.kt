@@ -15,9 +15,7 @@ import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
-import com.github.yutaplug.fixes.chatposition.ChatPositionFix
 import com.github.yutaplug.fixes.christmas.ChristmasFix
-import com.github.yutaplug.fixes.chatposition.FirstUnreadFix
 import com.github.yutaplug.fixes.compactmessages.CompactMessagesFix
 import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
 import com.github.yutaplug.fixes.customstatus.StatusEmojiFix
@@ -99,8 +97,7 @@ import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.sentspoilers.SentSpoilersFix
 import com.github.yutaplug.fixes.groupicons.GroupIconsFix
 import com.github.yutaplug.fixes.channelflash.ChannelFlashFix
-import com.github.yutaplug.fixes.unreadchat.ReadOnSendFix
-import com.github.yutaplug.fixes.unreadchat.UnreadWhileAwayFix
+import com.github.yutaplug.fixes.unreadchat.UnreadMessagesFix
 import com.github.yutaplug.fixes.serverrules.ServerRulesFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
 import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
@@ -134,6 +131,7 @@ import com.github.yutaplug.fixes.messagemenu.MenuFix
 import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
 import com.github.yutaplug.fixes.channelmenu.ChannelLinkFix
 import com.github.yutaplug.fixes.channelmenu.ChannelMenuFix
+import com.github.yutaplug.fixes.channelmenu.PostMenuFix
 import com.github.yutaplug.fixes.channelmenu.ThreadMenuFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
 import com.github.yutaplug.fixes.themeschedule.ThemeScheduleFix
@@ -173,6 +171,7 @@ import com.github.yutaplug.fixes.searchkept.SearchKeptFix
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
 import com.github.yutaplug.fixes.searchpreview.SearchPreviewFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
+import com.github.yutaplug.fixes.servericons.ServerIconQualityFix
 import com.github.yutaplug.fixes.servernickname.NicknameWithoutNitro
 import com.github.yutaplug.fixes.serversettings.ServerSettingsLists
 import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
@@ -232,6 +231,7 @@ import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.github.yutaplug.fixes.pluginsfilter.PluginsFilterFix
 import com.github.yutaplug.fixes.allplugins.AllPluginsToggleFix
 import com.github.yutaplug.fixes.alwaysanimate.AlwaysAnimateFix
+import com.github.yutaplug.fixes.bluetoothcalls.BluetoothCallsFix
 import com.github.yutaplug.fixes.newmember.NewMemberBadgeFix
 import com.github.yutaplug.fixes.onboarding.OnboardingFix
 import com.github.yutaplug.fixes.rulesicon.RulesIconFix
@@ -269,8 +269,6 @@ class Fixes : Plugin() {
     /** Fixes for what's broken in Discord 126.21. On by default. */
     private val essential: List<Fix> = listOf(
         UpdaterFix(),
-        FirstUnreadFix(),
-        ChatPositionFix(),
         MissingMessagesFix(),
         MessagePressFix(),
         MediaHoldFix(),
@@ -313,6 +311,7 @@ class Fixes : Plugin() {
         EnableTwoFactorFix(),
         AccountChangesFix(),
         ServerHoldFix(),
+        ServerIconQualityFix(),
         ServerRulesFix(),
         QrLoginFix(),
         FullWidthRows(),
@@ -378,6 +377,7 @@ class Fixes : Plugin() {
         AltText(),
         ForumTagsFix(),
         ForumBrowseFix(),
+        PostMenuFix(),
         FriendsTabsFix(),
         EmojiSectionsFix(),
         NotificationSettings(),
@@ -473,8 +473,7 @@ class Fixes : Plugin() {
         ReplyKeyboardFix(),
         ReverseImageSearchFix(),
         MarkAllReadFix(),
-        UnreadWhileAwayFix(),
-        ReadOnSendFix(),
+        UnreadMessagesFix(),
         SkipLinkWarningFix(),
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
@@ -485,6 +484,7 @@ class Fixes : Plugin() {
         ProfileImagesFix(),
         HideServerBannersFix(),
         AlwaysAnimateFix(),
+        BluetoothCallsFix(),
     )
 
     /** Layout fixes that hide a part of the app: listed behind one "Hide elements" row on the Layout tab. */
@@ -598,6 +598,7 @@ class Fixes : Plugin() {
             oldAudioLayoutMerged()
             copyMediaMerged()
             threadIconsSplitOff()
+            UnreadMessagesFix.mergeOldSwitches(settings)
         }
         ImageLoadLog.patch(patcher)
         HomeScreenLog.start(patcher)

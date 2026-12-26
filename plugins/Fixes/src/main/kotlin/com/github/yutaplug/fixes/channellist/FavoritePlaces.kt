@@ -1,5 +1,6 @@
 package com.github.yutaplug.fixes.channellist
 
+import com.discord.api.channel.Channel
 import com.github.yutaplug.fixes.ProtoMessage
 
 /**
@@ -13,6 +14,24 @@ internal class FavoriteCategory(val id: Long, val name: String)
 
 /** How the account's Favorites are arranged: its categories from top to bottom, and each channel's place by its id. */
 internal class FavoriteLayout(val categories: List<FavoriteCategory>, val places: Map<Long, FavoritePlace>) {
+    /**
+     * One server's favorites as a single list, in the order the Favorites server has them from top to bottom: the ones
+     * in no category, then category by category, each with voice channels last. Ones without a place come after the
+     * first part, in the server's order.
+     */
+    fun inOneList(channels: List<Channel>): List<Channel> {
+        val categoryOrder = HashMap<Long, Int>()
+        for (category in categories) categoryOrder[category.id] = categoryOrder.size + 1
+        return channels.sortedWith(
+            compareBy<Channel>(
+                { categoryOrder[places[it.k()]?.category ?: 0L] ?: 0 },
+                { if (places.containsKey(it.k())) 0 else 1 },
+                { if (it.D() in FavoritesServer.VOICE_TYPES) 1 else 0 },
+                { places[it.k()]?.position ?: it.w() },
+            ),
+        )
+    }
+
     private class Saved(val id: Long, val name: String, val position: Long, val parentId: Long)
 
     companion object {

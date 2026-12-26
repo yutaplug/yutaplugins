@@ -9,7 +9,8 @@ import com.discord.utilities.channel.ChannelSelector
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
-import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.unreadchat.OpenChannel
+import com.github.yutaplug.fixes.unreadchat.UnreadPart
 import rx.Observable
 import rx.Subscription
 import rx.functions.Action0
@@ -28,7 +29,7 @@ import java.lang.ref.WeakReference
  * channel's unread messages are worked out again, and a chat at the bottom goes to the first of them. Only then
  * marking as read goes on.
  */
-internal class MissedMessages(private val fix: Fix) {
+internal class MissedMessages(private val part: UnreadPart) {
     /** The channel being caught up on, and the last message read in it. */
     private class Missed(val channelId: Long, val readId: Long) {
         val until = SystemClock.uptimeMillis() + GIVE_UP_MS
@@ -42,18 +43,23 @@ internal class MissedMessages(private val fix: Fix) {
 
     @Volatile private var active = false
 
+    /** Whether the open channel was opened since this started, so the streams below are the ones it uses. */
+    @Volatile private var followed = false
+
     /** Raised each time the connection opens or closes, so that what was started before that is dropped. */
     @Volatile private var turn = 0
 
     private var connection: Subscription? = null
 
-    /** The chat on screen, given by [FirstUnreadFix]. */
+    /** The chat on screen, given by [FirstUnread]. */
     private var chat: WeakReference<WidgetChatListAdapter>? = null
 
     fun start() {
         active = true
+        followed = false
         // These run once per opened channel. Which channel to mark read, or 0 for none:
         patchStream("com.discord.stores.StoreMessageAck\$init\$1", "call") { original, _ ->
+            followed = true
             @Suppress("UNCHECKED_CAST")
             Observable.j(
                 original as Observable<Long>,
@@ -64,7 +70,7 @@ internal class MissedMessages(private val fix: Fix) {
         // The message the line goes after, and whether the bar still applies. Both only take their first look at the
         // newest message, so they're followed anew.
         patchStream("com.discord.stores.StoreReadStates\$computeUnreadMarker\$3", "invoke", ::repeated)
-        patchStream("com.discord.widgets.status.WidgetChatStatus\$Model\$Companion\$get\$isUnreadValidObs\$1", "call", ::repeated)
+        patchStream("com.discord.widgets.status.WidgetChatStatus\$Model\$Companion\$get\$isUnreadValidObs\$1", "call", ::stillShown)
         var known = false
         connection = StoreStream.getGatewaySocket().connectionReady.subscribe {
             val ready = this == true
@@ -73,11 +79,14 @@ internal class MissedMessages(private val fix: Fix) {
             val mine = ++turn
             if (!ready) {
                 settled.onNext(false)
+                // Otherwise the missed messages in the channel Discord opened at startup were marked read right away,
+                // and the bar never came.
+                if (!followed) OpenChannel.setUpAgain(part.logger)
             } else if (first) {
                 // Already connected when the fix started: nothing was missed.
                 settled.onNext(true)
             } else {
-                Utils.mainThread.postDelayed({ if (mine == turn) catchUp(mine) }, CATCH_UP_MS)
+                Utils.mainThread.postDelayed({ if (mine == turn) catchUp(mine, false) }, CATCH_UP_MS)
             }
         }
     }
@@ -101,9 +110,25 @@ internal class MissedMessages(private val fix: Fix) {
         return Observable.m(now as Observable<Any?>, again.y { it == channelId } as Observable<Any?>).Y { original }
     }
 
+    /**
+     * Like [repeated], for whether the bar is shown. That stream starts with a "no" until Discord knows, so following
+     * it anew took away a bar that was there already, for almost a second after each time the app reconnected. [again]
+     * is only told when there are unread messages, so that's a "yes" without waiting for Discord's own delays.
+     */
+    private fun stillShown(original: Observable<*>, channelId: Any?): Observable<*> {
+        @Suppress("UNCHECKED_CAST")
+        val shown = original as Observable<Any?>
+        // Without its first value.
+        val later = Observable.m(j0.l.e.k<Any?>(true), shown.S(1))
+        val now = j0.l.e.k<Any?>(shown)
+        @Suppress("UNCHECKED_CAST")
+        return Observable.m(now as Observable<Any?>, again.y { it == channelId }.G { later } as Observable<Any?>)
+            .Y { @Suppress("UNCHECKED_CAST") (it as Observable<Any?>) }
+    }
+
     /** Hooks a lambda of Discord's that returns a stream, at the untyped method its caller uses. */
     private fun patchStream(type: String, name: String, change: (Observable<*>, Any?) -> Observable<*>) {
-        fix.patcher.patch(
+        part.patcher.patch(
             Class.forName(type).declaredMethods.first { it.name == name && it.returnType == Any::class.java },
             Hook { call ->
                 val original = call.result as? Observable<*> ?: return@Hook
@@ -112,18 +137,25 @@ internal class MissedMessages(private val fix: Fix) {
         )
     }
 
-    /** On the stores' own thread, after everything that came in with the connection: what's missed is known there. */
-    private fun catchUp(mine: Int) {
+    /**
+     * On the stores' own thread, after everything that came in with the connection: what's missed is known there. Some
+     * channels' newest messages come a little later though, so when nothing is missed it looks a [last] time.
+     */
+    private fun catchUp(mine: Int, last: Boolean) {
         ChannelSelector.getInstance().dispatcher.schedule {
             if (mine != turn) return@schedule
             val missed = try {
                 findMissed()
             } catch (e: Throwable) {
-                fix.logger.error("Couldn't look for missed messages", e)
+                part.logger.error("Couldn't look for missed messages", e)
                 null
             }
             if (missed == null) {
-                settled.onNext(true)
+                if (last) {
+                    settled.onNext(true)
+                } else {
+                    Utils.mainThread.postDelayed({ if (mine == turn) catchUp(mine, true) }, LAST_LOOK_MS)
+                }
             } else {
                 again.onNext(missed.channelId)
                 Utils.mainThread.post { goToMissed(missed, mine) }
@@ -205,8 +237,9 @@ internal class MissedMessages(private val fix: Fix) {
     }
 
     private companion object {
-        /** Discord hands over what comes in in small batches, a moment after it has. */
-        const val CATCH_UP_MS = 700L
+        /** Discord hands over what comes in in small batches, at most 0.1 seconds after the last of them. */
+        const val CATCH_UP_MS = 250L
+        const val LAST_LOOK_MS = 450L
         const val LOOK_MS = 100L
         const val GIVE_UP_MS = 5000L
         const val SCROLL_MS = 3000L

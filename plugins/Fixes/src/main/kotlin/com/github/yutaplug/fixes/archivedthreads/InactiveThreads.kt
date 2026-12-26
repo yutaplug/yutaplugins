@@ -32,12 +32,23 @@ internal object InactiveThreads {
     /** `archive_timestamp` to its time: the channel list is rebuilt often, and parsing dates is slow. */
     private val times = LruCache<String, Long>(200)
 
+    /** Whether inactive threads are taken out right now. */
+    @Volatile private var on = false
+
     fun start(patcher: FixPatcher) {
+        on = true
         // Combines everything the channel list is built from, once per update of the list.
         val builder = Class.forName("com.discord.widgets.channels.list.WidgetChannelListModel\$Companion\$getSelectedGuildChannelList\$1")
         patcher.patch(
             builder.declaredMethods.first { it.name == "invoke" && it.returnType == Any::class.java },
-            PreHook { call -> listed(call.args)?.let { call.args[JOINED_THREADS] = it } },
+            PreHook { call ->
+                @Suppress("UNCHECKED_CAST")
+                call.args[JOINED_THREADS] = listed(
+                    call.args[JOINED_THREADS] as Map<Long, Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread>>,
+                    call.args[MENTION_COUNTS] as Map<Long, Int>,
+                    call.args[UNREAD_CHANNELS] as Set<Long>,
+                )
+            },
         )
         patcher.patch(
             WidgetThreadArchiveActions::class.java.getDeclaredMethod("configureUI", WidgetThreadArchiveActions.Model::class.java),
@@ -61,15 +72,18 @@ internal object InactiveThreads {
         )
     }
 
-    fun stop() = times.evictAll()
+    fun stop() {
+        on = false
+        times.evictAll()
+    }
 
-    /** The joined threads (by parent channel, then id) without the inactive ones, or null when none is. */
-    @Suppress("UNCHECKED_CAST")
-    private fun listed(args: Array<Any?>): Map<Long, Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread>>? {
-        val joined = args[JOINED_THREADS] as Map<Long, Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread>>
-        if (joined.isEmpty()) return null
-        val mentions = args[MENTION_COUNTS] as Map<Long, Int>
-        val unread = args[UNREAD_CHANNELS] as Set<Long>
+    /** [joined] threads (by parent channel, then id) without the inactive ones, or as they are when this is off. */
+    fun listed(
+        joined: Map<Long, Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread>>,
+        mentions: Map<Long, Int>,
+        unread: Set<Long>,
+    ): Map<Long, Map<Long, StoreThreadsActiveJoined.ActiveJoinedThread>> {
+        if (!on || joined.isEmpty()) return joined
         val newest = StoreStream.getMessagesMostRecent().mostRecentIds
         val now = ClockFactory.get().currentTimeMillis()
 
@@ -86,7 +100,7 @@ internal object InactiveThreads {
             val result = kept ?: HashMap(joined).also { kept = it }
             if (others.isEmpty()) result.remove(parent) else result[parent] = others
         }
-        return kept
+        return kept ?: joined
     }
 
     private fun isInactive(thread: Channel, newestMessage: Long, now: Long): Boolean {

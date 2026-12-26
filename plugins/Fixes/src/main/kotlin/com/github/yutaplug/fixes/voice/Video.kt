@@ -233,15 +233,7 @@ internal class IncomingVideo(private val keys: MediaKeys, private val deliver: (
 
     /** An RTX retransmission from the server, turned back into the original packet. */
     fun onRtx(parts: Rtp.Parts, mediaSsrc: Int?, mediaPayloadType: Int) {
-        val p = parts.packet
-        if (mediaSsrc == null || parts.payloadEnd - parts.payloadOff < 3) return
-        val osn = Bytes.u16(p, parts.payloadOff)
-        val payload = p.copyOfRange(parts.payloadOff + 2, parts.payloadEnd)
-        val orig = parts.rebuild(payload, keepExtension = true)
-        orig[1] = ((orig[1].toInt() and 0x80) or mediaPayloadType).toByte()
-        Bytes.putU16(orig, 2, osn)
-        Bytes.putU32(orig, 8, mediaSsrc.toLong() and 0xFFFFFFFFL)
-        Rtp.parse(orig)?.let { onPacket(it) }
+        original(parts, mediaSsrc, mediaPayloadType)?.let { onPacket(it) }
     }
 
     private fun complete(ssrc: Int, packets: List<VideoPacket>) {
@@ -265,6 +257,21 @@ internal class IncomingVideo(private val keys: MediaKeys, private val deliver: (
         while (it.hasNext()) {
             val f = it.next()
             if (now - f.created > 3000 || byTs.size > 120) it.remove() else break
+        }
+    }
+
+    companion object {
+        /** The packet an RTX retransmission carries (its sequence number, then its payload), or null for padding. */
+        fun original(parts: Rtp.Parts, mediaSsrc: Int?, mediaPayloadType: Int): Rtp.Parts? {
+            val p = parts.packet
+            if (mediaSsrc == null || parts.payloadEnd - parts.payloadOff < 3) return null
+            val osn = Bytes.u16(p, parts.payloadOff)
+            val payload = p.copyOfRange(parts.payloadOff + 2, parts.payloadEnd)
+            val orig = parts.rebuild(payload, keepExtension = true)
+            orig[1] = ((orig[1].toInt() and 0x80) or mediaPayloadType).toByte()
+            Bytes.putU16(orig, 2, osn)
+            Bytes.putU32(orig, 8, mediaSsrc.toLong() and 0xFFFFFFFFL)
+            return Rtp.parse(orig)
         }
     }
 }

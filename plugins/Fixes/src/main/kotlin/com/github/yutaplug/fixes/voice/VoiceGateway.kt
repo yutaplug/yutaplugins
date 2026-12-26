@@ -1,10 +1,13 @@
 package com.github.yutaplug.fixes.voice
 
+import android.os.SystemClock
 import com.aliucord.Logger
 import okio.ByteString
 import org.json.JSONArray
 import org.json.JSONObject
 import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * State of one Discord 126.21 voice gateway socket (b.a.q.n0.a, "RtcControlSocket"): speaks voice gateway v8 to
@@ -24,6 +27,20 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
 
     /** Whether the session description arrived, after which the server takes Media Sink Wants. */
     private var sessionReady = false
+
+    /** Whether the streamer's video is on, from their latest Video event. */
+    private var streamVideoOn = false
+
+    /** When the stream's video was first asked for, 0 before. */
+    private var videoAskedAt = 0L
+
+    /** The codecs the server was told, and the app's own H264 entry, kept back unless a stream needs it. */
+    @Volatile private var sentCodecs: JSONArray? = null
+
+    @Volatile private var h264: JSONObject? = null
+
+    /** The formats the server was told besides VP8. */
+    @Volatile private var offered = ""
 
     private var keys: MediaKeys? = null
     private var relay: Relay? = null
@@ -96,7 +113,10 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                             if (uid != selfUserId) streamVideo.add(s.optInt("ssrc"))
                         }
                     }
-                    if (uid != selfUserId) streamVideo.add(d.optInt("video_ssrc"))
+                    if (uid != selfUserId) {
+                        streamVideo.add(d.optInt("video_ssrc"))
+                        streamVideoOn = isVideoOn(d)
+                    }
                     if (streamGroupId != 0L && sessionReady) wantStreamVideo()
                 }
                 // The app reads this as a map of numbers, but servers now add objects to it (`pixelCounts`). Gson
@@ -165,6 +185,12 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         dave = KeyRatchet.withSuite { DaveSession(selfUserId, groupId, k, this) { log(it) } }
         val r = Relay(ip, port, ssrc, k) { log(it) }
         relay = r
+        videoAskedAt = 0L
+        offered = ""
+        if (streamGroupId != 0L) {
+            r.switchEngineVideo = ::switchEngineVideo
+            r.everySecond = ::offerOtherVideo
+        }
         // our own video streams and their RTX SSRCs
         d.optJSONArray("streams")?.let { streams ->
             for (i in 0 until streams.length()) {
@@ -215,7 +241,87 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         val wants = JSONObject().put("any", 100)
         for (ssrc in streamVideo) if (ssrc != 0) wants.put(ssrc.toString(), 100)
         sendJson(OP_MEDIA_SINK_WANTS, wants)
+        if (videoAskedAt == 0L) videoAskedAt = SystemClock.elapsedRealtime()
         log("asked for the stream's video: $wants")
+    }
+
+    private fun isVideoOn(video: JSONObject): Boolean {
+        val streams = video.optJSONArray("streams")
+        if (streams == null || streams.length() == 0) return video.optInt("video_ssrc") != 0
+        for (i in 0 until streams.length()) if (streams.optJSONObject(i)?.optBoolean("active") == true) return true
+        return false
+    }
+
+    /**
+     * Streams come in VP8, the one format the server is told at first. A streamer whose app can't send VP8 has nothing
+     * for us then, and the server sends no video at all. So when none came for a while though the stream's video is on,
+     * tell the server (Session Update, op 14) that H264 is fine too, and when that doesn't help either, H265. Streams
+     * that work never get here.
+     */
+    @Synchronized
+    private fun offerOtherVideo() {
+        val r = relay ?: return
+        if (!streamVideoOn || videoAskedAt == 0L || r.videoReceived > 0 || r.h265Offered) return
+        val waited = SystemClock.elapsedRealtime() - videoAskedAt
+        val sent = sentCodecs ?: return
+        val own = h264
+        if (offered.isEmpty()) {
+            if (waited < NO_VIDEO_MS) return
+            if (own == null) {
+                offered = "nothing else"
+                log("the stream sends no VP8 video, and this phone can't decode H264")
+                return
+            }
+            r.h264RtxPayloadType = own.optInt("rtx_payload_type", -1)
+            r.h264PayloadType = own.optInt("payload_type", -1)
+            offered = "H264"
+            offer(sent, own)
+        } else if (offered == "H264" && waited >= 2 * NO_VIDEO_MS && own != null) {
+            if (!H265Decoder.isSupported) {
+                offered = "H264, no H265 decoder"
+                log("the stream sends no H264 video either, and this phone can't decode H265")
+                return
+            }
+            val h265 = JSONObject().put("name", Relay.H265).put("type", "video").put("priority", 3)
+                .put("payload_type", Relay.H265_PAYLOAD_TYPE).put("rtx_payload_type", Relay.H265_RTX_PAYLOAD_TYPE)
+                .put("encode", false).put("decode", true)
+            r.h265Offered = true
+            offered = "H264 and H265"
+            offer(sent, own, h265)
+        }
+    }
+
+    private fun offer(sent: JSONArray, vararg more: JSONObject) {
+        val codecs = JSONArray()
+        for (i in 0 until sent.length()) codecs.put(sent.opt(i))
+        for (codec in more) codecs.put(codec)
+        sendJson(OP_SESSION_UPDATE, JSONObject().put("codecs", codecs))
+        log("the stream sends no video, offered $offered too")
+        wantStreamVideo()
+    }
+
+    /**
+     * Makes the engine decode [codec]: it has one video decoder, set by the session description. Runs where the app sets
+     * it, and waits a moment so the first frames don't reach the engine before it's ready for them. H265 is H264 to the
+     * engine, with [H265Decoder] as its decoder, so going between those two takes a detour to get a new decoder.
+     */
+    private fun switchEngineVideo(codec: String) {
+        log("the stream's video is $codec")
+        val done = CountDownLatch(1)
+        socket.H.l.execute {
+            try {
+                H265Decoder.wanted = codec == Relay.H265
+                for (listener in socket.q) {
+                    listener.a("opus", Relay.VP8)
+                    if (codec != Relay.VP8) listener.a("opus", Relay.H264)
+                }
+            } catch (e: Throwable) {
+                logger.error("couldn't switch the engine to $codec", e)
+            } finally {
+                done.countDown()
+            }
+        }
+        done.await(300, TimeUnit.MILLISECONDS)
     }
 
     @Synchronized
@@ -279,7 +385,8 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         }
         serverMode?.let { data.put("mode", it) }
         json.optJSONArray("codecs")?.let { codecs ->
-            // Only VP8 video: its DAVE handling is fixed (1 or 10 clear bytes); H264's needs NAL unit rewriting.
+            // Only VP8 video: every phone decodes it, and sending H264 with DAVE needs NAL unit rewriting. Receiving
+            // H264 and H265 works, but they're only offered to streams that need it (offerOtherVideo).
             val kept = JSONArray()
             for (i in 0 until codecs.length()) {
                 val c = codecs.optJSONObject(i) ?: continue
@@ -295,10 +402,13 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
                         c.put("priority", 1)
                         kept.put(c)
                     }
+                    name == "H264" && !c.isNull("rtx_payload_type") -> // the engine refuses a codec without RTX
+                        h264 = JSONObject(c.toString()).put("priority", 2).put("encode", false).put("decode", true)
                     c.optString("type") != "video" -> kept.put(c)
                 }
             }
             json.put("codecs", kept)
+            sentCodecs = kept
         }
         return json
     }
@@ -358,7 +468,8 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
             s.lastError?.let { sb.append("Last error: ").append(it).append('\n') }
         }
         if (r != null) {
-            sb.append("External address: ").append(r.externalAddress ?: "?").append(':').append(r.externalPort).append('\n')
+            // Never the address itself: it's the user's IP, and people post this status when they ask for help.
+            sb.append("External address: ").append(if (r.externalAddress != null) "found" else "not found").append('\n')
             sb.append("Engine layout: ").append(r.localLayout).append('\n')
             sb.append("Sent: ").append(r.sentToServer).append(" of ").append(r.engineIn).append(" engine packets")
                 .append(" (unreadable ").append(r.engineUnreadable).append(", no key ").append(r.droppedNoKey)
@@ -366,7 +477,15 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
             if (r.otherPayloadTypes.isNotEmpty()) sb.append("Other payload types: ").append(r.otherPayloadTypes).append('\n')
             sb.append("Received: ").append(r.deliveredToEngine).append(" delivered of ").append(r.serverInCount)
                 .append(" (unreadable ").append(r.serverUnreadable).append(")\n")
-            sb.append("Video codec: ").append(videoCodec ?: "?").append(", ").append(r.videoStats).append('\n')
+            sb.append("Video codec: ").append(videoCodec ?: "?")
+                .append(
+                    when {
+                        r.engineVideoCodec != Relay.VP8 -> " (receiving ${r.engineVideoCodec}), "
+                        offered.isNotEmpty() -> " (offered $offered), "
+                        else -> ", "
+                    },
+                )
+                .append(r.videoStats).append('\n')
         }
         if (k != null) {
             sb.append("Frames: ").append(k.encryptor.encrypted).append(" encrypted, ").append(k.decrypted)
@@ -393,7 +512,11 @@ internal class VoiceGateway(private val socket: b.a.q.n0.a) : DaveSession.Output
         const val OP_CLIENTS_CONNECT = 11
         const val OP_VIDEO = 12
         const val OP_CLIENT_DISCONNECT = 13
+        const val OP_SESSION_UPDATE = 14
         const val OP_MEDIA_SINK_WANTS = 15
+
+        /** How long a stream's video may take to start before another format is offered. */
+        const val NO_VIDEO_MS = 5000L
 
         fun parseLong(v: Any?): Long? = when (v) {
             is Number -> v.toLong()
