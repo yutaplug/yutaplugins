@@ -23,7 +23,7 @@ import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import java.util.WeakHashMap
 
 /**
- * A message with no text (only attachments, embeds, stickers or components) left an empty gap under its author's
+ * A message with no text (only attachments, embeds, stickers, a poll or components) left an empty gap under its author's
  * name: Discord keeps an empty line of text for it, and the row is as tall as the avatar, so the attachment's own row
  * started below both. Like newer Discord, the empty line is hidden and the attachment's row is moved up to just under the name.
  *
@@ -35,8 +35,8 @@ internal class EmptyTextGapFix :
     Fix(
         "EmptyTextGap",
         "No gap above attachments",
-        "Removes the empty gap between the author's name and the attachment, embed or bot message layout when a " +
-            "message has no text.",
+        "Removes the empty gap between the author's name and the attachment, embed, sticker, poll or bot message " +
+            "layout when a message has no text.",
     ) {
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text", "id") }
     private val loadingId by lazy { Utils.getResId("chat_list_adapter_item_text_loading", "id") }
@@ -47,6 +47,9 @@ internal class EmptyTextGapFix :
 
     /** How far the next row moves up, for each message row that has no text. An Int never refers to its row. */
     private val overlaps = WeakHashMap<View, Int>()
+
+    /** Rows followed by a sticker, whose view leaves some room above its picture ([STICKER_PADDING_DP]). */
+    private val beforeSticker = WeakHashMap<View, Boolean>()
 
     /** Lists given [Overlap]. */
     private val lists = WeakHashMap<RecyclerView, Boolean>()
@@ -91,6 +94,7 @@ internal class EmptyTextGapFix :
         }
         touchable.clear()
         overlaps.clear()
+        beforeSticker.clear()
         overlap = 0
     }
 
@@ -98,7 +102,10 @@ internal class EmptyTextGapFix :
         // A forward in its newer look has its "Forwarded" line under the name.
         // A compact message has no big picture to leave a gap, and closes up by itself.
         val fits = !ForwardLook.applies(message) && CompactRow.of(row) == null
-        val amount = if (fits && followedByContent(message)) overlapFor(row) else 0
+        val content = fits && followedByContent(message)
+        val guess = if (content) overlapFor(row) else 0
+        if (guess > 0 && onlyStickers(message)) beforeSticker[row] = true else beforeSticker.remove(row)
+        val amount = if (guess > 0) guess + stickerPadding(row) else 0
         if (amount <= 0) {
             if (overlaps.remove(row) != null) endHighlights(row, 0)
             return
@@ -200,12 +207,32 @@ internal class EmptyTextGapFix :
 
     /**
      * Whether the message has rows of its own under this one for the gap to close up to: attachments, embeds, stickers,
-     * or components (buttons, and bot message layouts, also the ones a forward carries).
+     * a poll, or components (buttons, and bot message layouts, also the ones a forward carries).
      */
     private fun followedByContent(message: Message): Boolean =
         !message.attachments.isNullOrEmpty() || !message.embeds.isNullOrEmpty() ||
             !message.stickers.isNullOrEmpty() || !message.stickerItems.isNullOrEmpty() ||
-            !message.components.isNullOrEmpty()
+            !message.components.isNullOrEmpty() || hasPoll(message)
+
+    /** Whether a sticker is what comes right under the name: Discord puts it after everything else. */
+    private fun onlyStickers(message: Message): Boolean =
+        (!message.stickers.isNullOrEmpty() || !message.stickerItems.isNullOrEmpty()) &&
+            message.attachments.isNullOrEmpty() && message.embeds.isNullOrEmpty() &&
+            message.components.isNullOrEmpty() && !hasPoll(message)
+
+    private fun stickerPadding(row: View): Int =
+        if (beforeSticker.containsKey(row)) ThemeUi.dp(row.context, STICKER_PADDING_DP) else 0
+
+    /** The poll Aliucord adds to Discord's messages and shows in a row of its own; null in an older Aliucord app. */
+    private val pollField by lazy {
+        try {
+            Message::class.java.getDeclaredField("poll").apply { isAccessible = true }
+        } catch (_: NoSuchFieldException) {
+            null
+        }
+    }
+
+    private fun hasPoll(message: Message): Boolean = pollField?.get(message) != null
 
     private fun addTo(list: RecyclerView) {
         if (lists.put(list, true) == null) list.addItemDecoration(decoration)
@@ -221,7 +248,7 @@ internal class EmptyTextGapFix :
             val stored = overlaps[row] ?: return
             val avatar = row.findViewById<View>(avatarId) ?: return
             val header = row.findViewById<View>(headerId) ?: return
-            val actual = measured(row, avatar, header)
+            val actual = measured(row, avatar, header) + stickerPadding(row)
             if (actual == stored) return
             overlaps[row] = actual
             row.post {
@@ -290,6 +317,9 @@ internal class EmptyTextGapFix :
     }
 
     companion object {
+        /** The padding around the picture in Discord's `sticker_view`. */
+        private const val STICKER_PADDING_DP = 4
+
         /** Whether a message's text shows nothing: Discord ends every one with an invisible character. */
         fun onlyInvisible(text: CharSequence?): Boolean {
             if (text == null) return true

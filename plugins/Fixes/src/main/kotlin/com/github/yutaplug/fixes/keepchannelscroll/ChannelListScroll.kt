@@ -5,13 +5,13 @@ import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
-import com.aliucord.api.SettingsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.discord.utilities.mg_recycler.MGRecyclerAdapterSimple
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.SafeSettings
 import com.google.android.material.appbar.AppBarLayout
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -31,7 +31,7 @@ internal class ChannelListScroll :
      * Where each server's list was, by server id, as `row,offset,channel key`: kept in the standalone plugin's own
      * settings file, in its format, so its saved places still work.
      */
-    private val places by lazy { SettingsAPI("KeepChannelScroll") }
+    private val places by lazy { SafeSettings("KeepChannelScroll") }
 
     /**
      * Each screen's watch. Weak: the watch holds the screen's adapter, whose listeners hold the screen, and the list and

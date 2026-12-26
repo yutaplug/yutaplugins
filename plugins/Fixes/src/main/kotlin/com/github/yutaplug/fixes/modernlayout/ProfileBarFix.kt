@@ -2,10 +2,12 @@ package com.github.yutaplug.fixes.modernlayout
 
 import android.content.Context
 import com.aliucord.patcher.Hook
+import com.discord.stores.StoreStream
 import com.discord.views.user.UserAvatarPresenceView
 import com.discord.widgets.tabs.TabsHostBottomNavigationView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
 import java.lang.ref.WeakReference
 
 /**
@@ -18,7 +20,8 @@ internal class ProfileBarFix :
         "Floating profile bar",
         "A floating card with your picture, name and status takes the place of the tabs at the bottom, with Friends, " +
             "Search and a bell for your mentions next to it. Tap your name for your settings, or hold it to change your " +
-            "status. Tap it again to go back. Pick the icons in its options.",
+            "status. Tap it again to go back, or swipe the bar to switch between your server and direct messages. Pick the " +
+            "icons and its shape in its options.",
     ) {
     private val bars = ArrayList<WeakReference<ProfileBar>>()
 
@@ -29,6 +32,19 @@ internal class ProfileBarFix :
             "do the same. When off, a Home button shows on those screens instead.",
         true,
     )
+    private val swipe = FixOption(
+        "profileBarSwipe",
+        "Swipe to switch",
+        "Swiping the bar to either side switches between your direct messages and the server you were last in.",
+        true,
+    )
+    private val small = FixOption(
+        "profileBarSmallPicture",
+        "Smaller picture",
+        "Your picture fits inside the bar instead of sticking out of it.",
+        false,
+    )
+    private val pill = FixOption("profileBarPill", "Pill shape", "The bar's ends are fully round.", false)
     private val friends = FixOption(
         "profileBarFriends",
         "Friends icon",
@@ -43,16 +59,23 @@ internal class ProfileBarFix :
     )
     private val mentions = FixOption("profileBarMentions", "Mentions icon", "The bell, which opens your recent mentions.", true)
 
-    override val fixOptions = listOf(tapAgain, friends, search, mentions)
+    override val fixOptions = listOf(tapAgain, swipe, small, pill, friends, search, mentions)
 
     override fun start(context: Context) {
-        val shown = ProfileBar.Shown(isOptionOn(tapAgain), isOptionOn(friends), isOptionOn(search), isOptionOn(mentions))
+        val shown = ProfileBar.Shown(
+            isOptionOn(tapAgain),
+            isOptionOn(friends),
+            isOptionOn(search),
+            isOptionOn(mentions),
+            isOptionOn(swipe),
+        )
+        val look = ProfileBar.Look(isOptionOn(small), isOptionOn(pill))
         patcher.patch(
             TabsHostBottomNavigationView::class.java.declaredMethods.first { it.name == "updateView" },
             Hook { call ->
                 try {
                     val tabs = call.thisObject as TabsHostBottomNavigationView
-                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs)?.also { made ->
+                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, ::switchSides)?.also { made ->
                         bars.removeAll { it.get() == null }
                         bars.add(WeakReference(made))
                     }
@@ -74,6 +97,20 @@ internal class ProfileBarFix :
                 }
             },
         )
+    }
+
+    /** Between the direct messages and the server that was open last, like tapping them in the server list. */
+    private fun switchSides() {
+        val store = StoreStream.getGuildSelected()
+        val target = if (store.selectedGuildId != 0L) {
+            0L
+        } else {
+            // The latest one first. None after joining no server, or only opening direct messages since signing in.
+            store.recentlySelectedGuildIds.firstOrNull { it != 0L } ?: return
+        }
+        // Favorites covers whichever is selected.
+        for (fix in plugin.fixes) if (fix is FavoriteChannelsFix) fix.leaveServer()
+        store.set(target)
     }
 
     override fun stop(context: Context) {

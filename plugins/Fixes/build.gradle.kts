@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.44"
+version = "1.2.45"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,18 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.45
+        * New themes: a few backgrounds that kept Discord's own color, mostly in the light themes, get the theme's color
+        * Always animate: animated profile pictures are round instead of square
+        * UserPFP avatars: the pictures are round outside of profiles too, also when they're GIFs
+        * Favorite channels: the Favorites server shows each server's channels in the order you gave them in newer Discord's Favorites, instead of the server's own order. Categories you made there show too, with their channels in them
+        * Forms: fields you can leave empty no longer say they're required
+        * Slash commands: opening a server while the app is still reconnecting, like from a notification, no longer leaves out some bots' commands or shows them without the bot's name
+        * Fixes' settings are no longer lost when the app crashes or restarts while they're being saved, which turned everything back to default and asked for your backports again
+        * No gap above attachments: polls without text move up under the name too, and stickers sit a little closer to it
+        * Floating profile bar: swipe it to either side to switch between your direct messages and the server you were last in. New options make your picture smaller, so it fits inside the bar, and give the bar fully round ends like a pill
+        * Christmas surprise: if you've seen it, it has more effects now, picked at random each time, and each has a switch in its options. Other new options play it on any day, keep it going for as long as the app is open, and turn off the sound
+
         # 1.2.44
         * New in Backports, Reaction popups: a popup at the top of the screen shows when someone reacts to one of your messages while you use the app, with their server nickname and server profile picture. Tapping it opens the message. It can also be only for direct messages, and replaces the ReactionNotifier plugin
         * New in Layout, Floating profile bar (in Modern layout): a floating card with your picture, name and status takes the place of the tabs at the bottom, like in newer Discord, with Friends, Search and a bell for your mentions next to it, each of which can be hidden in its options. Tap your name for your settings and again to go back, or hold it to change your status

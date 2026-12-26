@@ -554,6 +554,7 @@ class Fixes : Plugin() {
     private val waiting = LinkedHashMap<Fix, List<String>>()
 
     init {
+        saveSafely()
         for (fix in essential) fix.category = Category.ESSENTIAL
         for (fix in backports) fix.category = Category.BACKPORTS
         for (fix in other) fix.category = Category.OTHER
@@ -564,6 +565,21 @@ class Fixes : Plugin() {
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
 
+    /** Replaces the settings Aliucord made for the plugin, before anything reads them. */
+    private fun saveSafely() {
+        try {
+            Plugin::class.java.getDeclaredField("settings").apply { isAccessible = true }.set(this, SafeSettings("Fixes"))
+        } catch (e: Throwable) {
+            logger.error("Couldn't switch to the safe settings", e)
+        }
+    }
+
+    /** Saves all settings [change] sets in one go, so a crash can't leave only some of them saved. */
+    private fun saveTogether(change: () -> Unit) {
+        val safe = settings as? SafeSettings
+        if (safe != null) safe.together(change) else change()
+    }
+
     override fun start(context: Context) {
         running = true
         OpenActivities.start()
@@ -572,14 +588,17 @@ class Fixes : Plugin() {
         BackportsDialog.patch(patcher)
         fixes.forEach { it.attach(this, patcher) }
         // Before anything else writes settings: whether Fixes ran before (an update) or was just installed.
-        val askBackports = prepareBackportsQuestion()
-        migrateMarkdownSettings()
-        importLegacySettings()
-        mediaGroupsBackOn()
-        turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
-        oldAudioLayoutMerged()
-        copyMediaMerged()
-        threadIconsSplitOff()
+        var askBackports = false
+        saveTogether {
+            askBackports = prepareBackportsQuestion()
+            migrateMarkdownSettings()
+            importLegacySettings()
+            mediaGroupsBackOn()
+            turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
+            oldAudioLayoutMerged()
+            copyMediaMerged()
+            threadIconsSplitOff()
+        }
         ImageLoadLog.patch(patcher)
         HomeScreenLog.start(patcher)
         GuildListDrag.patch(patcher)
@@ -838,12 +857,13 @@ class Fixes : Plugin() {
 
     /** Turns the picked backports on and the rest off, replacing the picked ones' plugins. */
     private fun answerBackports(answer: BackportsDialog.Answer, offered: List<Fix>) {
-        settings.setBool(BACKPORTS_ASKED, true)
+        saveTogether {
+            settings.setBool(BACKPORTS_ASKED, true)
+            for (fix in offered) settings.setBool(enabledKey(fix), fix in answer.chosen)
+        }
         val plugins = LinkedHashSet<String>()
         for (fix in offered) {
-            val on = fix in answer.chosen
-            settings.setBool(enabledKey(fix), on)
-            if (on) {
+            if (fix in answer.chosen) {
                 plugins.addAll(enabledReplaced(fix))
             } else {
                 waiting.remove(fix)

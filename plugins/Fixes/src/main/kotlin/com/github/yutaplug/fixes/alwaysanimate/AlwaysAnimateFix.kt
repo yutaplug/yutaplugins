@@ -1,7 +1,9 @@
 package com.github.yutaplug.fixes.alwaysanimate
 
 import android.content.Context
+import android.view.View
 import android.widget.ImageView
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.PreHook
 import com.discord.api.channel.Channel
@@ -16,6 +18,7 @@ import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHol
 import com.discord.widgets.guilds.list.GuildListViewHolder
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.RoundAnimated
 
 /**
  * Animated profile pictures and server icons always play. Discord asks for their still version everywhere but on
@@ -83,6 +86,7 @@ internal class AlwaysAnimateFix :
                     IconUtils.getForUser(call.args[2] as Long?, hash, call.args[4] as Int?, true, size)
                 }
                 val side = size ?: 0
+                RoundAnimated.apply(view)
                 load.invoke(null, view, url, side, side, false, call.args[6], call.args[7])
                 view.contentDescription = call.args[1] as String?
                 call.result = null
@@ -116,6 +120,7 @@ internal class AlwaysAnimateFix :
 
     /** The member list, whose rows come with their picture's link. */
     private fun animateMembers() {
+        val avatarId = Utils.getResId("channel_members_list_item_avatar", "id")
         patcher.patch(
             ChannelMembersListViewHolderMember::class.java.declaredMethods.first { it.name == "bind" },
             PreHook { call ->
@@ -128,6 +133,7 @@ internal class AlwaysAnimateFix :
                 val query = still.indexOf('?', dot)
                 val size = if (query < 0) "" else still.substring(query)
                 val url = still.substring(0, dot + 1) + IconUtils.ANIMATED_IMAGE_EXTENSION + size
+                (call.thisObject as RecyclerView.ViewHolder).itemView.findViewById<View>(avatarId)?.let(RoundAnimated::apply)
                 call.args[0] = ChannelMembersListAdapter.Item.Member(
                     row.userId,
                     row.guildId,

@@ -97,6 +97,7 @@ internal object FavoriteList {
     fun stop() {
         running = false
         section = null
+        layout = null
         deviceList = null
         pending.clear()
     }
@@ -146,6 +147,19 @@ internal object FavoriteList {
             if (guildId != 0L) found.getOrPut(guildId) { HashSet() }.add(id)
         }
         return found
+    }
+
+    /** The layout last worked out, with the section it's from. */
+    @Volatile private var layout: Pair<ProtoMessage, FavoriteLayout>? = null
+
+    /**
+     * The account's categories of favorites, and where each favorite goes. One that was just added has no place until
+     * it's saved, nor has one that's only on this device.
+     */
+    fun layout(): FavoriteLayout {
+        val favorites = section ?: return FavoriteLayout.EMPTY
+        layout?.let { (from, known) -> if (from === favorites) return known }
+        return FavoriteLayout.of(favorites).also { layout = favorites to it }
     }
 
     // endregion

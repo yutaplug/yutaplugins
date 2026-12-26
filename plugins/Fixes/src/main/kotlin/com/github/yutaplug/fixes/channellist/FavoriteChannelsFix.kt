@@ -66,8 +66,8 @@ internal class FavoriteChannelsFix :
     private val serverOption = FixOption(
         SERVER_KEY,
         "Favorites server",
-        "Shows Favorites under the Direct Messages button, with the favorite channels of all your servers. Hold it " +
-            "to hide it or reset your favorites.",
+        "Shows Favorites under the Direct Messages button, with the favorite channels of all your servers and the " +
+            "categories you made for them in newer Discord. Hold it to hide it or reset your favorites.",
         true,
     )
 
@@ -132,6 +132,11 @@ internal class FavoriteChannelsFix :
     }
 
     private var server: FavoritesServer? = null
+
+    /** Closes the Favorites server if it's open. */
+    fun leaveServer() {
+        server?.leave()
+    }
 
     /**
      * The channels with unread messages, for the rows made here: Discord leaves a channel out of its list when its

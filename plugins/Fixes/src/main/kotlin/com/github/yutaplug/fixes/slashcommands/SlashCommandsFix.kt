@@ -57,6 +57,7 @@ internal class SlashCommandsFix :
         CommandIndex.start(java.io.File(context.cacheDir, "SlashCommands"))
         patchGatewayRequests()
         patchPrivateChannels()
+        patchReconnect()
         BotDmSearch(patcher).start()
         ImageOptions(patcher).start()
         // An app's picture in the command picker: its bot's avatar in this server, like newer Discord, when it has one.
@@ -288,7 +289,9 @@ internal class SlashCommandsFix :
         patcher.patch(
             requestApps.invoke,
             Hook { call ->
-                if (positive(requestApps.field("guildId").get(call.thisObject) as Long?)) return@Hook
+                val guildId = requestApps.field("guildId").get(call.thisObject) as Long?
+                listedFor = if (positive(guildId)) guildId!! else StoreStream.getChannelsSelected().selectedChannel?.k() ?: 0L
+                if (positive(guildId)) return@Hook
                 val place = privatePlace() ?: return@Hook
                 val nonce = StoreApplicationCommands.`access$getApplicationNonce$p`(store)
                 Utils.threadPool.execute {
@@ -372,6 +375,32 @@ internal class SlashCommandsFix :
     }
 
     @Volatile private var privateRetries = 0
+
+    /** The server (or DM channel) the picker's apps were last asked for. */
+    @Volatile private var listedFor = 0L
+
+    /**
+     * While Discord is reconnecting (like when a notification opens the app), it doesn't ask for the apps of a server
+     * you open, only notes to do it once connected, and it does that after the app's first connection only. The apps
+     * then stayed the last server's: this server's other bots had no name or picture in the suggestions, and of their
+     * commands with the same name (like /ban) only one showed, as Discord took them for one bot's. Asked for here once
+     * it's connected again. Runs once per connection.
+     */
+    private fun patchReconnect() {
+        val askedFirst = StoreApplicationCommands::class.java.getDeclaredField("initialApplicationsRequested").apply { isAccessible = true }
+        patcher.patch(
+            StoreApplicationCommands::class.java.getDeclaredMethod("handleConnectionReady", java.lang.Boolean.TYPE),
+            PreHook { call ->
+                // The first time, Discord asks by itself.
+                if (call.args[0] != true || !askedFirst.getBoolean(call.thisObject)) return@PreHook
+                val channel = StoreStream.getChannelsSelected().selectedChannel ?: return@PreHook
+                val guildId = channel.i()
+                if (listedFor == (if (guildId > 0) guildId else channel.k())) return@PreHook
+                // Asks only while connected, which Discord notes in the call this runs before.
+                Utils.mainThread.post { store.requestApplications(guildId.takeIf { it > 0 }) }
+            },
+        )
+    }
 
     private fun load(place: CommandIndex.Place, refresh: Boolean): CommandIndex.Loaded =
         try {

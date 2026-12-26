@@ -4,17 +4,26 @@ import android.content.Context
 import android.util.JsonReader
 import android.util.JsonToken
 import android.view.View
+import android.widget.ImageView
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.api.channel.Channel
+import com.discord.api.channel.ChannelUtils
+import com.discord.models.member.GuildMember
+import com.discord.models.user.User
 import com.discord.stores.StoreStream
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.discord.views.user.UserAvatarPresenceView
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListAdapter
+import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHolderMember
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.RoundAnimated
 import java.io.File
 import java.util.WeakHashMap
 
@@ -107,6 +116,42 @@ internal class UserPfpFix :
                 Int::class.javaObjectType,
             ),
             PreHook { call -> pictures[call.args[0] as Long?]?.let { call.result = it } },
+        )
+        keepRound()
+    }
+
+    /** Most of the pictures are GIFs, which Discord can't round where it expects still ones: people, DMs and members. */
+    private fun keepRound() {
+        patcher.patch(
+            IconUtils::class.java.declaredMethods.first {
+                val types = it.parameterTypes
+                it.name == "setIcon" && types.size == 9 && types[8] == GuildMember::class.java
+            },
+            Hook { call ->
+                if (pictures.containsKey(call.args[2] as Long?)) RoundAnimated.apply(call.args[0] as View)
+            },
+        )
+        patcher.patch(
+            IconUtils::class.java.getDeclaredMethod(
+                "setIcon",
+                ImageView::class.java,
+                Channel::class.java,
+                Int::class.javaPrimitiveType,
+                MGImages.ChangeDetector::class.java,
+            ),
+            Hook { call ->
+                val person: User? = (call.args[1] as Channel?)?.let { ChannelUtils.a(it) }
+                if (person != null && pictures.containsKey(person.id)) RoundAnimated.apply(call.args[0] as View)
+            },
+        )
+        val avatarId = Utils.getResId("channel_members_list_item_avatar", "id")
+        patcher.patch(
+            ChannelMembersListViewHolderMember::class.java.declaredMethods.first { it.name == "bind" },
+            Hook { call ->
+                val row = call.args[0] as ChannelMembersListAdapter.Item.Member
+                if (!pictures.containsKey(row.userId)) return@Hook
+                (call.thisObject as RecyclerView.ViewHolder).itemView.findViewById<View>(avatarId)?.let(RoundAnimated::apply)
+            },
         )
     }
 

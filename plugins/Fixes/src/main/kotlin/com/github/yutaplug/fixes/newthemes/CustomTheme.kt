@@ -3,7 +3,7 @@ package com.github.yutaplug.fixes.newthemes
 import android.os.Bundle
 import com.aliucord.Logger
 import com.aliucord.PluginManager
-import com.aliucord.Utils
+import com.github.yutaplug.fixes.ThemeUi
 
 /**
  * What the Themes plugin's enabled custom themes set, so New themes leaves that alone and only colors the rest.
@@ -112,7 +112,7 @@ internal class CustomTheme(
             val ids = IntArray(names.size)
             var i = 0
             while (i < ids.size) {
-                ids[i] = Utils.getResId(names[i], type)
+                ids[i] = ThemeUi.resourceId(names[i], type)
                 i++
             }
             return ids

@@ -47,8 +47,8 @@ import java.lang.ref.WeakReference
 
 /**
  * The Favorites server of newer Discord: a star under the Direct Messages button in the server list that shows the
- * favorite channels of every server, each server under its own collapsible category. Holding it (or tapping the
- * Favorites header) offers Hide Favorites and Reset Favorites.
+ * favorite channels of every server, each server under its own collapsible category, then the categories of favorites
+ * made in newer Discord. Holding it (or tapping the Favorites header) offers Hide Favorites and Reset Favorites.
  *
  * It isn't a real server: Discord's selected server stays whatever it was, and opening a favorite selects that
  * channel's own server as usual. While Favorites is open, the server list shows the star as selected instead, and the
@@ -71,8 +71,11 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private var lastSelectedChannel = 0L
     private var menu: WeakReference<View>? = null
 
-    /** Each server's made-up category, with the server name it was made with. */
-    private val serverCategories = HashMap<Long, Pair<String, Channel>>()
+    /** A collapsible part of Favorites: a server (its id), or one of the account's categories of favorites. */
+    private class Group(val id: Long, val guildId: Long, val name: String, val channels: List<Channel>)
+
+    /** Each group's made-up category by the group's id, with the name it was made with. */
+    private val groupCategories = HashMap<Long, Pair<String, Channel>>()
 
     private val pseudoGuild: Guild by lazy {
         val json = JSONObject()
@@ -95,7 +98,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         subscriptions.clear()
         closeMenu()
         open = false
-        serverCategories.clear()
+        groupCategories.clear()
         // Posted, so it runs once the fix's hooks are gone and Discord's own list comes back without the star.
         main.post {
             showServerListAgain()
@@ -179,7 +182,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
 
     /** Discord's server list with the star right under the Direct Messages button, and selected while open. */
     private fun withStar(items: List<GuildListItem>): List<GuildListItem> {
-        val favorites = if (owner.serverShown()) favoriteChannels() else emptyMap()
+        val favorites = if (owner.serverShown()) favoriteGroups() else emptyList()
         if (favorites.isEmpty()) {
             if (open) main.post { setOpen(false) }
             return items
@@ -192,10 +195,10 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         val mentions = mentionCounts()
         var mentionTotal = 0
         var unread = false
-        for ((guildId, channels) in favorites) {
-            for (channel in channels) {
+        for (group in favorites) {
+            for (channel in group.channels) {
                 mentionTotal += mentions[channel.k()] ?: 0
-                if (!unread && channel.k() in unreadChannels && !isMuted(guildId, channel.k())) unread = true
+                if (!unread && channel.k() in unreadChannels && !isMuted(channel.i(), channel.k())) unread = true
             }
         }
         val star = GuildListItem.GuildItem(
@@ -283,25 +286,26 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
             },
         )
 
-        // Each server's category collapses here, not in Discord's store (it isn't a real category of that server).
+        // The categories here collapse here, not in Discord's store (they aren't real categories of a server).
         patcher.patch(
             StoreCollapsedChannelCategories::class.java.getDeclaredMethod("setCollapsedCategory", java.lang.Long.TYPE, java.lang.Long.TYPE, java.lang.Boolean.TYPE),
             PreHook { call ->
                 val guildId = call.args[0] as Long
-                if (!open || call.args[1] as Long != guildId) return@PreHook
+                val id = call.args[1] as Long
+                if (!open || (id != guildId && guildId != GUILD_ID)) return@PreHook
                 call.result = null
-                owner.setServerCollapsed(guildId, call.args[2] as Boolean)
+                owner.setServerCollapsed(id, call.args[2] as Boolean)
                 ChannelListParts.refreshList()
             },
         )
     }
 
-    /** Whether [category] is one of the made-up server categories shown here. */
-    fun isServerCategory(category: Channel) = open && category.k() == category.i()
+    /** Whether [category] is one of the made-up categories shown here. */
+    fun isServerCategory(category: Channel) = open && (category.k() == category.i() || category.i() == GUILD_ID)
 
     /** The channel list of Favorites, made from Discord's [model] for the selected server; null if there are none. */
     fun channelList(model: WidgetChannelListModel): WidgetChannelListModel? {
-        val favorites = favoriteChannels()
+        val favorites = favoriteGroups()
         if (favorites.isEmpty()) {
             main.post { setOpen(false) }
             return null
@@ -317,11 +321,12 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         }
 
         val items = ArrayList<ChannelListItem>()
-        for ((guildId, channels) in favorites) {
-            val collapsed = owner.isServerCollapsed(guildId)
-            items.add(ChannelListItemCategory(serverCategory(guildId), collapsed, false, false))
-            for (channel in channels) {
+        for (group in favorites) {
+            val collapsed = owner.isServerCollapsed(group.id)
+            items.add(ChannelListItemCategory(categoryOf(group), collapsed, false, false))
+            for (channel in group.channels) {
                 val id = channel.k()
+                val guildId = channel.i()
                 val muted = isMuted(guildId, id)
                 val unread = id in unreadChannels && !muted
                 val mentionCount = mentions[id] ?: 0
@@ -345,17 +350,16 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         return model.copy(pseudoGuild, items, true, false, false, emptyList())
     }
 
-    /** A made-up category named after the server, for Discord's own category row. Its id is the server's. */
-    private fun serverCategory(guildId: Long): Channel {
-        val name = StoreStream.getGuilds().getGuild(guildId)?.name ?: "Server"
-        serverCategories[guildId]?.takeIf { it.first == name }?.let { return it.second }
+    /** A made-up category named after [group], for Discord's own category row. */
+    private fun categoryOf(group: Group): Channel {
+        groupCategories[group.id]?.takeIf { it.first == group.name }?.let { return it.second }
         val json = JSONObject()
-            .put("id", guildId.toString())
-            .put("guild_id", guildId.toString())
+            .put("id", group.id.toString())
+            .put("guild_id", group.guildId.toString())
             .put("type", CATEGORY)
-            .put("name", name)
+            .put("name", group.name)
             .put("position", 0)
-        return GsonUtils.gsonRestApi.fromJson(json.toString(), Channel::class.java).also { serverCategories[guildId] = name to it }
+        return GsonUtils.gsonRestApi.fromJson(json.toString(), Channel::class.java).also { groupCategories[group.id] = group.name to it }
     }
 
     // endregion
@@ -363,12 +367,15 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     // region favorites
 
     /**
-     * The favorite channels you can see, by server in the server list's order, each server's in its channel list's
-     * order: channels without a category first, then by category, text channels before voice ones.
+     * The favorite channels you can see: first by server, in the server list's order, then the ones in the account's
+     * categories of favorites, whatever their server ([FavoriteLayout]). Each group has them in the order newer
+     * Discord's Favorites does, with voice channels last. The ones without a place there (pinned, just added, or only
+     * on this device) come after those in their server's group, in its channel list's order: channels without a
+     * category first, then by category, text channels before voice ones.
      */
-    private fun favoriteChannels(): Map<Long, List<Channel>> {
+    private fun favoriteGroups(): List<Group> {
         val byGuild = shownIds()
-        if (byGuild.isEmpty()) return emptyMap()
+        if (byGuild.isEmpty()) return emptyList()
         val channels = StoreStream.getChannels()
         val permissions = StoreStream.getPermissions().permissionsByChannel
         val order = ArrayList<Long>()
@@ -377,21 +384,36 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         } catch (_: Throwable) {
         }
         for (guildId in byGuild.keys) if (guildId !in order) order.add(guildId)
+        val layout = FavoriteList.layout()
+        val places = layout.places
 
-        val result = LinkedHashMap<Long, List<Channel>>()
+        val result = ArrayList<Group>()
+        val grouped = HashMap<Long, MutableList<Channel>>()
+        fun voiceLast(channel: Channel) = if (channel.D() in VOICE_TYPES) 1 else 0
+        val asPlaced = compareBy<Channel>({ voiceLast(it) }, { places[it.k()]?.position })
         for (guildId in order) {
             val ids = byGuild[guildId] ?: continue
-            val visible = ids.mapNotNull { channels.getChannel(it) }.filter {
+            val visible = ArrayList<Channel>()
+            ids.mapNotNull { channels.getChannel(it) }.filter {
                 it.D() in FAVORABLE_TYPES && ((permissions[it.k()] ?: 0L) and VIEW_CHANNEL) != 0L
+            }.forEach {
+                val category = places[it.k()]?.category ?: 0L
+                if (category == 0L) visible.add(it) else grouped.getOrPut(category) { ArrayList() }.add(it)
             }
             if (visible.isEmpty()) continue
             fun categoryPosition(channel: Channel): Int {
                 val parent = channel.u()
                 return if (parent == 0L) -1 else channels.getChannel(parent)?.w() ?: -1
             }
-            result[guildId] = visible.sortedWith(
-                compareBy<Channel>({ categoryPosition(it) }, { if (it.D() in VOICE_TYPES) 1 else 0 }, { it.w() }, { it.k() }),
+            val (placed, others) = visible.partition { places.containsKey(it.k()) }
+            val sorted = placed.sortedWith(asPlaced) + others.sortedWith(
+                compareBy<Channel>({ categoryPosition(it) }, { voiceLast(it) }, { it.w() }, { it.k() }),
             )
+            result.add(Group(guildId, guildId, StoreStream.getGuilds().getGuild(guildId)?.name ?: "Server", sorted))
+        }
+        for (category in layout.categories) {
+            val inside = grouped[category.id] ?: continue
+            result.add(Group(category.id, GUILD_ID, category.name, inside.sortedWith(asPlaced)))
         }
         return result
     }
@@ -434,6 +456,9 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     // endregion
 
     // region open and refresh
+
+    /** Another server or the direct messages are opened without the server list. */
+    fun leave() = setOpen(false)
 
     private fun setOpen(value: Boolean) {
         if (open == value) return

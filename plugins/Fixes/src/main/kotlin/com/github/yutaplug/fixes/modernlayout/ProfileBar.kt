@@ -55,9 +55,20 @@ internal class ProfileBar private constructor(
     private val mentions: ViewGroup,
     /** The pictures of those four. */
     private val icons: List<View>,
+    private val look: Look,
+    onSwipe: () -> Unit,
 ) {
+    /** How the bar is drawn: with the picture inside of the card, and with fully round ends. */
+    class Look(val small: Boolean, val pill: Boolean)
+
     /** Which icons the user wants on the bar, and whether tapping the open tab again goes home, instead of a Home icon. */
-    class Shown(val tapAgain: Boolean, val friends: Boolean, val search: Boolean, val mentions: Boolean)
+    class Shown(
+        val tapAgain: Boolean,
+        val friends: Boolean,
+        val search: Boolean,
+        val mentions: Boolean,
+        val swipes: Boolean,
+    )
 
     private val context = bar.context
     private val frame = row.parent as LinearLayout
@@ -85,7 +96,14 @@ internal class ProfileBar private constructor(
     private val bellBefore: Drawable? = bell.drawable
     private val sizesBefore = icons.map { intArrayOf(it.layoutParams.width, it.layoutParams.height) }
 
-    private val holder = FrameLayout(context)
+    // These are in dp.
+    private val picture = if (look.small) SMALL_AVATAR else AVATAR
+    private val pictureStart = if (look.small) (CARD - SMALL_AVATAR) / 2 else 0
+    private val height = if (look.small) CARD else AVATAR
+    private val overhang = if (look.small) 0 else OVERHANG
+    private val radius = if (look.pill) CARD / 2 else RADIUS
+
+    private val holder = SwipeFrame(context, onSwipe)
     private val words = LinearLayout(context)
     private val name = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
     private val status = SimpleDraweeSpanTextView(context, null)
@@ -119,21 +137,21 @@ internal class ProfileBar private constructor(
         frame.removeView(row)
         row.background = null
         row.clipChildren = false
-        row.setPaddingRelative(0, 0, dp(8), 0)
+        row.setPaddingRelative(0, 0, dp(if (look.pill) 12 else 8), 0)
         // A tap between two icons isn't one on the list under them.
         row.isClickable = true
         holder.clipChildren = false
         holder.addView(
             card,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(CARD), Gravity.CENTER_VERTICAL).apply {
-                marginStart = dp(OVERHANG)
+                marginStart = dp(overhang)
             },
         )
         holder.addView(row, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(
             holder,
             rowPlace,
-            LinearLayout.LayoutParams(width, dp(AVATAR)).apply {
+            LinearLayout.LayoutParams(width, dp(height)).apply {
                 gravity = if (wide) Gravity.START else Gravity.CENTER_HORIZONTAL
                 setMargins(if (wide) dp(SIDE) else 0, dp(4), if (wide) dp(SIDE) else 0, dp(8))
             },
@@ -153,7 +171,10 @@ internal class ProfileBar private constructor(
             change(inner)
             inner.clipChildren = false
         }
-        avatar.layoutParams = FrameLayout.LayoutParams(dp(AVATAR), dp(AVATAR), Gravity.START or Gravity.CENTER_VERTICAL)
+        avatar.layoutParams =
+            FrameLayout.LayoutParams(dp(picture), dp(picture), Gravity.START or Gravity.CENTER_VERTICAL).apply {
+                marginStart = dp(pictureStart)
+            }
         avatar.setAvatarBackgroundColor(color)
         addWords()
 
@@ -187,7 +208,7 @@ internal class ProfileBar private constructor(
     /** New themes gives the bar the Nitro theme's gradient, as the theme's own colors are see-through. */
     private fun makeCard(color: Int): View {
         val base = bar.background.takeIf { it != null && it !is ColorDrawable } ?: ColorDrawable(color)
-        val radius = dp(RADIUS).toFloat()
+        val radius = dp(this.radius).toFloat()
         val edge = GradientDrawable().apply {
             if (base !is ColorDrawable) setColor(ModernColors.card(context))
             cornerRadius = radius
@@ -207,11 +228,11 @@ internal class ProfileBar private constructor(
     private fun pressedCard(): Drawable {
         val shape = GradientDrawable().apply {
             setColor(Color.WHITE)
-            cornerRadius = dp(RADIUS).toFloat()
+            cornerRadius = dp(radius).toFloat()
         }
         val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
-        val edge = (dp(AVATAR) - dp(CARD)) / 2
-        val mask = InsetDrawable(shape, if (rtl) 0 else dp(OVERHANG), edge, if (rtl) dp(OVERHANG) else 0, edge)
+        val edge = (dp(height) - dp(CARD)) / 2
+        val mask = InsetDrawable(shape, if (rtl) 0 else dp(overhang), edge, if (rtl) dp(overhang) else 0, edge)
         return RippleDrawable(ColorStateList.valueOf(ModernColors.pressed(context)), null, mask)
     }
 
@@ -244,7 +265,7 @@ internal class ProfileBar private constructor(
         you.addView(
             words,
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, wrap, Gravity.CENTER_VERTICAL).apply {
-                marginStart = dp(AVATAR + 13)
+                marginStart = dp(pictureStart + picture + if (look.small) 10 else 13)
                 marginEnd = dp(4)
             },
         )
@@ -261,6 +282,8 @@ internal class ProfileBar private constructor(
     fun update(selected: Any?, shown: Shown) {
         // The name takes what the icons leave.
         row.weightSum = -1f
+        // The other tabs have neither servers nor messages to switch between.
+        holder.swipes = shown.swipes && selected == NavigationTab.HOME
         home.visibility = if (shown.tapAgain || selected == NavigationTab.HOME) View.GONE else View.VISIBLE
         if (shown.tapAgain) {
             // Discord sets every tab's own listener again once another one opens.
@@ -319,6 +342,7 @@ internal class ProfileBar private constructor(
         private const val LIST = 360
         private const val SIDE = 8
         private const val AVATAR = 60
+        private const val SMALL_AVATAR = 40
         private const val CARD = 56
         private const val RADIUS = 16
         private const val ICON = 36
@@ -350,7 +374,7 @@ internal class ProfileBar private constructor(
         private fun id(name: String) = Utils.getResId("tabs_host_bottom_nav_$name", "id")
 
         /** Null when the tabs aren't laid out as expected. */
-        fun make(bar: TabsHostBottomNavigationView): ProfileBar? {
+        fun make(bar: TabsHostBottomNavigationView, look: Look, onSwipe: () -> Unit): ProfileBar? {
             if (tagKey == 0) return null
             fun <T : View> part(name: String): T? = bar.findViewById(id(name))
             val row = part<LinearLayout>("tabs_container") ?: return null
@@ -375,6 +399,8 @@ internal class ProfileBar private constructor(
                     part("search_icon") ?: return null,
                     bell,
                 ),
+                look,
+                onSwipe,
             )
             bar.setTag(tagKey, made)
             made.dress()

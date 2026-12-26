@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.res.Resources
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.github.yutaplug.fixes.ThemeUi
 
 /**
  * Where a look's colors come from: a small resource table ([ResourceTable]) that replaces the background colors
@@ -40,7 +41,7 @@ internal object LookTables {
      * an [sdkVersion], every entry is in that configuration only.
      */
     fun build(look: Look, style: Int, sdkVersion: Int, logger: Logger): ByteArray {
-        val colorId = Utils.getResId("primary_600", "color")
+        val colorId = ThemeUi.resourceId("primary_600", "color")
         val table = ResourceTable(colorId ushr 24, Utils.appContext.packageName, sdkVersion)
         table.nameType((colorId ushr 16) and 0xFF, "color")
         table.nameType((style ushr 16) and 0xFF, "style")
@@ -53,24 +54,24 @@ internal object LookTables {
             val value = table.color(look.color(surface))
             for (name in if (look.dark) surface.darkColors else surface.lightColors) {
                 if (look.leavesColor(name)) continue
-                val id = Utils.getResId(name, "color")
+                val id = ThemeUi.resourceId(name, "color")
                 if (id != 0) table.put(id, name, value) else logger.warn("No color $name")
             }
             for (name in surface.attrs) {
                 if (look.leavesAttr(name)) continue
-                val id = Utils.getResId(name, "attr")
+                val id = ThemeUi.resourceId(name, "attr")
                 if (id != 0) items.add(id to value) else logger.warn("No attribute $name")
             }
         }
         val cover = look.spoilerCover()
         if (cover != null && !look.leavesAttr(SPOILER_ATTR)) {
-            val id = Utils.getResId(SPOILER_ATTR, "attr")
+            val id = ThemeUi.resourceId(SPOILER_ATTR, "attr")
             if (id != 0) items.add(id to table.color(cover)) else logger.warn("No attribute $SPOILER_ATTR")
         }
         val previewCover = look.spoilerPreviewCover()
         if (previewCover != null && !look.leavesAttr(SPOILER_PREVIEW_ATTR)) {
-            val id = Utils.getResId(SPOILER_PREVIEW_ATTR, "attr")
-            val color = Utils.getResId(previewCover, "color")
+            val id = ThemeUi.resourceId(SPOILER_PREVIEW_ATTR, "attr")
+            val color = ThemeUi.resourceId(previewCover, "color")
             if (id != 0 && color != 0) items.add(id to table.reference(color)) else logger.warn("No attribute $SPOILER_PREVIEW_ATTR")
         }
         table.putStyle(style, "fixes_new_themes", items)
@@ -87,7 +88,7 @@ internal object LookTables {
      */
     fun freeStyleId(resources: Resources): Int {
         val known = Utils.appContext.applicationInfo.theme
-        if ((known ushr 24) != (Utils.getResId("primary_600", "color") ushr 24)) {
+        if ((known ushr 24) != (ThemeUi.resourceId("primary_600", "color") ushr 24)) {
             throw IllegalStateException("The app's theme 0x${Integer.toHexString(known)} isn't one of its own styles")
         }
         return firstFree(resources, known)

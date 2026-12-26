@@ -60,7 +60,7 @@ internal class FormFields(private val context: FragmentActivity, private val con
             is V2Component -> addNew(JSONObject(component.json))
             is ActionRowComponent -> {
                 val input = component.b().firstOrNull() as? TextComponent ?: return
-                val field = text(input.b() ?: "", null, input.a(), input.g()?.name == "PARAGRAPH", input.d(), input.c(), input.f() != false, input.e(), input.h())
+                val field = text(input.b() ?: "", null, input.a(), input.g()?.name == "PARAGRAPH", input.d(), input.c(), input.f() == true, input.e(), input.h())
                 answers.add { JSONObject().put("type", ACTION_ROW).put("components", JSONArray().put(field.answer())) }
             }
         }
@@ -97,7 +97,9 @@ internal class FormFields(private val context: FragmentActivity, private val con
 
     private fun field(label: String, description: String?, json: JSONObject): Field? {
         val customId = json.optString("custom_id")
-        val required = json.optBoolean("required", json.optInt("type") != FILE_UPLOAD)
+        // Left out means optional for every kind of field, as in Discord's web client (`required ?? false`) and
+        // 126.21's own forms. The docs' "defaults to true" is about what bots send.
+        val required = json.optBoolean("required", false)
         return when (val type = json.optInt("type")) {
             TEXT_INPUT -> text(
                 label,
