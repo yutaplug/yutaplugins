@@ -12,6 +12,7 @@ import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.fragments.SettingsPage
 import com.discord.utilities.colors.ColorPickerUtils
+import com.discord.views.CheckedSetting
 import java.io.File
 import b.k.a.a.f as ColorPicked
 
@@ -27,6 +28,7 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
     private var logs: TextView? = null
     private var hidden: TextView? = null
     private val summaries = HashMap<String, TextView>()
+    private val accounts = HashMap<Long, CheckedSetting>()
 
     private val log get() = BetterMessageLogger.instance?.log
 
@@ -64,6 +66,9 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
         option(KEEP, "Keep logs") { choose("Keep logs", KEEP_CHOICES) { setKeep(it == 1) } }
         option(IGNORE, "Ignore") { choose("Ignore", IGNORE_CHOICES, ::setIgnore) }
         option(FILTERS, "Servers, channels and people") { FiltersPage.open(requireContext(), FiltersPage.LOGGING) }
+
+        section("Other accounts")
+        showAccounts()
 
         section("Media")
         option(MEDIA, "Save deleted media") { choose("Save deleted media", MEDIA_CHOICES, ::setMedia) }
@@ -117,6 +122,8 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
     }
 
     override fun onDestroyView() {
+        BetterMessageLogger.instance?.otherAccounts?.statusChanged = null
+        accounts.clear()
         logs = null
         hidden = null
         summaries.clear()
@@ -141,6 +148,48 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
             refresh()
         }
     }.show(parentFragmentManager, "BetterMessageLoggerChoice")
+
+    // region Other accounts
+
+    /** A switch for each account that's saved on this phone and isn't the open one. */
+    private fun showAccounts() {
+        val others = BetterMessageLogger.instance?.otherAccounts ?: return
+        val choices = others.choices()
+        if (choices.isEmpty()) {
+            ui.note(linearLayout, NO_ACCOUNTS)
+            return
+        }
+        ui.note(linearLayout, ACCOUNTS_ABOUT)
+        for (login in choices) {
+            accounts[login.id] = ui.switch(linearLayout, login.name, others.status(login.id), others.isOn(login.id)) { on ->
+                if (on) confirmAccount(others, login) else others.set(login.id, false)
+                refreshAccounts()
+            }
+        }
+        others.statusChanged = ::refreshAccounts
+    }
+
+    private fun refreshAccounts() {
+        val others = BetterMessageLogger.instance?.otherAccounts ?: return
+        for ((id, row) in accounts) {
+            // Stays off until the question is answered.
+            row.g(others.isOn(id), false)
+            row.h(others.status(id), false)
+        }
+    }
+
+    private fun confirmAccount(others: OtherAccounts, login: SavedLogin) {
+        val dialog = ConfirmDialog()
+        dialog.setTitle("Also log ${login.name}?")
+            .setDescription(ACCOUNTS_WARNING)
+            .setOnOkListener {
+                dialog.dismiss()
+                others.set(login.id, true)
+                refreshAccounts()
+            }.show(parentFragmentManager, "BetterMessageLoggerAccount")
+    }
+
+    // endregion
 
     // region Current values
 
@@ -381,6 +430,14 @@ class BetterMessageLoggerSettings(private val settings: SettingsAPI) : SettingsP
             "they can be saved. This saves them as messages arrive, so deleted media still shows. Uses extra data."
         private const val DASHBOARD = "Browse, search and jump to logged messages"
         private const val PREFETCH_FILTERS = "prefetchFilters"
+        private const val NO_ACCOUNTS = "Logs deleted and edited messages of your other accounts too, without switching to them. " +
+            "To choose them here, turn on Account switcher in Fixes and log in to them there."
+        private const val ACCOUNTS_ABOUT = "Logs deleted and edited messages of these accounts too, without switching to them. " +
+            "Covers DMs, group chats and servers with up to 250 members, while Discord is open. You'll find them in the " +
+            "Dashboard. To see them in chat after switching, set Keep logs to Across restarts."
+        private const val ACCOUNTS_WARNING = "This keeps the account connected to Discord a second time while the app is open, " +
+            "which uses more battery and data, and it may show as online. Discord doesn't allow modified apps, and an extra " +
+            "connection could get the account logged out or flagged."
 
         private val KEEP_CHOICES = arrayOf("Until Discord restarts", "Across restarts")
         private val IGNORE_CHOICES = arrayOf("Nothing", "My messages", "Bots", "My messages and bots")

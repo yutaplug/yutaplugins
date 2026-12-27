@@ -25,6 +25,12 @@ internal class MessageLog(
 ) {
     private val lock = Any()
     private val live = LruCache<Long, Message>(LIVE_CACHE)
+
+    // Messages of accounts that aren't open. Kept apart, so a busy one can't push out the open account's.
+    private val elsewhere = LruCache<Long, Message>(ELSEWHERE_CACHE)
+
+    // Held for a whole edit or deletion: two accounts in the same chat both report it, each on its own thread.
+    private val events = Any()
     private val logged = LinkedHashMap<Long, MessageRecord>(256, 0.75f, true)
     private val shown = HashMap<Long, Pair<MessageRecord, Message>>()
     private val hidden = LinkedHashSet<Long>()
@@ -63,6 +69,7 @@ internal class MessageLog(
             windows.clear()
         }
         live.evictAll()
+        elsewhere.evictAll()
         database?.stop()
         database = null
         databaseReady = false
@@ -100,9 +107,13 @@ internal class MessageLog(
     }
 
     /** Runs before Discord applies a MESSAGE_UPDATE, which may be partial, while the old version is known. */
-    fun onUpdate(store: StoreMessages, update: ApiMessage) {
+    fun onUpdate(store: StoreMessages, update: ApiMessage) = synchronized(events) {
+        applyUpdate(update, storedMessage(store, update.g(), update.o()), live)
+    }
+
+    /** [before] is the message as it was, and [recent] where the new version goes. */
+    private fun applyUpdate(update: ApiMessage, before: Message?, recent: LruCache<Long, Message>) {
         val id = update.o()
-        val before = storedMessage(store, update.g(), id)
         val record = synchronized(lock) { logged[id] }
         val editedAt = update.j()?.g()?.takeIf { it > 0 }
         if (before == null && record == null) {
@@ -110,7 +121,7 @@ internal class MessageLog(
             return
         }
         val after = before?.merge(update) ?: record!!.toMessage().merge(update)
-        live.put(id, after)
+        recent.put(id, after)
         val previous = record ?: recordOf(before!!)
         val next = recordOf(after)
         val verdict = filters.verdict(next)
@@ -135,7 +146,7 @@ internal class MessageLog(
             val items = removed.mapNotNull(MediaStore::attachmentItem).filter(options::allows)
             if (items.isNotEmpty()) media?.saveAsync(id, items, options.maxBytes)
         }
-        redraw()
+        redrawFor(updated.channelId)
     }
 
     /** An edit of a message only the database still has, from an earlier session. */
@@ -146,17 +157,21 @@ internal class MessageLog(
         database?.applyEditAsync(incoming, editedAt) { saved ->
             if (saved == null) return@applyEditAsync
             synchronized(lock) { remember(saved) }
-            redraw()
+            redrawFor(saved.channelId)
         }
     }
 
-    fun onDelete(store: StoreMessages, event: ModelMessageDelete) {
-        val channelId = event.channelId
+    fun onDelete(store: StoreMessages, event: ModelMessageDelete) =
+        applyDeletion(event.channelId, event.messageIds.orEmpty()) { storedMessage(store, event.channelId, it) }
+
+    private fun applyDeletion(channelId: Long, ids: List<Long>, find: (Long) -> Message?) = synchronized(events) {
         val now = System.currentTimeMillis()
-        for (id in event.messageIds.orEmpty()) {
-            val message = storedMessage(store, channelId, id)
+        for (id in ids) {
+            val message = find(id)
             if (message?.isLocal == true) continue
             val record = synchronized(lock) { logged[id] }
+            // Another account in the same chat reported it first.
+            if (record?.deleted == true) continue
             val latest = when {
                 message != null -> recordOf(message).copy(edits = record?.edits.orEmpty())
                 record != null -> record
@@ -166,12 +181,12 @@ internal class MessageLog(
                 }
             }
             if (latest.channelId != channelId || !filters.logs(latest)) continue
-            val deleted = latest.copy(deleted = true, deletedTimestamp = record?.deletedTimestamp ?: now)
+            val deleted = latest.copy(deleted = true, deletedTimestamp = now)
             synchronized(lock) { remember(deleted) }
             persist(deleted)
             keepMedia(deleted)
         }
-        redraw()
+        redrawFor(channelId)
     }
 
     /** A message deleted while not in memory, which may be in the database from an earlier session. */
@@ -180,9 +195,32 @@ internal class MessageLog(
             if (saved == null || !filters.logs(saved)) return@markDeletedAsync
             synchronized(lock) { remember(saved) }
             keepMedia(saved)
-            redraw()
+            redrawFor(channelId)
         }
     }
+
+    // Accounts that aren't open (see OtherAccounts). There's no store with their messages: only what arrived while
+    // they were connected is known, on their connections' threads.
+
+    fun onCreatedElsewhere(accountId: Long, api: ApiMessage) {
+        val message = Message(api)
+        if (message.id <= 0 || isOwn(accountId, message.author?.id)) return
+        elsewhere.put(message.id, message)
+        prefetch(message)
+    }
+
+    fun onUpdateElsewhere(accountId: Long, update: ApiMessage) = synchronized(events) {
+        if (!isOwn(accountId, update.e()?.id)) applyUpdate(update, messageElsewhere(update.o()), elsewhere)
+    }
+
+    fun onDeleteElsewhere(channelId: Long, ids: List<Long>) = applyDeletion(channelId, ids, ::messageElsewhere)
+
+    fun forgetOtherAccounts() = elsewhere.evictAll()
+
+    private fun messageElsewhere(id: Long): Message? = elsewhere.get(id) ?: live.get(id)
+
+    /** "My messages" are the account's own there, not the open one's. */
+    private fun isOwn(accountId: Long, authorId: Long?) = filters.ignoreOwn && authorId == accountId
 
     private fun storedMessage(store: StoreMessages, channelId: Long, id: Long): Message? = try {
         store.getMessage(channelId, id)
@@ -387,13 +425,14 @@ internal class MessageLog(
         if (fresh.isEmpty()) return
         try {
             if (record.channelId in fresh) {
-                StoreStream.getChannels().getChannel(record.channelId)?.let {
-                    db.saveNameAsync(record.channelId, ChannelUtils.d(it, Utils.appContext, false), record.guildId)
-                }
+                val name = StoreStream.getChannels().getChannel(record.channelId)?.let { ChannelUtils.d(it, Utils.appContext, false) }
+                    ?: OtherPlaces.channel(record.channelId)?.name
+                name?.let { db.saveNameAsync(record.channelId, it, record.guildId) }
             }
             val guildId = record.guildId
             if (guildId != null && guildId in fresh) {
-                StoreStream.getGuilds().getGuild(guildId)?.name?.let { db.saveNameAsync(guildId, it, null) }
+                val name = StoreStream.getGuilds().getGuild(guildId)?.name ?: OtherPlaces.server(guildId)
+                name?.let { db.saveNameAsync(guildId, it, null) }
             }
         } catch (error: Exception) {
             reportError("remember channel names", error)
@@ -426,17 +465,26 @@ internal class MessageLog(
     fun guildOf(channelId: Long, guildId: Long?): Long? {
         if (guildId != null && guildId != 0L) return guildId
         return try {
-            StoreStream.getChannels().getChannel(channelId)?.i()?.takeIf { it != 0L }
+            StoreStream.getChannels().getChannel(channelId)?.i()?.takeIf { it != 0L } ?: OtherPlaces.channel(channelId)?.guildId
         } catch (_: Exception) {
             null
         }
     }
 
+    /** Whether the open account has this chat. */
+    fun canOpen(channelId: Long) = try {
+        StoreStream.getChannels().getChannel(channelId) != null
+    } catch (_: Exception) {
+        false
+    }
+
     /** "#channel · Server", or the DM's name, for exports and the dashboard. */
     fun describePlace(channelId: Long, guildId: Long?): String = try {
         val channel = StoreStream.getChannels().getChannel(channelId)
-        val name = channel?.let { ChannelUtils.d(it, Utils.appContext, true) } ?: "Channel $channelId"
-        val server = guildId?.let { StoreStream.getGuilds().getGuild(it)?.name ?: "Server $it" }
+        val name = channel?.let { ChannelUtils.d(it, Utils.appContext, true) }
+            ?: OtherPlaces.channel(channelId)?.label
+            ?: "Channel $channelId"
+        val server = guildId?.let { StoreStream.getGuilds().getGuild(it)?.name ?: OtherPlaces.server(it) ?: "Server $it" }
         if (server == null) name else "$name · $server"
     } catch (_: Exception) {
         "Channel $channelId"
@@ -551,8 +599,14 @@ internal class MessageLog(
         changed()
     }
 
+    /** Nothing on screen changes for a chat only another account has. */
+    private fun redrawFor(channelId: Long) {
+        if (OtherPlaces.channel(channelId) == null || canOpen(channelId)) redraw()
+    }
+
     companion object {
         private const val LIVE_CACHE = 2048
+        private const val ELSEWHERE_CACHE = 1024
         private const val LOGGED_CACHE = 4096
         private const val WINDOWS = 32
         private const val HIDDEN_LIMIT = 5000

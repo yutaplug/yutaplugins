@@ -1,9 +1,11 @@
-version = "1.1.4"
+version = "1.1.5"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.5
+        * Other accounts, in the settings: choose which of your other accounts to log too, without switching to them. Covers DMs, group chats and servers with up to 250 members, while Discord is open. Needs the accounts to be saved in Account switcher of Fixes, and is off by default
         # 1.1.4
         * Fixed saved images and videos of deleted messages not downloading from the image viewer, or with the download button of Fixes
         # 1.1.3

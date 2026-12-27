@@ -40,6 +40,9 @@ class BetterMessageLogger : Plugin() {
     internal lateinit var log: MessageLog
         private set
 
+    internal var otherAccounts: OtherAccounts? = null
+        private set
+
     override fun start(context: Context) {
         val report: (String, Throwable) -> Unit = { action, error -> logger.error("Could not $action", error) }
         // Before anything reads the settings, which Aliucord loads once.
@@ -59,6 +62,7 @@ class BetterMessageLogger : Plugin() {
             MessageActions(log, report).patch(patcher)
             ContextMenus(report).patch(patcher)
             log.start(File(Constants.BASE_PATH, MEDIA_FOLDER))
+            otherAccounts = OtherAccounts(settings, log, logger).also { it.start() }
             ReplacedPlugins.removeLater(logger)
         } catch (error: Throwable) {
             stop(context)
@@ -69,6 +73,8 @@ class BetterMessageLogger : Plugin() {
     override fun stop(context: Context) {
         running = false
         patcher.unpatchAll()
+        otherAccounts?.stop()
+        otherAccounts = null
         if (::log.isInitialized) {
             log.decorations?.close()
             log.decorations = null

@@ -167,16 +167,23 @@ internal class Place private constructor(
                 } else {
                     Place(guild, null, above, true)
                 }
-            }
+            } ?: OtherPlaces.channel(channelId)?.let(::elsewhere)
         } catch (_: Exception) {
             null
+        }
+
+        /** The same for a channel only another account has. */
+        private fun elsewhere(channel: OtherChannel): Place {
+            if (!channel.isThread) return Place(channel.guildId, null, channel.parentId, true)
+            val parent = channel.parentId?.let(OtherPlaces::channel)
+            return Place(channel.guildId, channel.parentId, parent?.parentId, parent != null)
         }
     }
 }
 
 /** An immutable snapshot of the logging and pre-download filters; rebuilt whenever settings change. */
 internal class Filters(settings: SettingsAPI) {
-    private val ignoreOwn = settings.getBool(Prefs.IGNORE_OWN, false)
+    val ignoreOwn = settings.getBool(Prefs.IGNORE_OWN, false)
     private val ignoreBots = settings.getBool(Prefs.IGNORE_BOTS, false)
     private val lists = IdList.ALL.associate { it.key to it.read(settings) }
     private val prefetchMode = Prefs.prefetchMode(settings)

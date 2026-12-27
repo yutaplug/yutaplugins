@@ -241,9 +241,13 @@ class LogViewer private constructor(
         val choices = ArrayList<Pair<String, () -> Unit>>()
         choices.add(
             "Go to message" to {
-                StoreStream.getMessagesLoader().jumpToMessage(record.channelId, record.id)
-                // Discord's own route back to chat, as its pinned messages screen uses.
-                b.a.d.j.b(requireActivity(), true, null)
+                if (log?.canOpen(record.channelId) == false && OtherPlaces.channel(record.channelId) != null) {
+                    Utils.showToast("That chat is on another account. Switch to it to open the message")
+                } else {
+                    StoreStream.getMessagesLoader().jumpToMessage(record.channelId, record.id)
+                    // Discord's own route back to chat, as its pinned messages screen uses.
+                    b.a.d.j.b(requireActivity(), true, null)
+                }
             },
         )
         if (entry.editCount > 0) choices.add("Edit history" to { HistoryPage.open(requireContext(), record.id) })
