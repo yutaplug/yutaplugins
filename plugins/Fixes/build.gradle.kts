@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.49"
+version = "1.2.50"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.50
+        * Synced favorites and recents: you can have up to 250 favorite emojis, like on newer Discord, instead of 100
+        * Synced favorites and recents: favorites and recents are saved again once you've used more than 100 different emojis. Discord refused the longer list, together with the favorites you changed at the same time. Now the emojis you haven't used for the longest time make room, like on newer Discord
+
         # 1.2.49
         * New in the settings' filter menu, Get replaced plugins back: lists every plugin Fixes replaces and which option replaces it, with a switch to use the plugin instead. The option in Fixes is turned off for you, and a plugin that was uninstalled is downloaded again, except for some that aren't offered anywhere anymore. "Turn all of these on" does it for all the ones you had at once
         * Floating profile bar: it stays at the bottom, behind the keyboard, instead of rising on top of it, like when you search your settings. It also no longer shows for a moment when you open the keyboard in a chat

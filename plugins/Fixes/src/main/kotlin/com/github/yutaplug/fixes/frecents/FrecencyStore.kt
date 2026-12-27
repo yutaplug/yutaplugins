@@ -359,10 +359,10 @@ internal object FrecencyStore {
     // region changing
 
     /**
-     * The most favorite emojis an account can have: Discord refuses to save more ("p.emojis can contain at most 100
-     * items"), and the refused save took the recents saved with it.
+     * The most favorite emojis Discord's own clients let an account have. (It was 100 here until 1.2.50, from an error
+     * about `emojis` that fits the recents' list of that name: see [RecentUses].)
      */
-    const val MAX_FAVORITE_EMOJIS = 100
+    const val MAX_FAVORITE_EMOJIS = 250
 
     /** Whether [key] can be made a favorite emoji: it already is one, or there's room for another. */
     fun canAddFavoriteEmoji(key: String): Boolean {
@@ -446,7 +446,7 @@ internal object FrecencyStore {
     fun emojiUsed(key: String) {
         val now = System.currentTimeMillis()
         edit(EMOJI_FRECENCY, USE_DELAY_MS) { section ->
-            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
+            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now, KEPT_ITEMS)
         }
     }
 
@@ -454,7 +454,7 @@ internal object FrecencyStore {
     fun commandUsed(key: String) {
         val now = System.currentTimeMillis()
         edit(COMMAND_FRECENCY, USE_DELAY_MS) { section ->
-            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
+            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now, KEPT_COMMANDS)
         }
     }
 
@@ -463,28 +463,35 @@ internal object FrecencyStore {
         val key = id.toString()
         val now = System.currentTimeMillis()
         edit(APP_FRECENCY, USE_DELAY_MS) { section ->
-            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now)
+            usedIn(section, { it.text(1) == key }, ProtoMessage.text(1, key), now, KEPT_ITEMS)
         }
     }
 
     fun stickerUsed(id: Long) {
         val now = System.currentTimeMillis()
         edit(STICKER_FRECENCY, USE_DELAY_MS) { section ->
-            usedIn(section, { it.fixed64(1) == id }, ProtoMessage.fixed64(1, id), now)
+            usedIn(section, { it.fixed64(1) == id }, ProtoMessage.fixed64(1, id), now, KEPT_ITEMS)
         }
     }
 
-    /** [section] (a map of frecency items) with one more use of the entry [isIt] picks, made if it's not there. */
-    private fun usedIn(section: ProtoMessage, isIt: (ProtoMessage) -> Boolean, key: ByteArray, now: Long): ProtoMessage {
-        val out = ByteArrayOutputStream()
+    /**
+     * [section] (a map of frecency items) with one more use of the entry [isIt] picks, made if it's not there. It
+     * keeps the [max] entries used last, this one included.
+     */
+    private fun usedIn(
+        section: ProtoMessage,
+        isIt: (ProtoMessage) -> Boolean,
+        key: ByteArray,
+        now: Long,
+        max: Int,
+    ): ProtoMessage {
         var item: ProtoMessage = ProtoMessage.EMPTY
+        val others = ArrayList<ProtoMessage>()
         for (entry in section.children(1)) {
-            if (isIt(entry)) {
-                item = entry.child(2) ?: ProtoMessage.EMPTY
-                continue
-            }
-            out.write(ProtoMessage.nested(1, entry.toBytes()))
+            if (isIt(entry)) item = entry.child(2) ?: ProtoMessage.EMPTY else others.add(entry)
         }
+        val out = ByteArrayOutputStream()
+        for (entry in RecentUses.newest(others, max - 1)) out.write(ProtoMessage.nested(1, entry.toBytes()))
         val uses = ArrayList(item.numbers(2))
         uses.add(now)
         while (uses.size > KEPT_USES) uses.removeAt(0)
@@ -632,6 +639,10 @@ internal object FrecencyStore {
     private const val FAVORITE_DELAY_MS = 1_500L
     private const val USE_DELAY_MS = 30_000L
     private const val KEPT_USES = 10
+
+    // How many used items Discord's own clients save: emojis, stickers and apps, and commands.
+    private const val KEPT_ITEMS = 100
+    private const val KEPT_COMMANDS = 500
     private const val MAX_RECENT_EMOJIS = 40
     private const val MAX_RECENT_STICKERS = 20
     private const val MAX_RECENT_COMMANDS = 30
