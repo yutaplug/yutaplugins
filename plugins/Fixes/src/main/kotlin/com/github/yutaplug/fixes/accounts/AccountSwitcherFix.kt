@@ -2,12 +2,9 @@ package com.github.yutaplug.fixes.accounts
 
 import android.content.Context
 import android.os.SystemClock
-import android.view.LayoutInflater
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
-import android.view.ViewGroup
-import android.widget.Button
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
@@ -24,6 +21,7 @@ import com.discord.widgets.settings.WidgetSettings
 import com.github.yutaplug.fixes.AppRestart
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
+import com.github.yutaplug.fixes.signin.LandingButton
 
 /**
  * An account switcher, like newer Discord's:
@@ -276,18 +274,10 @@ internal class AccountSwitcherFix :
             Hook { call ->
                 val screen = call.thisObject as WidgetAuthLanding
                 val root = call.args[0] as View
-                if (SavedAccounts.all().isEmpty() || root.findViewById<View>(landingButtonId) != null) return@Hook
-                val loginId = Utils.getResId("auth_landing_login", "id")
-                val login = root.findViewById<View>(loginId) ?: return@Hook
-                val container = login.parent as? ViewGroup ?: return@Hook
-                val template = LayoutInflater.from(root.context)
-                    .inflate(Utils.getResId("widget_auth_landing", "layout"), null) as ViewGroup
-                val button = template.findViewById<Button>(loginId) ?: return@Hook
-                (button.parent as ViewGroup).removeView(button)
-                button.id = landingButtonId
-                button.text = "Saved Accounts"
-                button.setOnClickListener { AccountsSheet.show(this, screen.parentFragmentManager, true) }
-                container.addView(button, container.indexOfChild(login) + 1, login.layoutParams)
+                if (SavedAccounts.all().isEmpty()) return@Hook
+                LandingButton.add(root, landingButtonId, "Saved Accounts") {
+                    AccountsSheet.show(this, screen.parentFragmentManager, true)
+                }
             },
         )
     }

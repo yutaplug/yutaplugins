@@ -15,11 +15,21 @@ import com.github.yutaplug.fixes.ThemeUi
 internal class CustomTheme(
     private val swapped: Set<String>,
     private val attrs: Set<String>,
-    /** Whether it draws a background picture: a Nitro gradient would cover it, or show instead of it. */
-    val wallpaper: Boolean,
+    val picture: Picture,
 ) {
+    /** Where the custom theme draws its background picture (Themes' "Background transparency"). */
+    enum class Picture {
+        NONE,
+
+        /** Behind the chat, and behind the settings pages with "Chat & Settings". Everything else has none. */
+        CHAT,
+
+        /** Behind the whole app: a Nitro gradient would cover it, or show instead of it. */
+        EVERYWHERE,
+    }
+
     /** The same for two themes that leave the same things to New themes. */
-    val key: String = swapped.sorted().joinToString(",") + ";" + attrs.sorted().joinToString(",") + ";" + wallpaper
+    val key: String = swapped.sorted().joinToString(",") + ";" + attrs.sorted().joinToString(",") + ";" + picture
 
     fun setsColor(name: String): Boolean = name in swapped
 
@@ -41,6 +51,11 @@ internal class CustomTheme(
     companion object {
         const val PLUGIN = "Themes"
         private const val METHOD = "themedParts"
+
+        /** Themes' setting for where its picture shows, what it is when never changed, and its "Full". */
+        private const val TRANSPARENCY = "transparencyMode"
+        private const val CHAT_ONLY = 1
+        private const val FULL = 3
 
         private val SOURCES = mapOf(
             "colorBackgroundPrimary" to Source("primary_dark_600", "white", "black"),
@@ -100,8 +115,14 @@ internal class CustomTheme(
                     .invoke(plugin, ids(colors, "color"), ids(attrs, "attr")) as? Bundle ?: return null
                 val swapped = chosen(colors, answer.getBooleanArray("colors"))
                 val set = chosen(attrs, answer.getBooleanArray("attrs"))
-                val wallpaper = answer.getBoolean("wallpaper")
-                return if (swapped.isEmpty() && set.isEmpty() && !wallpaper) null else CustomTheme(swapped, set, wallpaper)
+                val picture = when {
+                    !answer.getBoolean("wallpaper") -> Picture.NONE
+                    // Read after asking: that's when Themes takes the setting over from Themer.
+                    plugin.settings.getInt(TRANSPARENCY, CHAT_ONLY) == FULL -> Picture.EVERYWHERE
+                    else -> Picture.CHAT
+                }
+                val nothing = swapped.isEmpty() && set.isEmpty() && picture == Picture.NONE
+                return if (nothing) null else CustomTheme(swapped, set, picture)
             } catch (e: Throwable) {
                 logger.error("Couldn't ask Themes what its theme sets", e)
                 return null

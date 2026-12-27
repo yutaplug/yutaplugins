@@ -12,10 +12,12 @@ import java.util.regex.Pattern
  * Components v2, poll, stickers and attachments (docs.discord.food, "Message Create Structure"). [nameOf] looks up
  * who or what a mention is for (its kind, `@`, `&` or `#`, and its id), when the push doesn't say. There's always a
  * text, so a notification without one was made while Fixes wasn't running (Aliucord starts with Discord's screen).
+ * [pollResult] gets the message's own embed for an ended poll, when the push's has no votes.
  */
 internal class PushSummary(
     private val push: Map<String, String>,
     private val nameOf: (kind: String, id: Long) -> String?,
+    private val pollResult: () -> JSONObject? = { null },
 ) {
     private val lines = ArrayList<String>()
     private var length = 0
@@ -77,9 +79,13 @@ internal class PushSummary(
     /** An ended poll's results: the fields' names are Discord's own keys ("Poll Result Embed Structure"). */
     private fun addPollResult(embed: JSONObject) {
         val values = HashMap<String, String>()
-        each(embed.optJSONArray("fields")) { field ->
-            val value = text(field, "value")
-            if (value != null) values[field.optString("name")] = value
+        readFields(embed, values)
+        if (!values.containsKey("total_votes")) {
+            try {
+                pollResult()?.let { readFields(it, values) }
+            } catch (_: Exception) {
+                // The question alone, then.
+            }
         }
         val question = clean(values["poll_question_text"] ?: "")
         addClean(if (question.isEmpty()) "Poll ended" else "Poll ended: $question")
@@ -98,8 +104,16 @@ internal class PushSummary(
         )
     }
 
+    private fun readFields(embed: JSONObject, into: HashMap<String, String>) {
+        each(embed.optJSONArray("fields")) { field ->
+            val value = text(field, "value")
+            if (value != null) into[field.optString("name")] = value
+        }
+    }
+
     private fun addEmbed(embed: JSONObject) {
-        if (embed.optString("type") == "poll_result") return addPollResult(embed)
+        // The message's type says it too, should the push's embed come without one.
+        if (embed.optString("type") == "poll_result" || push["message_type_"] == POLL_RESULT) return addPollResult(embed)
         add(text(embed.optJSONObject("author"), "name"))
         add(text(embed, "title"))
         add(text(embed, "description"))

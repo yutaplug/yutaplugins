@@ -16,6 +16,9 @@ internal class Look(val base: BaseTheme, val nitro: NitroTheme?, private val cus
     /** Whether the theme attribute [name] shows the custom theme's color. */
     fun leavesAttr(name: String): Boolean = custom?.setsAttr(name, this) == true
 
+    /** Whether the custom theme's picture is behind the chat, and only there and in the settings. */
+    val chatPicture: Boolean get() = custom?.picture == CustomTheme.Picture.CHAT
+
     /**
      * The layer drawn over a Nitro theme's gradient behind every window and sheet: the chat's (newer Discord's
      * `background-base-low` layer). Panels only add what their own layer has beyond it ([color]), so where 126.21 puts

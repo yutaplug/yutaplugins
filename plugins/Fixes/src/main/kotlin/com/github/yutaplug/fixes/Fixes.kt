@@ -33,6 +33,7 @@ import com.github.yutaplug.fixes.navigationbar.NavigationBarFix
 import com.github.yutaplug.fixes.reactionwidth.ReactionWidthFix
 import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
 import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
+import com.github.yutaplug.fixes.editdraft.EditDraftFix
 import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.replyedits.ReplyEditsFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
@@ -177,6 +178,7 @@ import com.github.yutaplug.fixes.serversettings.ServerSettingsLists
 import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
 import com.github.yutaplug.fixes.showspoilers.ShowSpoilersFix
 import com.github.yutaplug.fixes.settings.SavedSettings
+import com.github.yutaplug.fixes.signin.SafeLoginFix
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
 import com.github.yutaplug.fixes.taptargets.TapTargetsFix
@@ -314,6 +316,7 @@ class Fixes : Plugin() {
         ServerIconQualityFix(),
         ServerRulesFix(),
         QrLoginFix(),
+        SafeLoginFix(),
         FullWidthRows(),
         GifSaving(),
         GifStickerFix(),
@@ -334,6 +337,7 @@ class Fixes : Plugin() {
         ReadOnlyKeyboardFix(),
         HideReadOnlyChatBoxFix(),
         EditUpdatesFix(),
+        EditDraftFix(),
         ReplyEditsFix(),
         CopyRawFix(),
         CopyLinkFix(),

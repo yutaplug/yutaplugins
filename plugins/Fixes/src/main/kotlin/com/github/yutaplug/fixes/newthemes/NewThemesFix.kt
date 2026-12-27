@@ -22,6 +22,7 @@ import com.discord.api.premium.PremiumTier
 import com.discord.app.AppActivity
 import com.discord.app.AppBottomSheet
 import com.discord.app.AppDialog
+import com.discord.app.AppFragment
 import com.discord.models.domain.ModelPayload
 import com.discord.models.domain.ModelUserSettings
 import com.discord.models.domain.auth.ModelLoginResult
@@ -37,7 +38,9 @@ import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.PreloadedSettings
 import com.github.yutaplug.fixes.ProtoMessage
 import com.github.yutaplug.fixes.RestartBar
+import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import de.robv.android.xposed.XC_MethodHook
 import java.lang.ref.WeakReference
 
 /**
@@ -198,6 +201,34 @@ internal class NewThemesFix :
                             panel.background = NitroBackdrop(nitro, look.backdropLayer(), panel)
                         }
                     }
+                    // Themes puts its picture behind the whole chat panel, right after this. What isn't the chat itself
+                    // was solid over it, and is see-through with a Nitro theme: it gets the gradient under its color.
+                    if (look.chatPicture) {
+                        for ((name, color) in overChatPicture) {
+                            if (look.leavesAttr(color)) continue
+                            root.findViewById<View>(centerPanelId)?.findViewById<View>(ThemeUi.resourceId(name, "id"))
+                                ?.let { part -> part.background = NitroBackdrop(nitro, look.backdropLayer(), part) }
+                        }
+                    }
+                },
+            )
+
+            // With "Chat & Settings", Themes' picture is a settings page's background: the same for the page's toolbar.
+            // Once per page. Highest, so it runs after Themes' own hook has set the picture.
+            patcher.patch(
+                AppFragment::class.java.getDeclaredMethod("onViewBound", View::class.java),
+                object : XC_MethodHook(PRIORITY_HIGHEST) {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        if (custom?.picture != CustomTheme.Picture.CHAT) return
+                        val page = param.args[0] as View
+                        val behind = page.background ?: return
+                        if (behind is ColorDrawable || behind is NitroBackdrop) return
+                        val look = shown() ?: return
+                        val nitro = look.nitro ?: return
+                        if (look.leavesAttr("toolbarColor")) return
+                        val bar = page.findViewById<View>(Utils.getResId("action_bar_toolbar_layout", "id")) ?: return
+                        bar.background = NitroBackdrop(nitro, look.backdropLayer(), bar)
+                    }
                 },
             )
 
@@ -299,8 +330,9 @@ internal class NewThemesFix :
 
     /**
      * The theme to show: the picked one, or the Scheduled theme fix's while it's time for that, around what a custom
-     * theme sets, or null for 126.21's own ([classic]). Over a custom theme's background picture there's no gradient: a
-     * Nitro theme then shows as the base theme it comes in.
+     * theme sets, or null for 126.21's own ([classic]). Over a custom theme's picture behind the whole app there's no
+     * gradient: a Nitro theme then shows as the base theme it comes in. With one behind the chat only, the gradient is
+     * everywhere else.
      */
     private fun look(): Look? {
         val scheduled = plugin.themeSchedule.active
@@ -308,7 +340,7 @@ internal class NewThemesFix :
         val picked = scheduled?.look ?: picked()
         val custom = custom ?: return picked
         val nitro = picked.nitro
-        if (nitro == null || !custom.wallpaper) return Look(picked.base, nitro, custom)
+        if (nitro == null || custom.picture != CustomTheme.Picture.EVERYWHERE) return Look(picked.base, nitro, custom)
         return Look(if (nitro.dark) BaseTheme.ASH else BaseTheme.LIGHT, null, custom)
     }
 
@@ -814,6 +846,15 @@ internal class NewThemesFix :
 
         /** The chat panel, which slides over the side panels. */
         private val centerPanelId by lazy { Utils.getResId("panel_center", "id") }
+
+        /** What's in the chat panel besides the chat, by id, and the theme attribute each is filled with. */
+        private val overChatPicture = listOf(
+            "action_bar_toolbar_layout" to "toolbarColor",
+            "widget_chat_input" to "colorBackgroundPrimary",
+            "widget_chat_voice_inline" to "colorBackgroundSecondary",
+            "widget_forum_channel_list" to "colorBackgroundSecondaryAlt",
+            "widget_home_panel_directory" to "colorBackgroundPrimary",
+        )
         private val tierField by lazy { MeUser::class.java.getDeclaredField("premiumTier").apply { isAccessible = true } }
     }
 }

@@ -18,6 +18,7 @@ import java.lang.reflect.Field
  *   when the push is read, and kept as its content. Discord saves it with the notification, for the next message's.
  * - What the message is ("replied to X", "used /command") is put after the sender's name. A collapsed notification has
  *   two lines, so when that didn't fit on one, there was none left for the text. A long one goes under the text.
+ * - An ended poll's push has the account's name and avatar of who made it, not the server's ([PollEnd]).
  */
 internal class NotificationTextFix :
     Fix(
@@ -31,6 +32,7 @@ internal class NotificationTextFix :
     private val activityType = field("messageActivityType")
     private val username = field("userUsername")
     private val subtitle = field("subtitle")
+    private val guildAvatar = field("guildMemberAvatar")
 
     override fun start(context: Context) {
         patcher.patch(
@@ -79,11 +81,24 @@ internal class NotificationTextFix :
     override fun stop(context: Context) {}
 
     private fun fill(data: NotificationData, push: Map<String, String>) {
-        if (data.type != NotificationData.TYPE_MESSAGE_CREATE || data.sticker != null) return
-        if ((content.get(data) as String?)?.trim()?.isNotEmpty() == true) return
+        if (data.type != NotificationData.TYPE_MESSAGE_CREATE) return
+        val poll = if (messageType.getInt(data) == POLL_RESULT) PollEnd(data, logger) else null
+        if (poll != null) useServerProfile(data, poll)
+        if (data.sticker != null || (content.get(data) as String?)?.trim()?.isNotEmpty() == true) return
         // Discord has its own texts for these.
         if (messageType.getInt(data) == USER_JOIN || activityType.get(data) == MessageActivityType.JOIN) return
-        content.set(data, MADE + PushSummary(push, ::nameOf).build())
+        content.set(data, MADE + PushSummary(push, ::nameOf) { poll?.result() }.build())
+    }
+
+    private fun useServerProfile(data: NotificationData, poll: PollEnd) {
+        if (guildAvatar.get(data) != null) return
+        try {
+            val profile = poll.profile() ?: return
+            profile.nick?.let { username.set(data, it) }
+            profile.avatar?.let { guildAvatar.set(data, it) }
+        } catch (e: Exception) {
+            logger.warn("Couldn't get the server profile for an ended poll's notification: $e")
+        }
     }
 
     /** The part after the sender's name, when both don't surely fit on one line. */
@@ -109,6 +124,7 @@ internal class NotificationTextFix :
         /** Starts a text made here (an invisible character), also in the ones Discord saved. */
         const val MADE = "\u2063"
         const val USER_JOIN = 7
+        const val POLL_RESULT = 46
 
         /** Discord's longest name, so a name with its part takes no more room than a name alone can. */
         const val ONE_LINE = 32

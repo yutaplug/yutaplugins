@@ -21,12 +21,16 @@ import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
 import com.aliucord.utils.RxUtils.subscribe
 import com.discord.api.channel.Channel
-import com.discord.api.guild.GuildMaxVideoChannelUsers
+import com.discord.api.channel.ChannelUtils
 import com.discord.models.guild.Guild
+import com.discord.models.presence.Presence
 import com.discord.stores.StoreCollapsedChannelCategories
 import com.discord.stores.StoreNavigation
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreThreadsActiveJoined
+import com.discord.stores.StoreUserPresence
+import com.discord.stores.updates.ObservationDeck
+import com.discord.stores.updates.ObservationDeckProvider
 import com.discord.utilities.permissions.PermissionUtils
 import com.discord.utilities.threads.ThreadUtils
 import com.discord.widgets.channels.list.WidgetChannelListModel
@@ -34,9 +38,8 @@ import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.items.ChannelListBottomNavSpaceItem
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemCategory
-import com.discord.widgets.channels.list.items.ChannelListItemTextChannel
+import com.discord.widgets.channels.list.items.ChannelListItemPrivate
 import com.discord.widgets.channels.list.items.ChannelListItemThread
-import com.discord.widgets.channels.list.items.ChannelListItemVoiceChannel
 import com.discord.widgets.guilds.list.GuildListItem
 import com.discord.widgets.guilds.list.GuildListViewHolder
 import com.discord.widgets.guilds.list.WidgetGuildListAdapter
@@ -47,14 +50,15 @@ import com.github.yutaplug.fixes.archivedthreads.InactiveThreads
 import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONArray
 import org.json.JSONObject
+import rx.Emitter
 import rx.Subscription
 import java.lang.ref.WeakReference
 
 /**
  * The Favorites server of newer Discord: a star under the Direct Messages button in the server list that shows the
- * favorite channels of every server and their threads, each server under its own collapsible category, then the
- * categories of favorites made in newer Discord. Holding it (or tapping the Favorites header) offers Hide Favorites
- * and Reset Favorites.
+ * favorite DMs, the favorite channels of every server and their threads, each server under its own collapsible
+ * category, then the categories of favorites made in newer Discord. Holding it (or tapping the Favorites header)
+ * offers Hide Favorites and Reset Favorites.
  *
  * It isn't a real server: Discord's selected server stays whatever it was, and opening a favorite selects that
  * channel's own server as usual. While Favorites is open, the server list shows the star as selected instead, and the
@@ -80,7 +84,23 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private var lastSelectedChannel = 0L
     private var menu: WeakReference<View>? = null
 
-    /** A collapsible part of Favorites: a server (its id), or one of the account's categories of favorites. */
+    /** The people of the DMs listed while Favorites is open, and what follows their status. */
+    private var watchedPeople: Set<Long> = emptySet()
+    private var peopleWatch: Subscription? = null
+
+    /** The voice and stage channels listed while Favorites is open (with their server), and what follows who's in them. */
+    private var watchedVoice: Map<Long, Long> = emptyMap()
+    private val voiceWatches = ArrayList<Subscription>()
+
+    /** The store's snapshot (jadx shows it as m19getPresences: Discord has two methods named getPresences). */
+    private val presencesGetter by lazy {
+        StoreUserPresence::class.java.methods.firstOrNull { it.name == "getPresences" && it.returnType == Map::class.java }
+    }
+
+    /**
+     * A collapsible part of Favorites: the DMs ([DMS_ID]), a server (its id), or one of the account's categories of
+     * favorites.
+     */
     private class Group(val id: Long, val guildId: Long, val name: String, val channels: List<Channel>)
 
     /** Each group's made-up category by the group's id, with the name it was made with. */
@@ -105,6 +125,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     fun stop() {
         subscriptions.forEach { it.unsubscribe() }
         subscriptions.clear()
+        stopWatching()
         closeMenu()
         open = false
         groupCategories.clear()
@@ -326,15 +347,13 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
             return null
         }
         val selected = StoreStream.getChannelsSelected().id
-        val voice = StoreStream.getVoiceChannelSelected().selectedVoiceChannelId
         val mentions = mentionCounts()
         val threads = threadsOf(favorites, mentions)
-        val permissions = StoreStream.getPermissions().permissionsByChannel
-        val voiceStates = try {
-            StoreStream.getVoiceStates().get()
-        } catch (_: Throwable) {
-            emptyMap()
-        }
+        val serverRows = HashMap<Long, ServerRows>()
+        val voiceChannels = HashMap<Long, Long>()
+
+        val people = HashSet<Long>()
+        val presences = if (favorites.any { group -> group.channels.any { it.i() == 0L } }) presences() else emptyMap<Long, Presence>()
 
         val items = ArrayList<ChannelListItem>()
         for (group in favorites) {
@@ -344,28 +363,73 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                 val id = channel.k()
                 val guildId = channel.i()
                 val muted = isMuted(guildId, id)
-                val unread = id in unreadChannels && !muted
                 val mentionCount = mentions[id] ?: 0
+                if (guildId == 0L) {
+                    // Every unread message in a DM counts as a mention.
+                    if (collapsed && id != selected && (mentionCount == 0 || muted)) continue
+                    // Null in a group.
+                    val person = ChannelUtils.a(channel)?.id
+                    if (person != null) people.add(person)
+                    val presence = person?.let { presences[it] } as? Presence
+                    val streaming = person != null && StoreStream.getApplicationStreaming().streamsByUser.containsKey(person)
+                    items.add(ChannelListItemPrivate(channel, presence, id == selected, mentionCount, streaming, muted))
+                    continue
+                }
+                val unread = id in unreadChannels && !muted
                 val threadRows = threadRows(threads[id], id == selected, collapsed || muted, selected, mentions)
-                // A collapsed category still shows its selected and unread channels, like Discord's own.
-                if (collapsed && id != selected && !unread && mentionCount == 0 && threadRows.isEmpty()) continue
-                items.add(
-                    if (channel.D() in VOICE_TYPES) {
-                        val inside = voiceStates[guildId]?.values?.count { it.a() == id } ?: 0
-                        ChannelListItemVoiceChannel(
-                            channel, id == selected, id == voice, permissions[id], mentionCount, unread, inside,
-                            false, false, false, GuildMaxVideoChannelUsers.Unlimited.INSTANCE, false, false, null,
-                        )
-                    } else {
-                        ChannelListItemTextChannel(channel, id == selected, mentionCount, unread, muted, false, false, false, false)
-                    },
-                )
+                val rows = serverRows.getOrPut(guildId) { ServerRows(guildId, unreadChannels, mentions) }
+                val isVoice = channel.D() in VOICE_TYPES
+                if (isVoice) voiceChannels[id] = guildId
+                // A collapsed category still shows its selected and unread channels, and the voice channels someone's
+                // in, like Discord's own.
+                val stays = if (isVoice) rows.isBusy(channel) else unread || mentionCount > 0 || threadRows.isNotEmpty()
+                if (collapsed && id != selected && !stays) continue
+                items.add(rows.of(channel) ?: continue)
                 items.addAll(threadRows)
+                items.addAll(rows.peopleUnder(channel))
             }
         }
+        watchPeople(people)
+        watchVoice(voiceChannels)
         // Keeps the list's last rows clear of the bottom navigation, like Discord's own list.
         if (model.items.any { it is ChannelListBottomNavSpaceItem }) items.add(ChannelListBottomNavSpaceItem(GUILD_ID))
         return model.copy(pseudoGuild, items, true, false, false, emptyList())
+    }
+
+    private fun presences(): Map<*, *> = try {
+        presencesGetter?.invoke(StoreStream.getPresences()) as? Map<*, *>
+    } catch (e: Throwable) {
+        owner.logger.warn("Couldn't read the status of your favorite DMs: $e")
+        null
+    } ?: emptyMap<Long, Presence>()
+
+    /** Keeps the status in the DMs of [people] up to date, which Discord's list of a server doesn't. */
+    private fun watchPeople(people: Set<Long>) {
+        if (people == watchedPeople) return
+        watchedPeople = people
+        peopleWatch?.unsubscribe()
+        peopleWatch = if (people.isEmpty()) {
+            null
+        } else {
+            StoreStream.getPresences().observePresencesForUsers(people).subscribe { refreshSoon() }
+        }
+    }
+
+    /**
+     * Keeps who's in [channels] (voice and stage channels, with their server) up to date. Only these are followed:
+     * people join and leave the voice channels of big servers all the time.
+     */
+    private fun watchVoice(channels: Map<Long, Long>) {
+        if (channels == watchedVoice) return
+        watchedVoice = channels
+        for (watch in voiceWatches) watch.unsubscribe()
+        voiceWatches.clear()
+        for ((id, guildId) in channels) {
+            voiceWatches.add(StoreStream.getVoiceStates().observe(guildId, id).subscribe { refreshVoiceSoon() })
+        }
+        for (guildId in HashSet(channels.values)) {
+            voiceWatches.add(StoreStream.getApplicationStreaming().observeStreamsForGuild(guildId).subscribe { refreshVoiceSoon() })
+        }
     }
 
     /**
@@ -438,8 +502,8 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     // region favorites
 
     /**
-     * The favorite channels you can see: first by server, in the server list's order, then the ones in the account's
-     * categories of favorites, whatever their server ([FavoriteLayout]). Each group has them in the order newer
+     * The favorite channels you can see: first the DMs, then by server, in the server list's order, then the ones in the
+     * account's categories of favorites, DMs too ([FavoriteLayout]). Each group has them in the order newer
      * Discord's Favorites does, with voice channels last. The ones without a place there (pinned, just added, or only
      * on this device) come after those in their server's group, in its channel list's order: channels without a
      * category first, then by category, text channels before voice ones.
@@ -449,7 +513,8 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         if (byGuild.isEmpty()) return emptyList()
         val channels = StoreStream.getChannels()
         val permissions = StoreStream.getPermissions().permissionsByChannel
-        val order = ArrayList<Long>()
+        // DMs are kept under server 0.
+        val order = arrayListOf(0L)
         try {
             order.addAll(StoreStream.getGuildsSorted().orderedGuilds.keys)
         } catch (_: Throwable) {
@@ -466,7 +531,11 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
             val ids = byGuild[guildId] ?: continue
             val visible = ArrayList<Channel>()
             ids.mapNotNull { channels.getChannel(it) }.filter {
-                it.D() in FAVORABLE_TYPES && ((permissions[it.k()] ?: 0L) and VIEW_CHANNEL) != 0L
+                if (guildId == 0L) {
+                    it.D() in DM_TYPES
+                } else {
+                    it.D() in FAVORABLE_TYPES && ((permissions[it.k()] ?: 0L) and VIEW_CHANNEL) != 0L
+                }
             }.forEach {
                 val category = places[it.k()]?.category ?: 0L
                 if (category == 0L) visible.add(it) else grouped.getOrPut(category) { ArrayList() }.add(it)
@@ -480,7 +549,13 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
             val sorted = placed.sortedWith(asPlaced) + others.sortedWith(
                 compareBy<Channel>({ categoryPosition(it) }, { voiceLast(it) }, { it.w() }, { it.k() }),
             )
-            result.add(Group(guildId, guildId, StoreStream.getGuilds().getGuild(guildId)?.name ?: "Server", sorted))
+            result.add(
+                if (guildId == 0L) {
+                    Group(DMS_ID, GUILD_ID, "Direct Messages", sorted)
+                } else {
+                    Group(guildId, guildId, StoreStream.getGuilds().getGuild(guildId)?.name ?: "Server", sorted)
+                },
+            )
         }
         for (category in layout.categories) {
             val inside = grouped[category.id] ?: continue
@@ -491,7 +566,7 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
 
     private fun isFavorite(channel: Channel): Boolean {
         val guildId = channel.i()
-        if (guildId == 0L) return false
+        if (guildId == 0L) return channel.D() in DM_TYPES && FavoriteList.isFavorite(channel.k())
         if (isListed(guildId, channel.k())) return true
         // A thread opened from a listed channel.
         val parent = channel.u()
@@ -501,7 +576,10 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun isListed(guildId: Long, channelId: Long) =
         FavoriteList.isFavorite(channelId) || (owner.serverShowsPins() && ChannelListParts.isPinned(guildId, channelId))
 
-    /** The ids of the channels listed here by server: the favorites, and with the option the pinned channels too. */
+    /**
+     * The ids of the channels listed here by server (DMs under 0): the favorites, and with the option the pinned
+     * channels too.
+     */
     private fun shownIds(): Map<Long, Set<Long>> {
         val favorites = FavoriteList.byGuild()
         if (!owner.serverShowsPins()) return favorites
@@ -536,9 +614,30 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     private fun setOpen(value: Boolean) {
         if (open == value) return
         open = value
-        if (value) lastSelectedChannel = StoreStream.getChannelsSelected().id
+        if (value) lastSelectedChannel = StoreStream.getChannelsSelected().id else stopWatching()
         showServerListAgain()
         ChannelListParts.refreshList()
+    }
+
+    /** Stops following what's only shown while Favorites is open. */
+    private fun stopWatching() {
+        watchPeople(emptySet())
+        watchVoice(emptyMap())
+    }
+
+    /** Someone joined, left, muted or started streaming: only their rows change, and nothing in the server list. */
+    private val refreshVoice = Runnable {
+        voiceRefreshPending = false
+        if (open) ChannelListParts.refreshList(redraw = false)
+    }
+
+    @Volatile private var voiceRefreshPending = false
+
+    /** At most once every 200 ms, like Discord's own list. It never waits for a busy call to calm down. */
+    private fun refreshVoiceSoon() {
+        if (voiceRefreshPending) return
+        voiceRefreshPending = true
+        main.postDelayed(refreshVoice, 200L)
     }
 
     private val refresh = Runnable {
@@ -571,6 +670,15 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
                 refreshSoon()
             },
         )
+        // Stages and events that start or end, which channels show.
+        val live = arrayOf<ObservationDeck.UpdateSource>(stores.stageInstances, stores.guildScheduledEvents)
+        subscriptions.add(
+            // LATEST, by its name in Discord's app.
+            ObservationDeckProvider.get().connectRx(live, false, Emitter.BackpressureMode.n, "FixesFavorites")
+                .subscribe { if (open) refreshSoon() },
+        )
+        // DMs that are closed or opened again.
+        subscriptions.add(StoreStream.getChannels().observePrivateChannels().subscribe { refreshSoon() })
         subscriptions.add(StoreStream.getMentions().observeMentionCounts().subscribe { refreshSoon() })
         subscriptions.add(StoreStream.getUserGuildSettings().observeGuildSettings().subscribe { refreshSoon() })
         subscriptions.add(StoreStream.getVoiceChannelSelected().observeSelectedVoiceChannelId().subscribe { if (open) refreshSoon() })
@@ -666,8 +774,8 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
         val dialog = ConfirmDialog()
             .setTitle("Reset Favorites")
             .setDescription(
-                "Unfavorite all $count ${if (count == 1) "channel" else "channels"}? They're removed from Favorites " +
-                    "on all your devices. Pinned channels stay pinned.",
+                "Unfavorite all $count ${if (count == 1) "channel" else "channels"}, DMs included? They're removed " +
+                    "from Favorites on all your devices. Pinned channels stay pinned.",
             )
             .setIsDangerous(true)
         dialog.setOnOkListener {
@@ -692,11 +800,17 @@ internal class FavoritesServer(private val owner: FavoriteChannelsFix) {
     companion object {
         /** The star's id in the server list: no real server, folder or Discord list item uses it. */
         const val GUILD_ID = Long.MAX_VALUE - 7
+
+        /** The id of the category with the DMs, next to [FavoriteChannelsFix]'s made-up ones (1 and 2). */
+        const val DMS_ID = 3L
         const val STAR_TAG = "fixes_favorites_star"
         const val CATEGORY = 4
         const val VIEW_CHANNEL = 1L shl 10
         val VOICE_TYPES = setOf(2, 13)
         val THREAD_TYPES = setOf(10, 11, 12)
+
+        /** DMs and group DMs. */
+        val DM_TYPES = setOf(1, 3)
 
         /** Text, voice, announcement, stage and forum channels. */
         val FAVORABLE_TYPES = setOf(0, 2, 5, 13, 15)

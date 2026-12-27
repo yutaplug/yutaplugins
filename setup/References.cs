@@ -8,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace YutaSetup
 {
-    /// <summary>The two Discord folders AGENTS.md refers to. They go next to the project's folder.</summary>
+    /// <summary>The two Discord folders CLAUDE.md refers to. They go next to the project's folder.</summary>
     public static class References
     {
         public const string NewerPage = "https://www.apkmirror.com/apk/discord-inc/discord-chat-for-gamers/";

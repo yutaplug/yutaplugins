@@ -3,11 +3,9 @@ package com.github.yutaplug.fixes.modernlayout
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Outline
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.InsetDrawable
-import android.graphics.drawable.LayerDrawable
 import android.graphics.drawable.RippleDrawable
 import android.text.TextUtils
 import android.util.TypedValue
@@ -24,13 +22,18 @@ import androidx.core.graphics.ColorUtils
 import com.aliucord.Utils
 import com.aliucord.wrappers.users.globalName
 import com.discord.api.presence.ClientStatus
+import com.discord.models.presence.Presence
+import com.discord.stores.StoreStream
+import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.presence.PresenceUtils
 import com.discord.utilities.view.text.SimpleDraweeSpanTextView
 import com.discord.views.user.UserAvatarPresenceView
 import com.discord.views.user.UserAvatarPresenceViewController
 import com.discord.widgets.tabs.NavigationTab
 import com.discord.widgets.tabs.TabsHostBottomNavigationView
+import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.fakenitro.DecorFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.lytefast.flexinput.R
 
@@ -56,18 +59,24 @@ internal class ProfileBar private constructor(
     /** The pictures of those four. */
     private val icons: List<View>,
     private val look: Look,
+    /** Writes your activity and status in the text, or leaves it alone and returns false. */
+    private val fillLine: (SimpleDraweeSpanTextView, Presence) -> Boolean,
     onSwipe: () -> Unit,
 ) {
-    /** How the bar is drawn: with the picture inside of the card, and with fully round ends. */
-    class Look(val small: Boolean, val pill: Boolean)
+    /** How the bar is drawn: with the picture inside of the card, with fully round ends, and what you wear on it. */
+    class Look(val small: Boolean, val pill: Boolean, val allowed: BarLooks.Allowed)
 
-    /** Which icons the user wants on the bar, and whether tapping the open tab again goes home, instead of a Home icon. */
+    /**
+     * Which icons the user wants on the bar, whether tapping the open tab again goes home, instead of a Home icon, and
+     * how it moves.
+     */
     class Shown(
         val tapAgain: Boolean,
         val friends: Boolean,
         val search: Boolean,
         val mentions: Boolean,
         val swipes: Boolean,
+        val slides: Boolean,
     )
 
     private val context = bar.context
@@ -103,27 +112,55 @@ internal class ProfileBar private constructor(
     private val overhang = if (look.small) 0 else OVERHANG
     private val radius = if (look.pill) CARD / 2 else RADIUS
 
+    /** Above the card's row. A decoration sticks out of the big picture. */
+    private val top = if (look.small) 4 else 6
+
+    private val lightText = BehindLists.hasLightText(bar)
     private val holder = SwipeFrame(context, onSwipe)
     private val words = LinearLayout(context)
+    private val nameLine = LinearLayout(context)
     private val name = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
+    private val tag = LinearLayout(context)
+    private val tagIcon = SimpleDraweeView(context)
+    private val tagText = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
     private val status = SimpleDraweeSpanTextView(context, null)
+    private val decoration = SimpleDraweeView(context)
+    private val plate = PlateView(context)
+    private val unread = TextView(context, null, 0, R.i.TabsHostBottomNavNotificationBadge)
+
+    private val behind = BehindLists(bar)
+    private val fade = ListFade(bar, behind, dp(top) + dp(height) / 2)
+    private val card = FrameLayout(context)
+    private val cardBack = CardBack(card, behind)
+    private var selected: Any? = null
+    private val slide = SettingsSlide(bar) {
+        fade.shown = selected == NavigationTab.HOME
+    }
+
+    /** The red circles' shapes: they, and your status, have a border in the color of what's behind them. */
+    private val circles = ArrayList<Pair<TextView, GradientDrawable>>()
+
+    /** Whether those borders have their color. It's only known once the lists are there. */
+    private var settled = false
+    private var decorationShown: String? = null
+    private var plateShown: String? = null
+    private var tagIconShown: String? = null
 
     private fun dp(value: Int) = ThemeUi.dp(context, value)
 
-    /** The channel list's color, which the card is a bit lighter than, without letting the list through. */
-    private fun cardColor(): Int {
-        val lightText = ColorUtils.calculateLuminance(ModernColors.strong(context) or OPAQUE) > 0.5
-        val under = if (lightText) Color.BLACK else Color.WHITE
-        val list = ColorUtils.compositeColors(ThemeUi.color(context, "colorBackgroundSecondary", under), under)
+    /** The card on [under], or on the channel list's color. */
+    private fun cardColor(under: Int? = null): Int {
+        val below = if (lightText) Color.BLACK else Color.WHITE
+        val list = under ?: ColorUtils.compositeColors(ThemeUi.color(context, "colorBackgroundSecondary", below), below)
         return ColorUtils.compositeColors(ModernColors.card(context), list)
     }
 
     private fun dress() {
         val color = cardColor()
-        val card = makeCard(color)
+        makeCard()
 
         change(bar)
-        bar.background = null
+        bar.background = fade
         change(frame)
         frame.background = null
         frame.clipChildren = false
@@ -153,7 +190,7 @@ internal class ProfileBar private constructor(
             rowPlace,
             LinearLayout.LayoutParams(width, dp(height)).apply {
                 gravity = if (wide) Gravity.START else Gravity.CENTER_HORIZONTAL
-                setMargins(if (wide) dp(SIDE) else 0, dp(4), if (wide) dp(SIDE) else 0, dp(8))
+                setMargins(if (wide) dp(SIDE) else 0, dp(top), if (wide) dp(SIDE) else 0, dp(8))
             },
         )
 
@@ -175,53 +212,89 @@ internal class ProfileBar private constructor(
             FrameLayout.LayoutParams(dp(picture), dp(picture), Gravity.START or Gravity.CENTER_VERTICAL).apply {
                 marginStart = dp(pictureStart)
             }
-        avatar.setAvatarBackgroundColor(color)
+        addDecoration()
         addWords()
 
         for (icon in icons) resize(icon, dp(GLYPH), dp(GLYPH))
+        addUnread()
         for (tab in listOf(home, friends, search, mentions)) {
             change(tab)
             tab.setPadding(0, 0, 0, 0)
             tab.clipChildren = false
             tab.layoutParams = LinearLayout.LayoutParams(dp(ICON), ViewGroup.LayoutParams.MATCH_PARENT)
-            tab.background = RippleDrawable(
-                ColorStateList.valueOf(ModernColors.pressed(context)),
-                null,
-                CenteredSquare(dp(32), dp(8).toFloat()),
-            )
-            // The numbers on Home and Friends have a border in the color of what they're on.
             var i = 0
             while (i < tab.childCount) {
                 val badge = tab.getChildAt(i++) as? TextView ?: continue
                 change(badge)
-                badge.background = GradientDrawable().apply {
+                val circle = GradientDrawable().apply {
                     setColor(ContextCompat.getColor(context, Utils.getResId("status_red_500", "color")))
-                    setStroke(dp(2), color)
                     cornerRadius = dp(10).toFloat()
                 }
+                badge.background = circle
+                circles.add(badge to circle)
             }
         }
+        setTabBacks(false)
         // Its color is a tint, which stays.
         bell.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_notifications_white_24dp", "drawable")))
+        avatar.setAvatarBackgroundColor(color)
+        for (circle in circles) circle.second.setStroke(dp(2), color)
     }
 
-    /** New themes gives the bar the Nitro theme's gradient, as the theme's own colors are see-through. */
-    private fun makeCard(color: Int): View {
-        val base = bar.background.takeIf { it != null && it !is ColorDrawable } ?: ColorDrawable(color)
+    /** Where the icons light up. On a nameplate they're on a dark square too, like in newer Discord. */
+    private fun setTabBacks(onPlate: Boolean) {
+        val square = if (lightText) Color.BLACK else Color.WHITE
+        for (tab in listOf(home, friends, search, mentions)) {
+            tab.background = RippleDrawable(
+                ColorStateList.valueOf(ModernColors.pressed(context)),
+                if (onPlate) centered(ColorUtils.setAlphaComponent(square, SQUARE_ALPHA)) else null,
+                centered(Color.WHITE),
+            )
+        }
+    }
+
+    private fun centered(color: Int) = CenteredSquare(dp(32), dp(8).toFloat(), color)
+
+    private fun makeCard() {
         val radius = dp(this.radius).toFloat()
-        val edge = GradientDrawable().apply {
-            if (base !is ColorDrawable) setColor(ModernColors.card(context))
-            cornerRadius = radius
-        }
-        return View(context).apply {
-            background = LayerDrawable(arrayOf(base, edge))
-            outlineProvider = object : ViewOutlineProvider() {
-                override fun getOutline(view: View, outline: Outline) {
-                    outline.setRoundRect(0, 0, view.width, view.height, radius)
-                }
+        card.background = cardBack
+        card.outlineProvider = object : ViewOutlineProvider() {
+            override fun getOutline(view: View, outline: Outline) {
+                outline.setRoundRect(0, 0, view.width, view.height, radius)
             }
-            clipToOutline = true
         }
+        card.clipToOutline = true
+        plate.visibility = View.GONE
+        if (isRtl()) plate.scaleX = -1f
+        // Nameplates are 16:3.
+        card.addView(
+            plate,
+            FrameLayout.LayoutParams(dp(CARD * 16 / 3), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.END),
+        )
+    }
+
+    private fun isRtl() = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+
+    /** Between the picture and your status, 1.2 times the picture's size. */
+    private fun addDecoration() {
+        val around = avatar.findViewById<View>(Utils.getResId("avatar_container", "id")) as? FrameLayout ?: return
+        change(around)
+        around.clipChildren = false
+        val size = dp(picture * 6 / 5)
+        decoration.visibility = View.INVISIBLE
+        around.addView(decoration, FrameLayout.LayoutParams(size, size, Gravity.CENTER))
+    }
+
+    /** How many mentions are unread, where Discord puts the number on Friends: 12dp from the icon's middle, at 135 degrees. */
+    private fun addUnread() {
+        val away = dp(12) * 0.7071f
+        unread.translationX = away
+        unread.translationY = away
+        unread.visibility = View.GONE
+        mentions.addView(
+            unread,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20), Gravity.CENTER),
+        )
     }
 
     /** The part of the card with the name lights up while it's pressed. */
@@ -230,7 +303,7 @@ internal class ProfileBar private constructor(
             setColor(Color.WHITE)
             cornerRadius = dp(radius).toFloat()
         }
-        val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
+        val rtl = isRtl()
         val edge = (dp(height) - dp(CARD)) / 2
         val mask = InsetDrawable(shape, if (rtl) 0 else dp(overhang), edge, if (rtl) dp(overhang) else 0, edge)
         return RippleDrawable(ColorStateList.valueOf(ModernColors.pressed(context)), null, mask)
@@ -245,11 +318,11 @@ internal class ProfileBar private constructor(
             includeFontPadding = false
             gravity = Gravity.CENTER_VERTICAL
         }
-        ContextCompat.getDrawable(context, Utils.getResId("ic_chevron_down_white_12dp", "drawable"))?.mutate()?.let { arrow ->
-            arrow.setTint(ModernColors.strong(context))
-            arrow.setBounds(0, 0, dp(20), dp(20))
-            name.setCompoundDrawablesRelative(null, null, arrow, null)
-        }
+        addTag()
+        val arrow = ImageView(context)
+        arrow.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_chevron_down_white_12dp", "drawable")))
+        // Not a tint, whose color Themes and Themer change when it's one of Discord's.
+        arrow.setColorFilter(ModernColors.strong(context))
         status.apply {
             typeface = TextView(context, null, 0, R.i.UiKit_TextView).typeface
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -260,7 +333,12 @@ internal class ProfileBar private constructor(
         }
         words.orientation = LinearLayout.VERTICAL
         val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
-        words.addView(name, LinearLayout.LayoutParams(wrap, wrap))
+        nameLine.gravity = Gravity.CENTER_VERTICAL
+        // As wide as they need, but only the name gets shorter when they don't fit.
+        nameLine.addView(name, LinearLayout.LayoutParams(wrap, wrap, 1f))
+        nameLine.addView(tag, LinearLayout.LayoutParams(wrap, wrap).apply { marginStart = dp(5) })
+        nameLine.addView(arrow, LinearLayout.LayoutParams(dp(20), dp(20)))
+        words.addView(nameLine, LinearLayout.LayoutParams(wrap, wrap))
         words.addView(status, LinearLayout.LayoutParams(wrap, wrap).apply { topMargin = dp(1) })
         you.addView(
             words,
@@ -269,6 +347,24 @@ internal class ProfileBar private constructor(
                 marginEnd = dp(4)
             },
         )
+    }
+
+    /** Your server tag, after your name. */
+    private fun addTag() {
+        tag.gravity = Gravity.CENTER_VERTICAL
+        tag.setPadding(dp(4), 0, dp(4), 0)
+        tag.background = GradientDrawable().apply {
+            setColor(ModernColors.pressed(context))
+            cornerRadius = dp(4).toFloat()
+        }
+        tag.visibility = View.GONE
+        tagText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        tagText.setTextColor(ModernColors.strong(context))
+        tagText.setSingleLine()
+        tagText.includeFontPadding = false
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        tag.addView(tagIcon, LinearLayout.LayoutParams(dp(13), dp(13)).apply { marginEnd = dp(2) })
+        tag.addView(tagText, LinearLayout.LayoutParams(wrap, wrap))
     }
 
     /** Not with new layout params: a copy of a ConstraintLayout's shares its widget with the first. */
@@ -300,6 +396,43 @@ internal class ProfileBar private constructor(
         if (!shown.friends) friends.visibility = View.GONE
         if (!shown.search) search.visibility = View.GONE
         if (!shown.mentions) mentions.visibility = View.GONE
+        if (shown.mentions) showUnread()
+
+        this.selected = selected
+        slide.follow(selected, shown.slides)
+        // The lists stay for as long as the settings are moving over them.
+        fade.shown = selected == NavigationTab.HOME || slide.isRunning
+        settle()
+        // The first update comes before the screen is laid out and drawn.
+        if (!settled) bar.postDelayed({ if (of(bar) === this) settle() }, SETTLE)
+    }
+
+    /**
+     * The unread mentions in servers, which is what the bell opens. Unread direct messages have their numbers in the
+     * server list. Discord updates the tabs each time one of its counts changes.
+     */
+    private fun showUnread() {
+        val channels = StoreStream.getChannels()
+        var count = 0
+        for ((id, number) in StoreStream.getMentions().mentionCounts) {
+            if (channels.getChannel(id)?.i() != 0L) count += number
+        }
+        val text = count.toString()
+        if (unread.text.toString() != text) unread.text = text
+        unread.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    /** With a see-through theme, the borders get about the color of the picture behind them. */
+    private fun settle() {
+        if (settled || !behind.isReady() || avatar.width == 0) return
+        settled = true
+        // The bar may have been drawn before the lists were there.
+        bar.invalidate()
+        card.invalidate()
+        val plain = behind.color()
+        fun colorAt(view: View) = cardColor(plain ?: behind.average(view))
+        avatar.setAvatarBackgroundColor(colorAt(avatar))
+        for ((badge, circle) in circles) circle.setStroke(dp(2), colorAt(badge.parent as View))
     }
 
     /** [state] is what the picture shows: you, and your status. */
@@ -308,11 +441,40 @@ internal class ProfileBar private constructor(
         name.text = user.globalName?.takeIf { it.trim().isNotEmpty() } ?: user.username
         ProfileStylesFix.paintName(name, user, user.id, 0L)
         val presence = state.b
-        PresenceUtils.setPresenceText(presence, false, status, true, false)
+        if (presence == null || !fillLine(status, presence)) {
+            PresenceUtils.setPresenceText(presence, false, status, true, false)
+        }
         // Discord's text for others, to whom invisible is offline.
         if (presence?.status == ClientStatus.INVISIBLE && presence.activities.isNullOrEmpty()) {
             status.text = context.getString(Utils.getResId("status_invisible", "string"))
         }
+        wear(BarLooks.of(user, look.allowed, !lightText), user.id)
+    }
+
+    private fun wear(looks: BarLooks, userId: Long) {
+        if (looks.decoration == null) {
+            decorationShown = null
+            decoration.visibility = View.INVISIBLE
+            // One from Decor, when that's on.
+            if (look.allowed.decoration) DecorFix.wear(decoration, userId)
+        } else {
+            decoration.visibility = View.VISIBLE
+            if (looks.decoration != decorationShown) IconUtils.setIcon(decoration, looks.decoration)
+            decorationShown = looks.decoration
+        }
+
+        val onPlate = looks.nameplate != null
+        if (onPlate != (plateShown != null)) setTabBacks(onPlate)
+        if (onPlate && looks.nameplate != plateShown) IconUtils.setIcon(plate, looks.nameplate)
+        plateShown = looks.nameplate
+        plate.visibility = if (onPlate) View.VISIBLE else View.GONE
+        cardBack.plate = looks.nameplateColor
+
+        tag.visibility = if (looks.tag != null) View.VISIBLE else View.GONE
+        tagText.text = looks.tag
+        tagIcon.visibility = if (looks.tagIcon != null) View.VISIBLE else View.GONE
+        if (looks.tagIcon != null && looks.tagIcon != tagIconShown) IconUtils.setIcon(tagIcon, looks.tagIcon)
+        tagIconShown = looks.tagIcon
     }
 
     private fun change(view: View) {
@@ -322,6 +484,9 @@ internal class ProfileBar private constructor(
     /** The home screen is behind the settings then, and Discord updates its tabs when it's back in front. */
     fun undo() {
         bar.setTag(tagKey, null)
+        slide.stop()
+        (decoration.parent as? ViewGroup)?.removeView(decoration)
+        mentions.removeView(unread)
         holder.removeAllViews()
         frame.removeView(holder)
         frame.addView(row, Math.min(rowPlace, frame.childCount))
@@ -338,7 +503,6 @@ internal class ProfileBar private constructor(
     }
 
     companion object {
-        private const val OPAQUE = 0xFF shl 24
         private const val LIST = 360
         private const val SIDE = 8
         private const val AVATAR = 60
@@ -347,6 +511,12 @@ internal class ProfileBar private constructor(
         private const val RADIUS = 16
         private const val ICON = 36
         private const val GLYPH = 20
+
+        /** In milliseconds. */
+        private const val SETTLE = 500L
+
+        /** Measured in newer Discord's bar. */
+        private const val SQUARE_ALPHA = 0x99
 
         /** How far the picture sticks out of the card, which hides the card's corners on that side. */
         private const val OVERHANG = 16
@@ -374,7 +544,12 @@ internal class ProfileBar private constructor(
         private fun id(name: String) = Utils.getResId("tabs_host_bottom_nav_$name", "id")
 
         /** Null when the tabs aren't laid out as expected. */
-        fun make(bar: TabsHostBottomNavigationView, look: Look, onSwipe: () -> Unit): ProfileBar? {
+        fun make(
+            bar: TabsHostBottomNavigationView,
+            look: Look,
+            fillLine: (SimpleDraweeSpanTextView, Presence) -> Boolean,
+            onSwipe: () -> Unit,
+        ): ProfileBar? {
             if (tagKey == 0) return null
             fun <T : View> part(name: String): T? = bar.findViewById(id(name))
             val row = part<LinearLayout>("tabs_container") ?: return null
@@ -400,6 +575,7 @@ internal class ProfileBar private constructor(
                     bell,
                 ),
                 look,
+                fillLine,
                 onSwipe,
             )
             bar.setTag(tagKey, made)

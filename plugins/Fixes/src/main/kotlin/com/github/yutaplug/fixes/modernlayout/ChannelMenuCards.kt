@@ -24,8 +24,8 @@ internal class ChannelMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
     }
 
     override fun newerText(row: TextView, key: String): String? = when (row.text.toString()) {
-        "Favorite Channel" -> "Add to Favorites"
-        "Unfavorite Channel" -> "Remove from Favorites"
+        "Favorite Channel", "Favorite DM" -> "Add to Favorites"
+        "Unfavorite Channel", "Unfavorite DM" -> "Remove from Favorites"
         "Pin Channel" -> "Pin Channel to Top"
         "Clone Channel" -> "Duplicate Channel"
         "Copy ID" -> "Copy Channel ID"
@@ -42,7 +42,7 @@ internal class ChannelMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
             ChannelRows.NOTIFICATIONS -> "channelnotification"
             ChannelRows.INVITE -> return ownIcon("ic_invite_people")
             ChannelRows.COPY_ID -> "idcard"
-            ChannelRows.FAVORITE -> if (row.text.toString() == "Favorite Channel") "staroutline" else "star"
+            ChannelRows.FAVORITE -> if (row.text.startsWith("Favorite")) "staroutline" else "star"
             ChannelRows.PIN, ChannelRows.PIN_DM -> "pin"
             ChannelRows.FOLLOW -> if (row.text.toString() == "Add to Channel List") "plusmedium" else "xlarge"
             ChannelRows.COPY_LINK -> "link"

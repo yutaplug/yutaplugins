@@ -61,7 +61,7 @@ internal object CaptchaRequests {
                         return@post
                     }
                     solve(host, challenge, logger) { answer ->
-                        if (answer == null) done(null, "The captcha wasn't completed, so nothing was saved.") else attempt(answer)
+                        if (answer == null) done(null, "The captcha wasn't completed.") else attempt(answer)
                     }
                 }
             }

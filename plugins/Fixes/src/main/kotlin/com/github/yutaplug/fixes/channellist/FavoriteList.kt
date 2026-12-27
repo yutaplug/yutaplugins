@@ -130,7 +130,7 @@ internal object FavoriteList {
         return false
     }
 
-    /** Every favorite server channel, by server (DMs and categories of favorites aren't listed). */
+    /** Every favorite channel by server, and the DMs under 0, as Discord keeps them (categories aren't listed). */
     fun byGuild(): Map<Long, Set<Long>> {
         val ids = HashSet<Long>()
         val store = device
@@ -144,7 +144,7 @@ internal object FavoriteList {
         val found = HashMap<Long, MutableSet<Long>>()
         for (id in ids) {
             val guildId = channels.getChannel(id)?.i() ?: continue
-            if (guildId != 0L) found.getOrPut(guildId) { HashSet() }.add(id)
+            found.getOrPut(guildId) { HashSet() }.add(id)
         }
         return found
     }

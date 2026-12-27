@@ -38,6 +38,8 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
 
     override val sameRow = mapOf(
         "Unfavorite Channel" to "Favorite Channel",
+        "Favorite DM" to "Favorite Channel",
+        "Unfavorite DM" to "Favorite Channel",
         "Unpin Channel" to "Pin Channel",
         "Unpin DM" to "Pin DM",
         "Leave Group" to "Close DM",

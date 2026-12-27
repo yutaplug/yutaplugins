@@ -118,8 +118,31 @@ internal class ChatBoxCard private constructor(
         )
     }
 
+    private var typingLineDone = false
+
+    /**
+     * The line over the chat box ("Slowmode is enabled", who's typing) is a band in the channel list's color. In newer
+     * Discord it's on the chat's own, which messages fade out into. With a see-through theme it stays Discord's: that
+     * color wouldn't hide the messages under the text.
+     */
+    private fun dressTypingLine() {
+        typingLineDone = true
+        val overlay = bar.rootView.findViewById<View>(Utils.getResId("widget_chat_overlay_actions", "id"))
+        val line = overlay?.findViewById<View>(Utils.getResId("chat_overlay_typing", "id")) ?: return
+        val chat = ThemeUi.color(context, "colorBackgroundPrimary", 0)
+        if (chat ushr 24 != 0xFF) return
+        change(line)
+        // The colors are spread evenly: the first fifth fades, which ends where the text starts.
+        line.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(chat and 0xFFFFFF, chat, chat, chat, chat, chat),
+        )
+    }
+
     /** After each of Discord's updates, so also as you type: only does something for what changed. */
     fun update() {
+        // Its own fragment, so it's only found once the chat box is on the screen with it.
+        if (!typingLineDone && bar.isAttachedToWindow) dressTypingLine()
         // Discord swaps its buttons on the left for an arrow once you type, and only brings them back when you tap it or
         // send, not when you clear the text. Without the arrow, the gift button hides just while there is text.
         if (expand.visibility == View.VISIBLE) {

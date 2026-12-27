@@ -8,6 +8,7 @@ import com.discord.widgets.tabs.TabsHostBottomNavigationView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
+import com.github.yutaplug.fixes.statusline.StatusLineFix
 import java.lang.ref.WeakReference
 
 /**
@@ -45,6 +46,19 @@ internal class ProfileBarFix :
         false,
     )
     private val pill = FixOption("profileBarPill", "Pill shape", "The bar's ends are fully round.", false)
+    private val nameplate = FixOption(
+        "profileBarNameplate",
+        "Nameplate",
+        "Your nameplate, if you have one, is the bar's background. It, your avatar decoration and your server tag only show " +
+            "while they're on in Aliucord's Decorations plugin, as they are by default.",
+        true,
+    )
+    private val slide = FixOption(
+        "profileBarSlide",
+        "Slide your settings",
+        "Your settings slide up when you open them, and down when you go back. When off, they open right away.",
+        true,
+    )
     private val friends = FixOption(
         "profileBarFriends",
         "Friends icon",
@@ -59,7 +73,7 @@ internal class ProfileBarFix :
     )
     private val mentions = FixOption("profileBarMentions", "Mentions icon", "The bell, which opens your recent mentions.", true)
 
-    override val fixOptions = listOf(tapAgain, swipe, small, pill, friends, search, mentions)
+    override val fixOptions = listOf(tapAgain, swipe, slide, small, pill, nameplate, friends, search, mentions)
 
     override fun start(context: Context) {
         val shown = ProfileBar.Shown(
@@ -68,14 +82,16 @@ internal class ProfileBarFix :
             isOptionOn(search),
             isOptionOn(mentions),
             isOptionOn(swipe),
+            isOptionOn(slide),
         )
-        val look = ProfileBar.Look(isOptionOn(small), isOptionOn(pill))
+        val look = ProfileBar.Look(isOptionOn(small), isOptionOn(pill), BarLooks.Allowed.read(isOptionOn(nameplate)))
+        val line = plugin.fixes.first { it is StatusLineFix } as StatusLineFix
         patcher.patch(
             TabsHostBottomNavigationView::class.java.declaredMethods.first { it.name == "updateView" },
             Hook { call ->
                 try {
                     val tabs = call.thisObject as TabsHostBottomNavigationView
-                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, ::switchSides)?.also { made ->
+                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, line::fillBarLine, ::switchSides)?.also { made ->
                         bars.removeAll { it.get() == null }
                         bars.add(WeakReference(made))
                     }

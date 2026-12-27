@@ -25,7 +25,7 @@ import org.json.JSONObject
  * A bot or app from a server's Integrations page: who added it, its description, who can use its commands
  * ([AppCommandsPage]), and Remove, which asks first.
  *
- * Run by Aliucord's page proxy: never checks isAdded or view, and shows dialogs on the activity (see AGENTS.md).
+ * Run by Aliucord's page proxy: never checks isAdded or view, and shows dialogs on the activity (see CLAUDE.md).
  */
 internal class ServerAppPage(private val app: ServerApp) : SettingsPage() {
     private val logger = Logger("Fixes/ServerSettingsFix")

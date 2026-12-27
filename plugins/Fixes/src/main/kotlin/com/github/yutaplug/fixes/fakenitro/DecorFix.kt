@@ -232,6 +232,11 @@ internal class DecorFix :
             fix.answers[userId] = Answer(asset, System.currentTimeMillis())
         }
 
+        /** Shows [userId]'s decoration in [view], an invisible picture, once it's known (main thread). */
+        fun wear(view: SimpleDraweeView, userId: Long) {
+            current?.decorate(view, userId)
+        }
+
         fun addressOf(asset: String) = "https://ugc.decor.fieryflames.dev/$asset.png"
     }
 }

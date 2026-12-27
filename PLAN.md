@@ -5,7 +5,7 @@ Planned work for the Fixes plugin. Only open items are here: once something is f
 The old, long list of finished items up to 1.2.35, with technical details and causes, is in git. Search it with `git show 7e6122a:plugins/Fixes/plan.md`.
 
 - **Tabs:** Essential = bug fixes (on by default). Backports = newer Discord features, Other = optional, Layout = how the app looks (all off by default).
-- **Replacing a plugin:** write the fix from scratch, without looking at that plugin's code (see "Rewriting code, and replacing standalone plugins" in `AGENTS.md`).
+- **Replacing a plugin:** write the fix from scratch, without looking at that plugin's code (see "Rewriting code, and replacing standalone plugins" in `CLAUDE.md`).
 
 ## Bugs to investigate
 
@@ -45,6 +45,7 @@ Already built and released.
 - [ ] **New in 1.2.44**: a look at Reaction popups (`reactionpopups/`), Floating profile bar (`modernlayout/ProfileBar`), Thread menu (`channelmenu/ThreadMenuFix`), Command permissions (`serversettings/`), Discord's own stickers sent as GIFs (`fakenitro/StickerGifs`), Image order in the gallery (`galleryorder/`), Missing messages (`missingmessages/`) and Flickering mentions in embeds (`embedmentions/`).
 - [ ] **New in 1.2.45**: a look at the Favorites server's order and categories (`channellist/FavoritesServer`, Rides), swiping the Floating profile bar and its new shapes, the backgrounds New themes missed in the light themes, Slash commands after opening a server from a notification (suggestion 244), forms with optional fields (suggestion 247), polls and stickers without a gap (suggestion 243), and that Fixes' settings are kept after updating and restarting (`SafeSettings`).
 - [ ] **New in 1.2.46**: a look at Unread messages (`unreadchat/`, suggestions 240 and 246): each of its options, that whoever turned on one of the old four keeps their setup, that the bar shows up without flickering when the app is opened from a notification, and that its number stays right after tapping a reply to an old message. Also Post and thread options (`channelmenu/PostMenuFix`), Bluetooth call quality (`bluetoothcalls/`), Blurry server icons (`servericons/`), and threads and the order in Favorites (`channellist/`).
+- [ ] **New in 1.2.47**: a look at Safe login (`signin/`): the warning before a token login, and "Log in with QR code" with the official app on another phone and on the same one. Typed text when editing (`editdraft/`, suggestion 242): sending and cancelling an edit, going from one edit to another, and changing channels during one. Modern chat box's line for slowmode and who's typing (suggestion 248). Favorites (`channellist/`): DMs, "Favorites at the top of their server" off, collapsed categories, the icons and who's in voice channels. "Microphone in calls" (`voice/Microphone`) with a wired headset and a USB one. Notifications for ended polls (`notificationtext/PollEnd`), Device status with a theme that changes the status colors, Nitro themes with a picture behind the chat (`newthemes/`), and the Floating profile bar's nameplate, decoration, tag, unread number, activity icon, see-through themes and sliding settings (`modernlayout/`).
 - [ ] **Streams in H265** (`voice/H265`, `voice/H265Decoder`): never seen on a real stream yet, only H264 was. Needs someone streaming in it, and `/davevoice` from whoever watches.
 
 ## To build

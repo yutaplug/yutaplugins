@@ -114,8 +114,8 @@ internal class CardPiece(
 }
 
 /** A rounded square in the middle of its view, whatever the view's size: where a button lights up. */
-internal class CenteredSquare(private val size: Int, private val radius: Float) : Drawable() {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+internal class CenteredSquare(private val size: Int, private val radius: Float, fill: Int = Color.WHITE) : Drawable() {
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = fill }
     private val square = RectF()
 
     override fun onBoundsChange(bounds: Rect) {

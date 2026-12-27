@@ -17,7 +17,7 @@ import android.view.View
  * it; the circles on the Appearance page have no layer.
  *
  * Given the [view] it's the background of, the gradient is laid out over that view's whole window instead, from where
- * the view rests in it (its translation left out): a panel that slides over others keeps the window's gradient at
+ * the view rests in it (translations left out): a panel that slides over others keeps the window's gradient at
  * rest, with no seam where it ends, and takes it along as it slides.
  */
 internal class NitroBackdrop(
@@ -50,10 +50,16 @@ internal class NitroBackdrop(
         val view = view ?: return bounds
         val root = view.rootView
         if (root == null || root === view || root.width <= 0 || root.height <= 0) return bounds
-        val at = IntArray(2)
-        view.getLocationInWindow(at)
-        val left = -(at[0] - Math.round(view.translationX))
-        val top = -(at[1] - Math.round(view.translationY))
+        // Without any translation, also of what it's in: the chat's toolbar is made while the chat is slid aside.
+        var left = 0
+        var top = 0
+        var at: View = view
+        while (at !== root) {
+            val parent = at.parent as? View ?: break
+            left += parent.scrollX - at.left
+            top += parent.scrollY - at.top
+            at = parent
+        }
         return Rect(left, top, left + root.width, top + root.height)
     }
 

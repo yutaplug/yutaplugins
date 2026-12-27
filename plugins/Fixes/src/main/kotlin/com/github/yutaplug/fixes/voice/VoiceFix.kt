@@ -55,7 +55,12 @@ internal class VoiceFix :
             FloatingCamera.SHOW,
             FloatingCamera.OVER_APPS,
         )
-    override val fixChoices get() = listOf(ScreenShareQuality.RESOLUTION, ScreenShareQuality.FRAME_RATE)
+    override val fixChoices
+        get() = listOfNotNull(
+            Microphone.CHOICE.takeIf { Microphone.CAN_CHOOSE },
+            ScreenShareQuality.RESOLUTION,
+            ScreenShareQuality.FRAME_RATE,
+        )
 
     override val fixActions
         get() = listOf(
@@ -85,7 +90,9 @@ internal class VoiceFix :
         }
     }
 
-    override fun onChoiceChanged(choice: FixChoice) {}
+    override fun onChoiceChanged(choice: FixChoice) {
+        if (choice.key == Microphone.CHOICE.key) Microphone.changed(settings)
+    }
 
     private val gateways: MutableMap<b.a.q.n0.a, VoiceGateway> = Collections.synchronizedMap(WeakHashMap())
     private val connecting = ThreadLocal<Boolean>()
@@ -156,12 +163,18 @@ internal class VoiceFix :
 
         plugin.commandsApi.registerCommand(COMMAND, "Show the voice connection and end-to-end encryption status") {
             val list = synchronized(gateways) { ArrayList(gateways.values) }
-            val text = if (list.isEmpty()) "Not in a call." else list.joinToString("\n\n") { it.status() }
+            val text = if (list.isEmpty()) {
+                "Not in a call."
+            } else {
+                Microphone.status() + "\n\n" + list.joinToString("\n\n") { it.status() }
+            }
             CommandsAPI.CommandResult("```\n$text\n```", null, false)
         }
 
         H265Decoder.patch(patcher)
 
+        Microphone.load(settings)
+        Microphone.start(patcher, logger)
         VoiceChanger.load(settings)
         VoiceChanger.patch(patcher, logger)
 
@@ -174,13 +187,14 @@ internal class VoiceFix :
         floatingCamera = FloatingCamera(patcher, logger, settings, camera::focused).also { it.start() }
         val inCalls = listOf(WholeCamera.FILL, FloatingCamera.SHOW)
         CallMenuSwitches(patcher, settings, inCalls, ::onOptionChanged).start()
-        VoicePageOptions(patcher, settings, ::onOptionChanged).start()
+        VoicePageOptions(patcher, settings, ::onOptionChanged, ::onChoiceChanged).start()
         pinchZoom = PinchZoom(patcher).also { it.start() }
         muteSync = MuteSync(patcher, logger, settings).also { it.start() }
         callSwipe = CallSwipe(patcher, settings).also { it.start() }
     }
 
     override fun stop(context: Context) {
+        Microphone.stop()
         muteSync?.stop()
         muteSync = null
         channelStatus?.stop()

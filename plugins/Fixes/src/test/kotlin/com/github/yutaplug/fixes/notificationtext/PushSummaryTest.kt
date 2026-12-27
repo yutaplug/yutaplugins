@@ -1,5 +1,7 @@
 package com.github.yutaplug.fixes.notificationtext
 
+import org.json.JSONException
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -9,7 +11,7 @@ class PushSummaryTest {
         val push = HashMap<String, String>()
         if (message != null) push["message"] = message
         for ((key, value) in more) push[key] = value
-        return PushSummary(push) { kind, _ -> if (kind == "#") "general" else null }.build()
+        return PushSummary(push, { kind, _ -> if (kind == "#") "general" else null }).build()
     }
 
     @Test
@@ -76,6 +78,22 @@ class PushSummaryTest {
         assertEquals("Poll ended: aliens?\nNo single winner (2 votes)", result(question, "victor_answer_votes" to "1", "total_votes" to "2"))
         assertEquals("Poll ended: aliens?\nNo votes", result(question, "victor_answer_votes" to "0", "total_votes" to "0"))
         assertEquals("Poll ended", summary(null, "message_type_" to "46"))
+    }
+
+    @Test
+    fun pollResultsNotInThePush() {
+        fun fields(vararg fields: Pair<String, String>) =
+            """{"fields":[${fields.joinToString(",") { """{"name":"${it.first}","value":"${it.second}"}""" }}]}"""
+        val question = "poll_question_text" to "Is it?"
+        fun build(embed: String, result: () -> JSONObject?) =
+            PushSummary(mapOf("message_type_" to "46", "message" to """{"embeds":[$embed]}"""), { _, _ -> null }, result).build()
+
+        val whole = fields(question, "victor_answer_votes" to "3", "total_votes" to "6", "victor_answer_text" to "No.")
+        assertEquals("Poll ended: Is it?\nWinner: No. (3 of 6 votes)", build(fields(question)) { JSONObject(whole) })
+        assertEquals("Poll ended: Is it?", build(fields(question)) { null })
+        assertEquals("Poll ended: Is it?", build(fields(question)) { throw JSONException("not a list") })
+        // Never asked for when the push has it.
+        assertEquals("Poll ended: Is it?\nWinner: No. (3 of 6 votes)", build(whole) { throw AssertionError() })
     }
 
     @Test

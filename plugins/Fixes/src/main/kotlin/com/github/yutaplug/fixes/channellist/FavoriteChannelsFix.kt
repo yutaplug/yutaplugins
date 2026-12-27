@@ -5,6 +5,7 @@ import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
 import android.widget.ImageView
+import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.discord.views.CheckedSetting
@@ -39,10 +40,11 @@ import org.json.JSONObject
 import rx.Subscription
 
 /**
- * Favorite channels, from the sheet that opens when you hold a server channel. A favorite is moved into a Favorites
- * category at the top of its server's channel list (with its threads and who's in a voice channel; it collapses like
- * any category), and listed in the Favorites server under the Direct Messages button ([FavoritesServer]). Favorites
- * are the favorites in your account's settings ([FavoriteList]), the ones desktop Discord's Favorites shows.
+ * Favorite channels and DMs, from the sheet that opens when you hold one. They're listed in the Favorites server under
+ * the Direct Messages button ([FavoritesServer]). A server's favorites are also moved into a Favorites category at the
+ * top of its channel list (with their threads and who's in a voice channel; it collapses like any category), unless
+ * that option is off: then they stay in their place, like on desktop. Favorites are the favorites in your account's
+ * settings ([FavoriteList]), the ones desktop Discord's Favorites shows.
  *
  * The Pinned channels option adds Pin Channel too: pins are the FAVORITED flag of the channel's notification settings
  * ([ChannelListParts]), as the official mobile apps keep them, and only go in a Pinned category at the top of their
@@ -52,9 +54,9 @@ internal class FavoriteChannelsFix :
     Fix(
         "FavoriteChannels",
         "Favorite channels",
-        "Favorite channels from the sheet that opens when you hold a channel: they move to the top of their server " +
-            "and show in Favorites under the Direct Messages button, like desktop Discord. Saved to your account, or " +
-            "only on this phone with an option (no limit without Nitro).",
+        "Favorite channels and DMs from the sheet that opens when you hold one: they show in Favorites under the " +
+            "Direct Messages button, like desktop Discord, and channels move to the top of their server too. Saved to " +
+            "your account, or only on this phone with an option (no limit without Nitro).",
     ) {
     private val rowId = View.generateViewId()
     private val favoriteRowId = View.generateViewId()
@@ -66,8 +68,16 @@ internal class FavoriteChannelsFix :
     private val serverOption = FixOption(
         SERVER_KEY,
         "Favorites server",
-        "Shows Favorites under the Direct Messages button, with the favorite channels of all your servers and the " +
-            "categories you made for them in newer Discord. Hold it to hide it or reset your favorites.",
+        "Shows Favorites under the Direct Messages button, with your favorite DMs, the favorite channels of all your " +
+            "servers and the categories you made for them in newer Discord. Hold it to hide it or reset your favorites.",
+        true,
+    )
+
+    private val topOption = FixOption(
+        TOP_KEY,
+        "Favorites at the top of their server",
+        "Moves a server's favorite channels into a Favorites category at the top of its channel list. Off, they stay " +
+            "in their own categories there, like on desktop Discord, and only the Favorites server has them together.",
         true,
     )
 
@@ -103,7 +113,14 @@ internal class FavoriteChannelsFix :
         false,
     )
 
-    override val fixOptions get() = listOf(serverOption, pinsOption, serverPinsOption, closeOption, deviceOption)
+    override val fixOptions get() = listOf(serverOption, topOption, pinsOption, serverPinsOption, closeOption, deviceOption)
+
+    override fun blockedReason(option: FixOption): String? =
+        if (option === closeOption && !isOptionOn(topOption) && !isOptionOn(pinsOption)) {
+            "Favorites at the top of their server and Pinned channels are off, so there's no category to close."
+        } else {
+            null
+        }
 
     /** Pins apply right away (the lists are drawn again); the Favorites server needs a restart of the fix. */
     override fun onOptionChanged(option: FixOption) {
@@ -243,7 +260,7 @@ internal class FavoriteChannelsFix :
             row = copy
         }
         row.setText("Show ${topLabel()}")
-        val hasFavorites = FavoriteList.byGuild()[guildId]?.isNotEmpty() == true
+        val hasFavorites = isOptionOn(topOption) && FavoriteList.byGuild()[guildId]?.isNotEmpty() == true
         val hasPinned = pinsShown() && ChannelListParts.pinnedByGuild()[guildId]?.isNotEmpty() == true
         row.visibility = if (hasFavorites || hasPinned) View.VISIBLE else View.GONE
         row.setOnCheckedListener(null)
@@ -264,12 +281,20 @@ internal class FavoriteChannelsFix :
                 val pinRow = ChannelListParts.sheetRow(sheet, rowId, Utils.getResId("text_action_mark_as_read", "id")) ?: return@Hook
                 val favoriteRow = ChannelListParts.sheetRow(sheet, favoriteRowId, rowId) ?: return@Hook
                 val guildId = channel.i()
+                val channelId = channel.k()
+                if (guildId == 0L && channel.D() in FavoritesServer.DM_TYPES) {
+                    pinRow.visibility = View.GONE
+                    // Only the Favorites server shows favorite DMs.
+                    val favorite = FavoriteList.isFavorite(channelId)
+                    favoriteRow.visibility = if (favorite || serverShown()) View.VISIBLE else View.GONE
+                    setUpFavoriteRow(sheet, favoriteRow, channelId, favorite, "DM")
+                    return@Hook
+                }
                 if (guildId == 0L || channel.D() !in FAVORABLE_TYPES) {
                     pinRow.visibility = View.GONE
                     favoriteRow.visibility = View.GONE
                     return@Hook
                 }
-                val channelId = channel.k()
                 pinRow.visibility = if (pinsShown()) View.VISIBLE else View.GONE
                 val pinned = ChannelListParts.isPinned(guildId, channelId)
                 ChannelListParts.label(pinRow, if (pinned) "Unpin Channel" else "Pin Channel", "ic_pin_24dp")
@@ -278,14 +303,7 @@ internal class FavoriteChannelsFix :
                     setPinned(guildId, channelId, !pinned)
                 }
                 favoriteRow.visibility = View.VISIBLE
-                val favorite = FavoriteList.isFavorite(channelId)
-                ChannelListParts.label(favoriteRow, if (favorite) "Unfavorite Channel" else "Favorite Channel", "ic_star_24dp")
-                favoriteRow.setOnClickListener {
-                    sheet.dismiss()
-                    FavoriteList.set(listOf(channelId), !favorite) { error ->
-                        if (error != null) Utils.showToast("Couldn't ${if (favorite) "unfavorite" else "favorite"} the channel: $error")
-                    }
-                }
+                setUpFavoriteRow(sheet, favoriteRow, channelId, FavoriteList.isFavorite(channelId), "Channel")
             },
         )
 
@@ -359,6 +377,25 @@ internal class FavoriteChannelsFix :
         categories.clear()
     }
 
+    /** Favorite or Unfavorite in the menu of a channel or DM ([kind], as its row calls it). */
+    private fun setUpFavoriteRow(
+        sheet: WidgetChannelsListItemChannelActions,
+        row: TextView,
+        channelId: Long,
+        favorite: Boolean,
+        kind: String,
+    ) {
+        ChannelListParts.label(row, if (favorite) "Unfavorite $kind" else "Favorite $kind", "ic_star_24dp")
+        row.setOnClickListener {
+            sheet.dismiss()
+            FavoriteList.set(listOf(channelId), !favorite) { error ->
+                if (error == null) return@set
+                val what = if (kind == "DM") "DM" else "channel"
+                Utils.showToast("Couldn't ${if (favorite) "unfavorite" else "favorite"} the $what: $error")
+            }
+        }
+    }
+
     private fun setPinned(guildId: Long, channelId: Long, pinned: Boolean) {
         ChannelListParts.setPinned(Utils.appContext, guildId, channelId, pinned) { error ->
             if (error != null) Utils.showToast("Couldn't ${if (pinned) "pin" else "unpin"} the channel: $error")
@@ -366,19 +403,25 @@ internal class FavoriteChannelsFix :
     }
 
     /** What the top of a server lists, for the close button and the server sheet's switch. */
-    private fun topLabel() = if (pinsShown()) "Favorites and Pinned" else "Favorites"
+    private fun topLabel() = when {
+        !pinsShown() -> "Favorites"
+        isOptionOn(topOption) -> "Favorites and Pinned"
+        else -> "Pinned"
+    }
 
     /** The made-up Favorites and Pinned categories at the top of a server (not those of the Favorites server). */
     private fun isTopCategory(category: Channel) = category.k() == FAVORITES_ID || category.k() == PINNED_ID
 
     /**
      * [model] with a Favorites category on top holding the server's favorite channels and, with the option, a Pinned
-     * one under it for its pinned channels that aren't favorites too. Null when there's nothing to move.
+     * one under it for its pinned channels that aren't in the first. Null when there's nothing to move.
      */
     private fun withTopSections(model: WidgetChannelListModel, guildId: Long): WidgetChannelListModel? {
         if (isCategoryHidden(guildId)) return null
+        val withFavorites = isOptionOn(topOption)
+        if (!withFavorites && !pinsShown()) return null
         val channels = StoreStream.getChannels().getChannelsForGuild(guildId) ?: return null
-        val favoriteIds = FavoriteList.byGuild()[guildId] ?: emptySet()
+        val favoriteIds = (if (withFavorites) FavoriteList.byGuild()[guildId] else null) ?: emptySet()
         val favorites = channels.values.filter { it.D() in FAVORABLE_TYPES && it.k() in favoriteIds }
         if (favorites.size < favoriteIds.size) {
             logger.verbose("Server $guildId: ${favoriteIds.size - favorites.size} favorites aren't channels that can be moved")
@@ -423,9 +466,9 @@ internal class FavoriteChannelsFix :
     }
 
     /**
-     * Adds a made-up category named [name] with [channels]' rows to [section], in the order given. Text
-     * channels Discord left out of its list (read, or in a muted category, while it's collapsed) get a row of their own;
-     * nothing is added when none of them can be shown.
+     * Adds a made-up category named [name] with [channels]' rows to [section], in the order given. Channels Discord left
+     * out of its list (read, in a muted category or without anyone in them, while it's collapsed) get their rows
+     * from [ServerRows]; nothing is added when none of them can be shown.
      */
     private fun addCategory(
         section: MutableList<ChannelListItem>,
@@ -436,8 +479,7 @@ internal class FavoriteChannelsFix :
         rowsOf: Map<Long, List<ChannelListItem>>,
     ) {
         if (channels.isEmpty()) return
-        val permissions = StoreStream.getPermissions().permissionsByChannel
-        val overrides = StoreStream.getUserGuildSettings().guildSettings[guildId]
+        val missing by lazy { ServerRows(guildId, unreadIds, StoreStream.getMentions().mentionCounts) }
         val groups = ArrayList<List<ChannelListItem>>()
         for (channel in channels) {
             val rows = rowsOf[channel.k()]
@@ -445,10 +487,8 @@ internal class FavoriteChannelsFix :
                 groups.add(rows)
                 continue
             }
-            if (channel.D() !in TEXT_TYPES || (permissions[channel.k()] ?: 0L) and VIEW_CHANNEL == 0L) continue
-            val muted = overrides?.getChannelOverride(channel.k())?.isMuted ?: false
-            val unread = !muted && channel.k() in unreadIds
-            groups.add(listOf(ChannelListItemTextChannel(channel, false, 0, unread, muted, false, false, false, false)))
+            val row = missing.of(channel) ?: continue
+            groups.add(listOf(row) + missing.peopleUnder(channel))
         }
         if (groups.isEmpty()) return
         val collapsed = StoreStream.getStoreChannelCategories().collapsedCategories[guildId]?.contains(id) == true
@@ -474,7 +514,7 @@ internal class FavoriteChannelsFix :
     private fun isChannelRow(item: ChannelListItem) = item is ChannelListItemCategory || ownerOf(item) != null
 
     private fun isUnreadOrSelected(item: ChannelListItem): Boolean = when {
-        item is ChannelListItemTextChannel && item.selected -> true
+        item is ChannelListItemTextChannel -> item.selected || item.mentionCount > 0 || (item.isUnread && !item.muted)
         item is ChannelListItemVoiceChannel && item.textSelected -> true
         item is ChannelListItemThread && item.selected -> true
         else -> (item as? WidgetChannelListUnreads.UnreadItem)?.isUnread == true
@@ -553,6 +593,7 @@ internal class FavoriteChannelsFix :
         const val PINNED_ID = 1L
         const val FAVORITES_ID = 2L
         const val SERVER_KEY = "favoritesServer"
+        const val TOP_KEY = "favoritesOnTop"
         const val PINS_KEY = "favoritesShowPins"
         const val SERVER_PINS_KEY = "favoritesServerPins"
         const val CLOSE_KEY = "favoritesCloseButton"
@@ -565,8 +606,6 @@ internal class FavoriteChannelsFix :
         const val HIDDEN_KEY = "favoritesTopHiddenServers"
         const val CLOSE_TAG = "fixes_favorites_close"
         const val CATEGORY = 4
-        const val VIEW_CHANNEL = 1L shl 10
-        val TEXT_TYPES = setOf(0, 5)
 
         /** Text, voice, announcement, stage and forum channels. */
         val FAVORABLE_TYPES = setOf(0, 2, 5, 13, 15)

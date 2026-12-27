@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.46"
+version = "1.2.47"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,24 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.47
+        * New in Essential, Safe login: Discord now cancels a token when another app than the one it was made for uses it, like one copied from a browser, which can log you out on all your devices. Fixes warns you before you log in with a token, and adds "Log in with QR code" to the login screen: scan the code with the official Discord app, or open it in the one on the same phone, and approve the login there
+        * New in Essential, Typed text when editing: editing a message no longer deletes what you were typing. It's back in the chat box once you send or cancel the edit
+        * Modern chat box: "Slowmode is enabled" and who's typing are on the chat's own color, which messages fade out into, instead of a darker band. See-through themes keep the band
+        * Favorite channels: DMs and group DMs can be favorites too. Hold one and tap Favorite DM, and it shows in the Favorites server under Direct Messages, or in the category you put it in on newer Discord
+        * Favorite channels: new option "Favorites at the top of their server" (on). Turn it off to leave favorite channels in their own categories when you open their server, like on desktop, so only the Favorites server has them together
+        * Favorite channels: pinned and favorite forums, voice channels and stages no longer disappear from the top of their server while their category is collapsed
+        * Favorite channels: channels have the same icons in the Favorites server and at the top of their server as in Discord's own list: the lock on private ones, the marks for age-restricted channels, threads and role subscriptions, stages with their own icon and topic, and voice channels with their user limit and running event
+        * Favorite channels: the Favorites server lists who's in your favorite voice channels, and a stage's speakers and the size of its audience, like Discord's own list
+        * Voice and video calls: new option "Microphone in calls" to choose what others hear you through: your phone's own microphone, a wired headset's or a USB one. It's also in Discord's Voice & Video settings, can be changed during a call, and needs Android 6 or newer
+        * Message notifications: when a poll ends, its notification has the server nickname and server avatar of who made it, and the winner is no longer missing from it
+        * Device status: the icons keep their status's color with a theme that changes Discord's green, yellow or red
+        * New themes: Nitro themes work together with a background picture from the Themes plugin when its transparency is set to "Chat" or "Chat & Settings": the picture is behind the chat, and the Nitro theme's gradient everywhere else. With "Full" the picture still replaces the gradient
+        * Floating profile bar: it shows your avatar decoration, nameplate and server tag, and the bell has a red number for your unread mentions in servers. The nameplate can be turned off in its options
+        * Floating profile bar: it's no longer black with see-through themes, but shows the theme's picture or color behind it, and your servers and messages fade out behind the bar like in newer Discord
+        * Floating profile bar: what you're doing, like watching or listening to something, shows as a small icon in front of your custom status. The options of Activity in status lines change its icon here too
+        * Floating profile bar: your settings slide up when you open them, and down when you go back. Turn off "Slide your settings" in its options to switch right away
+
         # 1.2.46
         * Favorite channels: the Favorites server lists the threads you're in under their channels, and the Favorites category at the top of a server keeps the order you gave your channels in newer Discord's Favorites too
         * Voice and video calls: streams that kept loading because the streamer's app doesn't send VP8 video can play in H264 now. They take a few seconds longer to start
@@ -905,6 +923,7 @@ dependencies {
     val bcmls = "org.bouncycastle:bcmls-jdk18on:1.87"
     compileOnly(bcmls)
     bundled(bcmls)
+    testImplementation(bcmls)
 
     // Google's Brotli decoder (MIT), for the display name font Discord only has as woff2 (profilestyles/Woff2.kt).
     val brotli = "org.brotli:dec:0.1.2"

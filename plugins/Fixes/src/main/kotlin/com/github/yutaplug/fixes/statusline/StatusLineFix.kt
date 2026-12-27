@@ -170,6 +170,37 @@ internal class StatusLineFix :
         return line
     }
 
+    /**
+     * Fills in your line on the Floating profile bar, where newer Discord puts only the activity's icon in front of a
+     * custom status, without its name. The icons and words are the ones picked here, also while this fix is off.
+     * False when there's no activity to show: the line is left as it was.
+     */
+    fun fillBarLine(view: SimpleDraweeSpanTextView, presence: Presence): Boolean {
+        val activity = PresenceUtils.INSTANCE.getPrimaryActivity(presence) ?: return false
+        if (!started) readOptions()
+        val custom = PresenceUtils.INSTANCE.getCustomStatusActivity(presence)?.l()
+        val hasText = custom != null && custom.trim().isNotEmpty()
+        val drawable = if (hasText && !inWords[activity.p().ordinal] && shortText(activity) != null) {
+            icon(view.context, activity)
+        } else {
+            null
+        }
+        val line = if (drawable == null) {
+            line(view, presence, true, false) ?: return false
+        } else {
+            val status = statusBuilder
+                .invoke(PresenceUtils.INSTANCE, view.context, presence, false, false, true, false) as DraweeSpanStringBuilder
+            val start = SpannableStringBuilder()
+            start.append(" ", IconSpan(drawable, ACTIVITY_GREEN), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            start.append(" • ")
+            status.insert(0, start)
+            status
+        }
+        view.setDraweeSpanStringBuilder(line)
+        view.visibility = if (line.isNotEmpty()) View.VISIBLE else View.GONE
+        return true
+    }
+
     /** What newer Discord shows for each kind: the song, the game, the show. */
     private fun shortText(activity: Activity): String? {
         val details = activity.e()?.takeIf { it.trim().isNotEmpty() }

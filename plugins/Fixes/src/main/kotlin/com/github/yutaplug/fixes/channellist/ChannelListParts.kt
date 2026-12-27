@@ -229,9 +229,10 @@ internal object ChannelListParts {
 
     /**
      * Shows the channel list again, so a pin or favorite shows right away: Discord doesn't rebuild the list when only
-     * a channel's FAVORITED flag changes, and its rows look unchanged, so they aren't redrawn either.
+     * a channel's FAVORITED flag changes, and its rows look unchanged, so they aren't redrawn either. Without
+     * [redraw], only the rows that changed are drawn again.
      */
-    fun refreshList() {
+    fun refreshList(redraw: Boolean = true) {
         Utils.mainThread.post {
             val list = shownList?.get() ?: return@post
             val model = shownModel ?: return@post
@@ -241,6 +242,7 @@ internal object ChannelListParts {
                 WidgetChannelsList::class.java.getDeclaredMethod("configureUI", WidgetChannelListModel::class.java)
                     .apply { isAccessible = true }
                     .invoke(list, model)
+                if (!redraw) return@post
                 val adapter = WidgetChannelsList::class.java.getDeclaredField("adapter").apply { isAccessible = true }.get(list)
                 (adapter as? androidx.recyclerview.widget.RecyclerView.Adapter<*>)?.notifyDataSetChanged()
             } catch (e: Throwable) {

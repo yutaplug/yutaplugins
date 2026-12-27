@@ -1,7 +1,8 @@
 package com.github.yutaplug.fixes.devicestatus
 
 import android.content.Context
-import android.content.res.ColorStateList
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffColorFilter
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.presence.ClientStatus
@@ -19,6 +20,9 @@ import java.util.WeakHashMap
  * the title bar), so there's one hook. A presence lists each device's own status (`client_status`: `desktop`,
  * `mobile`, `web`; docs.discord.food, Presence); the icon is the device whose status is the one shown, preferring
  * the computer, then the browser, then the phone. Streaming, offline and invisible keep Discord's own icons.
+ *
+ * The color is a color filter, not a tint: Themes and Themer swap a tint's color (`ColorStateList.getColorForState`)
+ * when a theme changes one of Discord's colors with the same value, which they don't do to Discord's own dots.
  */
 internal class DeviceStatusFix :
     Fix(
@@ -30,8 +34,8 @@ internal class DeviceStatusFix :
     private val computer by lazy { Utils.getResId("ic_monitor_white_24dp", "drawable") }
     private val browser by lazy { Utils.getResId("ic_globe_24dp", "drawable") }
 
-    /** Dots this tinted, to clear when the fix stops. Weak: views come and go with their screens. */
-    private val tinted = WeakHashMap<StatusView, Boolean>()
+    /** Dots this colored, to clear when the fix stops. Weak: views come and go with their screens. */
+    private val colored = WeakHashMap<StatusView, Boolean>()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -41,21 +45,18 @@ internal class DeviceStatusFix :
     }
 
     override fun stop(context: Context) {
-        // Their next setPresence redraws Discord's own icon, but nothing would take the tint away again.
-        for (view in ArrayList(tinted.keys)) {
-            view.imageTintList = null
-            view.invalidate()
-        }
-        tinted.clear()
+        // Their next setPresence redraws Discord's own icon, but nothing would take the color away again.
+        for (view in ArrayList(colored.keys)) view.colorFilter = null
+        colored.clear()
     }
 
     private fun show(view: StatusView, presence: Presence?) {
         val device = if (view.l && presence != null) deviceOf(presence) else null
         if (device == null) {
-            // Rows are reused: a tint left from someone else's icon would color Discord's own dot.
-            if (view.imageTintList != null) {
-                view.imageTintList = null
-                tinted.remove(view)
+            // Rows are reused: a color left from someone else's icon would cover Discord's own dot.
+            if (view.colorFilter != null) {
+                view.colorFilter = null
+                colored.remove(view)
             }
             return
         }
@@ -66,8 +67,8 @@ internal class DeviceStatusFix :
         }
         if (icon == 0) return
         view.setImageResource(icon)
-        view.imageTintList = ColorStateList.valueOf(colorOf(device.status))
-        tinted[view] = true
+        view.colorFilter = colorOf(device.status)
+        colored[view] = true
         // Discord's background behind the icon: a circle for round icons, a rounded square like its phone's.
         view.m = device.kind == BROWSER
         view.invalidate()
@@ -107,8 +108,11 @@ internal class DeviceStatusFix :
         const val COMPUTER = 1
         const val BROWSER = 2
 
-        val ONLINE = 0xFF3BA55C.toInt()
-        val IDLE = 0xFFFAA61A.toInt()
-        val DND = 0xFFED4245.toInt()
+        // Shared by every dot: they never change, and rows are filled often.
+        val ONLINE = filterOf(0xFF3BA55C)
+        val IDLE = filterOf(0xFFFAA61A)
+        val DND = filterOf(0xFFED4245)
+
+        fun filterOf(color: Long) = PorterDuffColorFilter(color.toInt(), PorterDuff.Mode.SRC_IN)
     }
 }

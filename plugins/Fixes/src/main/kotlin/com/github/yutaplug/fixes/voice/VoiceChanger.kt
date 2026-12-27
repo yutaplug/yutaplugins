@@ -108,7 +108,8 @@ internal object VoiceChanger {
 
     private fun bounded(value: Int, low: Int, high: Int) = Math.max(low, Math.min(high, value))
 
-    private fun keepMicOnJava() {
+    /** For the next time the engine starts. [Microphone] needs it too. */
+    fun keepMicOnJava() {
         try {
             WebRtcAudioManager.setBlacklistDeviceForOpenSLESUsage(true)
         } catch (_: Throwable) {
@@ -116,12 +117,13 @@ internal object VoiceChanger {
     }
 
     fun patch(patcher: FixPatcher, logger: Logger) {
-        // Discord sets the OpenSL ES override when its engine starts; keep the mic on the Java path while an effect is on.
+        // Discord sets the OpenSL ES override when its engine starts; keep the mic on the Java path while an effect is on
+        // or a microphone is chosen.
         patcher.patch(
             WebRtcAudioManager::class.java.getDeclaredMethod("setBlacklistDeviceForOpenSLESUsage", java.lang.Boolean.TYPE),
-            PreHook { param -> if (tuning.effect != Effect.OFF) param.args[0] = true },
+            PreHook { param -> if (tuning.effect != Effect.OFF || Microphone.needsJava) param.args[0] = true },
         )
-        if (tuning.effect != Effect.OFF) keepMicOnJava()
+        if (tuning.effect != Effect.OFF || Microphone.needsJava) keepMicOnJava()
 
         patcher.patch(
             AudioRecord::class.java.getDeclaredMethod("read", ByteBuffer::class.java, Integer.TYPE),

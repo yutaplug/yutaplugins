@@ -8,6 +8,7 @@ import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
+import com.discord.widgets.channels.list.items.ChannelListItemCategory
 import com.discord.widgets.channels.list.items.ChannelListItemPrivate
 import com.github.yutaplug.fixes.Fix
 import java.lang.ref.WeakReference
@@ -92,8 +93,12 @@ internal class DmListTopFix :
             if (!wasDms || layout.findFirstCompletelyVisibleItemPosition() == 0) layout.scrollToPosition(0)
         }
 
+        /** Whether it's the DM list. Favorites can have DMs too, but in categories, and those don't move by themselves. */
         private fun hasDms(items: List<ChannelListItem>): Boolean {
-            for (item in items) if (item is ChannelListItemPrivate) return true
+            for (item in items) {
+                if (item is ChannelListItemCategory) return false
+                if (item is ChannelListItemPrivate) return true
+            }
             return false
         }
     }

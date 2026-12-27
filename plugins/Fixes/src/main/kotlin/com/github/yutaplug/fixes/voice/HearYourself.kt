@@ -68,6 +68,7 @@ internal class HearYourself(private val logger: Logger) {
         val piece = ByteBuffer.allocateDirect(PIECE).order(ByteOrder.nativeOrder())
         val out = ByteArray(PIECE)
         try {
+            Microphone.choose(mic)
             mic.startRecording()
             speaker.play()
             while (running) {
