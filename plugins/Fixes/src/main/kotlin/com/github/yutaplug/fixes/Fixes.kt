@@ -37,6 +37,7 @@ import com.github.yutaplug.fixes.twofactor.EnableTwoFactorFix
 import com.github.yutaplug.fixes.accountchanges.AccountChangesFix
 import com.github.yutaplug.fixes.editdraft.EditDraftFix
 import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
+import com.github.yutaplug.fixes.replacedplugins.ReplacedPlugins
 import com.github.yutaplug.fixes.replyedits.ReplyEditsFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
@@ -557,6 +558,9 @@ class Fixes : Plugin() {
     /** The plugin's slash commands, for fixes that add one (Plugin.commands is protected). */
     internal val commandsApi: CommandsAPI get() = commands
 
+    /** The way back to the plugins Fixes replaces, on a page of the settings. */
+    internal val replacedPlugins = ReplacedPlugins(this)
+
     @Volatile private var running = false
 
     /** Turned-on fixes still waiting for the plugins they replace to be disabled, with those plugins. */
@@ -724,7 +728,7 @@ class Fixes : Plugin() {
         if (running) {
             if (enabled) {
                 val replaced = enabledReplaced(fix)
-                if (uninstallReplaced) LegacyPlugins.uninstall(replaced, logger) else disable(replaced)
+                if (uninstallReplaced) uninstall(replaced) else disable(replaced)
                 if (disableConflicts) disable(enabledConflicts(fix))
                 if (enabledConflicts(fix).isEmpty()) startFix(fix, Utils.appContext)
             } else {
@@ -886,7 +890,7 @@ class Fixes : Plugin() {
         }
         if (plugins.isNotEmpty()) {
             val list = plugins.toList()
-            val done = if (answer.uninstall) LegacyPlugins.uninstall(list, logger) else disable(list)
+            val done = if (answer.uninstall) uninstall(list) else disable(list)
             if (done.isNotEmpty()) {
                 Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
             }
@@ -989,7 +993,7 @@ class Fixes : Plugin() {
         }
         if (!running || answer.chosen.isEmpty()) return
         val plugins = answer.chosen.toList()
-        val done = if (answer.uninstall) LegacyPlugins.uninstall(plugins, logger) else disable(plugins)
+        val done = if (answer.uninstall) uninstall(plugins) else disable(plugins)
         if (done.isNotEmpty()) {
             Utils.showToast((if (answer.uninstall) "Uninstalled " else "Disabled ") + done.joinToString(", "), true)
         }
@@ -1043,7 +1047,7 @@ class Fixes : Plugin() {
      */
     internal fun removeReplacedPlugins(): Removal {
         val takingOver = optionsTakingOver()
-        val done = LegacyPlugins.uninstall(installedReplaced(), logger)
+        val done = uninstall(installedReplaced())
         val gone = done.map { it.lowercase(Locale.ROOT) }.toSet()
         val turnedOn = ArrayList<Fix>()
         for (fix in takingOver) {
@@ -1075,6 +1079,45 @@ class Fixes : Plugin() {
 
     private fun disable(plugins: List<String>): List<String> =
         if (plugins.isEmpty()) emptyList() else LegacyPlugins.disable(plugins, logger)
+
+    /** Uninstalls [plugins], and remembers which, so the settings can offer to download them again. */
+    private fun uninstall(plugins: List<String>): List<String> {
+        if (plugins.isEmpty()) return emptyList()
+        val done = LegacyPlugins.uninstall(plugins, logger)
+        if (done.isNotEmpty()) {
+            settings.setString(UNINSTALLED, (uninstalledNames() + done.map { it.lowercase(Locale.ROOT) }).joinToString(","))
+        }
+        return done
+    }
+
+    /** The plugins Fixes uninstalled (since 1.2.49, which was the first to remember them), lowercase. */
+    internal fun uninstalledNames(): Set<String> =
+        settings.getString(UNINSTALLED, "").split(',').filter { it.isNotEmpty() }.toSet()
+
+    /** [plugins] are installed again. */
+    internal fun forgetUninstalled(plugins: List<String>) {
+        val names = uninstalledNames()
+        val left = names - plugins.map { it.lowercase(Locale.ROOT) }.toSet()
+        if (left.size != names.size) settings.setString(UNINSTALLED, left.joinToString(","))
+    }
+
+    /** Turns off those of [chosen] that are on, saved at once and with one question to restart. Returns them. */
+    internal fun turnOffTogether(chosen: List<Fix>): List<Fix> {
+        val on = chosen.filter { isFixEnabled(it) }
+        if (on.isEmpty()) return on
+        saveTogether { for (fix in on) settings.setBool(enabledKey(fix), false) }
+        for (fix in on) {
+            waiting.remove(fix)
+            if (running) {
+                stopFix(fix, Utils.appContext)
+                runToggled(fix)
+            }
+            fix.refreshSwitches()
+        }
+        refreshOptionRows()
+        if (on.any { it.requiresRestart }) Utils.promptRestart()
+        return on
+    }
 
     private fun startFix(fix: Fix, context: Context) {
         if (fix.started) return
@@ -1222,5 +1265,8 @@ class Fixes : Plugin() {
         /** Plugins (lowercase, comma separated) whose "turn the fix on" suggestion was dismissed. */
         const val SUGGEST_DISMISSED = "replaceSuggestDismissed"
         const val UNINSTALL_REPLACED = "uninstallReplacedPlugins"
+
+        /** The plugins Fixes uninstalled (lowercase, comma separated), to offer them again. */
+        const val UNINSTALLED = "uninstalledReplacedPlugins"
     }
 }

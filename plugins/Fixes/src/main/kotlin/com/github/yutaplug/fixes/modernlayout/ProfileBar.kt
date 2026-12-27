@@ -19,6 +19,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.view.ViewCompat
 import com.aliucord.Utils
 import com.aliucord.wrappers.users.globalName
 import com.discord.api.presence.ClientStatus
@@ -35,6 +36,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.fakenitro.DecorFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
+import com.github.yutaplug.fixes.statusline.StatusLineFix
 import com.lytefast.flexinput.R
 
 /**
@@ -43,8 +45,8 @@ import com.lytefast.flexinput.R
  * others become the icons after it. The way back from another tab is tapping that tab again, or a Home icon that only
  * shows there ([Shown.tapAgain]).
  *
- * What's around the card is see-through. The lists under it leave room for the bar's height by themselves. Kept in a
- * tag on [bar], so it goes with it.
+ * What's around the card is see-through. The lists under it leave room for the bar's height by themselves, and the
+ * other pages through [PagesBehind]. Kept in a tag on [bar], so it goes with it.
  */
 internal class ProfileBar private constructor(
     private val bar: TabsHostBottomNavigationView,
@@ -59,8 +61,8 @@ internal class ProfileBar private constructor(
     /** The pictures of those four. */
     private val icons: List<View>,
     private val look: Look,
-    /** Writes your activity and status in the text, or leaves it alone and returns false. */
-    private val fillLine: (SimpleDraweeSpanTextView, Presence) -> Boolean,
+    /** Writes your activity and status. */
+    private val statusLine: StatusLineFix,
     onSwipe: () -> Unit,
 ) {
     /** How the bar is drawn: with the picture inside of the card, with fully round ends, and what you wear on it. */
@@ -129,13 +131,12 @@ internal class ProfileBar private constructor(
     private val unread = TextView(context, null, 0, R.i.TabsHostBottomNavNotificationBadge)
 
     private val behind = BehindLists(bar)
-    private val fade = ListFade(bar, behind, dp(top) + dp(height) / 2)
+    private val pages = PagesBehind(bar)
+    private val fade = ListFade(bar, dp(top) + dp(height) / 2)
     private val card = FrameLayout(context)
     private val cardBack = CardBack(card, behind)
     private var selected: Any? = null
-    private val slide = SettingsSlide(bar) {
-        fade.shown = selected == NavigationTab.HOME
-    }
+    private val slide = SettingsSlide(bar) { setFade() }
 
     /** The red circles' shapes: they, and your status, have a border in the color of what's behind them. */
     private val circles = ArrayList<Pair<TextView, GradientDrawable>>()
@@ -145,6 +146,10 @@ internal class ProfileBar private constructor(
     private var decorationShown: String? = null
     private var plateShown: String? = null
     private var tagIconShown: String? = null
+
+    /** What your status line was written from: your status, and the options for its icons ([StatusLineFix.barLook]). */
+    private var presence: Presence? = null
+    private var lineLook = 0
 
     private fun dp(value: Int) = ThemeUi.dp(context, value)
 
@@ -190,7 +195,7 @@ internal class ProfileBar private constructor(
             rowPlace,
             LinearLayout.LayoutParams(width, dp(height)).apply {
                 gravity = if (wide) Gravity.START else Gravity.CENTER_HORIZONTAL
-                setMargins(if (wide) dp(SIDE) else 0, dp(top), if (wide) dp(SIDE) else 0, dp(8))
+                setMargins(if (wide) dp(SIDE) else 0, dp(top), if (wide) dp(SIDE) else 0, dp(BELOW))
             },
         )
 
@@ -397,15 +402,30 @@ internal class ProfileBar private constructor(
         if (!shown.search) search.visibility = View.GONE
         if (!shown.mentions) mentions.visibility = View.GONE
         if (shown.mentions) showUnread()
+        // Back from the settings, where its icons may have changed: Discord only sends your status when that changes.
+        if (presence != null) {
+            val now = statusLine.barLook()
+            if (now != lineLook) {
+                lineLook = now
+                writeLine()
+            }
+        }
 
         this.selected = selected
         slide.follow(selected, shown.slides)
-        // The lists stay for as long as the settings are moving over them.
-        fade.shown = selected == NavigationTab.HOME || slide.isRunning
+        setFade()
         settle()
         // The first update comes before the screen is laid out and drawn.
         if (!settled) bar.postDelayed({ if (of(bar) === this) settle() }, SETTLE)
     }
+
+    /** While the settings slide in or out, they're what's right behind the bar. */
+    private fun setFade() {
+        fade.over = pages.of(if (slide.isRunning) NavigationTab.SETTINGS else selected) ?: behind
+    }
+
+    /** After Discord has ended the page of the open tab above the bar, which is [height] tall. */
+    fun reach(tab: Any?, height: Int) = pages.reach(tab, height)
 
     /**
      * The unread mentions in servers, which is what the bell opens. Unread direct messages have their numbers in the
@@ -420,6 +440,25 @@ internal class ProfileBar private constructor(
         val text = count.toString()
         if (unread.text.toString() != text) unread.text = text
         unread.visibility = if (count > 0) View.VISIBLE else View.GONE
+    }
+
+    /**
+     * After Discord has made room under the bar for what's at the bottom of the screen, [inset] pixels. With a keyboard
+     * that lifted the bar on top of it, and in a chat showed it for a moment, as Discord then moves it away from its old
+     * height. The card stays at the bottom instead, behind the keyboard. The bar is still as tall as the keyboard, as
+     * the pages end where it starts then.
+     */
+    fun stayDown(inset: Int) {
+        // Without the keyboard. What Discord hands out doesn't tell the two apart.
+        val below = ViewCompat.getRootWindowInsets(bar)?.stableInsetBottom ?: return
+        val own = dp(top) + dp(height) + dp(BELOW)
+        val covered = inset - below - own
+        // Only the row of buttons that shows with a real keyboard wouldn't hide it: the bar goes on top of that.
+        if (covered < 0) {
+            if (bar.paddingTop != 0) bar.setPadding(bar.paddingLeft, 0, bar.paddingRight, bar.paddingBottom)
+        } else {
+            bar.setPadding(bar.paddingLeft, covered, bar.paddingRight, below)
+        }
     }
 
     /** With a see-through theme, the borders get about the color of the picture behind them. */
@@ -440,15 +479,21 @@ internal class ProfileBar private constructor(
         val user = state.a
         name.text = user.globalName?.takeIf { it.trim().isNotEmpty() } ?: user.username
         ProfileStylesFix.paintName(name, user, user.id, 0L)
-        val presence = state.b
-        if (presence == null || !fillLine(status, presence)) {
+        presence = state.b
+        lineLook = statusLine.barLook()
+        writeLine()
+        wear(BarLooks.of(user, look.allowed, !lightText), user.id)
+    }
+
+    private fun writeLine() {
+        val presence = presence
+        if (presence == null || !statusLine.fillBarLine(status, presence)) {
             PresenceUtils.setPresenceText(presence, false, status, true, false)
         }
         // Discord's text for others, to whom invisible is offline.
         if (presence?.status == ClientStatus.INVISIBLE && presence.activities.isNullOrEmpty()) {
             status.text = context.getString(Utils.getResId("status_invisible", "string"))
         }
-        wear(BarLooks.of(user, look.allowed, !lightText), user.id)
     }
 
     private fun wear(looks: BarLooks, userId: Long) {
@@ -485,6 +530,7 @@ internal class ProfileBar private constructor(
     fun undo() {
         bar.setTag(tagKey, null)
         slide.stop()
+        pages.undo()
         (decoration.parent as? ViewGroup)?.removeView(decoration)
         mentions.removeView(unread)
         holder.removeAllViews()
@@ -505,6 +551,7 @@ internal class ProfileBar private constructor(
     companion object {
         private const val LIST = 360
         private const val SIDE = 8
+        private const val BELOW = 8
         private const val AVATAR = 60
         private const val SMALL_AVATAR = 40
         private const val CARD = 56
@@ -547,7 +594,7 @@ internal class ProfileBar private constructor(
         fun make(
             bar: TabsHostBottomNavigationView,
             look: Look,
-            fillLine: (SimpleDraweeSpanTextView, Presence) -> Boolean,
+            statusLine: StatusLineFix,
             onSwipe: () -> Unit,
         ): ProfileBar? {
             if (tagKey == 0) return null
@@ -575,7 +622,7 @@ internal class ProfileBar private constructor(
                     bell,
                 ),
                 look,
-                fillLine,
+                statusLine,
                 onSwipe,
             )
             bar.setTag(tagKey, made)

@@ -1,10 +1,15 @@
 package com.github.yutaplug.fixes.modernlayout
 
 import android.content.Context
+import android.view.View
+import androidx.core.view.WindowInsetsCompat
+import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.stores.StoreStream
 import com.discord.views.user.UserAvatarPresenceView
 import com.discord.widgets.tabs.TabsHostBottomNavigationView
+import com.discord.widgets.tabs.TabsHostViewModel
+import com.discord.widgets.tabs.WidgetTabsHost
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
@@ -91,13 +96,39 @@ internal class ProfileBarFix :
             Hook { call ->
                 try {
                     val tabs = call.thisObject as TabsHostBottomNavigationView
-                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, line::fillBarLine, ::switchSides)?.also { made ->
+                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, line, ::switchSides)?.also { made ->
                         bars.removeAll { it.get() == null }
                         bars.add(WeakReference(made))
                     }
                     bar?.update(call.args[0], shown)
                 } catch (e: Throwable) {
                     logger.error("Couldn't make the profile bar", e)
+                }
+            },
+        )
+        // Around the update above: right after it, Discord sets where the open tab's page ends.
+        val tabsId = Utils.getResId("widget_tabs_host_bottom_navigation_view", "id")
+        patcher.patch(
+            WidgetTabsHost::class.java.getDeclaredMethod("updateViews", TabsHostViewModel.ViewState::class.java),
+            Hook { call ->
+                try {
+                    val tabs = (call.thisObject as WidgetTabsHost).view?.findViewById<View>(tabsId) ?: return@Hook
+                    val state = call.args[0] as TabsHostViewModel.ViewState
+                    ProfileBar.of(tabs)?.reach(state.selectedTab, state.bottomNavHeight)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't let the page go on behind the profile bar", e)
+                }
+            },
+        )
+        // Discord's listener on the tabs, which runs when the keyboard or the system's bars come and go.
+        patcher.patch(
+            Class.forName("com.discord.widgets.tabs.WidgetTabsHost\$setPanelWindowInsetsListeners\$4")
+                .getDeclaredMethod("onApplyWindowInsets", View::class.java, WindowInsetsCompat::class.java),
+            Hook { call ->
+                try {
+                    ProfileBar.of(call.args[0] as View)?.stayDown((call.args[1] as WindowInsetsCompat).systemWindowInsetBottom)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't keep the profile bar behind the keyboard", e)
                 }
             },
         )

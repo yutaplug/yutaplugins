@@ -18,7 +18,7 @@ internal class ModernChatBoxFix :
         "ModernChatBox",
         "Modern chat box",
         "The chat box is one rounded card with its buttons inside, instead of separate round buttons around it. The gift " +
-            "button is next to the emoji button, and the + stays while you type.",
+            "button is next to the emoji button, the + stays while you type, and messages go behind the chat box.",
     ) {
     private val cards = ArrayList<WeakReference<ChatBoxCard>>()
     private val inputId by lazy { Utils.getResId("main_input_container", "id") }

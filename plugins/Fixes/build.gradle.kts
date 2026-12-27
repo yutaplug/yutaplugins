@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.48"
+version = "1.2.49"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.49
+        * New in the settings' filter menu, Get replaced plugins back: lists every plugin Fixes replaces and which option replaces it, with a switch to use the plugin instead. The option in Fixes is turned off for you, and a plugin that was uninstalled is downloaded again, except for some that aren't offered anywhere anymore. "Turn all of these on" does it for all the ones you had at once
+        * Floating profile bar: it stays at the bottom, behind the keyboard, instead of rising on top of it, like when you search your settings. It also no longer shows for a moment when you open the keyboard in a chat
+        * Floating profile bar: changing the icons in the options of Activity in status lines changes your own status on the bar right away too, not only once your status or activity changes
+        * Floating profile bar: your settings, friends list and mentions go on behind it too, instead of ending above it with a dark box around the bar
+        * Profile decorations and server tag, Message apps: the Apply button and the search box at the bottom are above the phone's navigation buttons, not behind them
+        * Modern chat box: looks more like newer Discord's. Messages go behind it instead of being cut off above it (not with see-through themes), the outline is gone, the corners are a bit rounder, and the icons are smaller, with more room between those on the right. The slowmode and typing text above it lines up with its edges
+
         # 1.2.48
         * New in Backports, Profile decorations and server tag: the User Profile settings show your avatar decoration, nameplate, display name style and server tag, like on newer Discord. Tap one to pick another, or None to take it off. Decorations and nameplates have to be yours already, and display name styles need Nitro
         * New in Backports, New Add Friend page (replaces FriendCodes): add a note to a friend request, and share or copy a link that adds you as a friend. The friends list shows the notes of pending requests, the ones you got and the ones you sent. The page no longer asks for a tag, and Nearby Scan is gone, since the Google service it used was shut down

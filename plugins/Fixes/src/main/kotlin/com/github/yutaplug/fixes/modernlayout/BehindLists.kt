@@ -16,7 +16,6 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import androidx.core.graphics.ColorUtils
-import com.aliucord.Utils
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 
@@ -27,21 +26,27 @@ import com.github.yutaplug.fixes.ThemeUi
  *
  * It's read from the views around the list, whoever colored them (Discord, New themes, Themes or Themer), and only
  * while the bar is being drawn, which isn't each frame.
+ *
+ * The other tabs' pages work the same ([PagesBehind]): [side] is the page, and [list] is in it, or null for the page's
+ * own view.
  */
-internal class BehindLists(private val bar: View) {
+internal class BehindLists(
+    private val bar: View,
+    private val side: String = "panel_left",
+    private val list: String? = "widget_channels_list_container",
+) {
     private var lists: View? = null
     private val here = IntArray(2)
     private val there = IntArray(2)
     private val paint = Paint()
 
-    private fun home(name: String): View? {
-        val id = Utils.getResId(name, "id")
-        return if (id == 0) null else (bar.parent as? View)?.findViewById(id)
-    }
+    private fun side(): View? = (bar.parent as? View)?.findViewById(ThemeUi.resourceId(side, "id"))
 
     private fun lists(): View? {
         lists?.let { if (it.isAttachedToWindow) return it }
-        return home("widget_channels_list_container").also { lists = it }
+        val side = side()
+        val found = if (list == null) (side as? ViewGroup)?.getChildAt(0) else side?.findViewById(ThemeUi.resourceId(list, "id"))
+        return found.also { lists = it }
     }
 
     /** The views with a background, from the lowest one that hides what's under it to the channel list. */
@@ -180,7 +185,7 @@ internal class BehindLists(private val bar: View) {
 
     /** From where to where the side with the lists is, in [view]. False while it has no size. */
     fun edges(view: View, into: IntArray): Boolean {
-        val side = home("panel_left") ?: return false
+        val side = side() ?: return false
         if (side.width == 0) return false
         place(side, there)
         place(view, here)
@@ -201,10 +206,11 @@ internal class BehindLists(private val bar: View) {
  * The lists fade out behind the bar, like in newer Discord: nothing of them shows from [solidAt] down, the middle of
  * the card. Only over the side with the lists, as the chat can be next to it.
  */
-internal class ListFade(private val bar: View, private val behind: BehindLists, private val solidAt: Int) : Drawable() {
-    var shown = false
+internal class ListFade(private val bar: View, private val solidAt: Int) : Drawable() {
+    /** What fades out now, if anything. */
+    var over: BehindLists? = null
         set(value) {
-            if (field == value) return
+            if (field === value) return
             field = value
             invalidateSelf()
         }
@@ -212,15 +218,18 @@ internal class ListFade(private val bar: View, private val behind: BehindLists, 
     private val edges = IntArray(2)
 
     override fun draw(canvas: Canvas) {
-        if (!shown || solidAt <= 0 || behind.moves() || !behind.edges(bar, edges)) return
-        val area = Rect(Math.max(edges[0], bounds.left), bounds.top, Math.min(edges[1], bounds.right), bounds.bottom)
+        val behind = over ?: return
+        if (solidAt <= 0 || behind.moves() || !behind.edges(bar, edges)) return
+        // While the keyboard covers the bar, there's room for it above the card.
+        val top = bounds.top + bar.paddingTop
+        val area = Rect(Math.max(edges[0], bounds.left), top, Math.min(edges[1], bounds.right), bounds.bottom)
         if (area.isEmpty) return
         val color = behind.color()
-        val end = (bounds.top + solidAt).toFloat()
+        val end = (top + solidAt).toFloat()
         val paint = Paint(Paint.DITHER_FLAG)
         val full = color ?: Color.BLACK
         paint.shader =
-            LinearGradient(0f, bounds.top.toFloat(), 0f, end, full and 0xFFFFFF, full, Shader.TileMode.CLAMP)
+            LinearGradient(0f, top.toFloat(), 0f, end, full and 0xFFFFFF, full, Shader.TileMode.CLAMP)
         if (color != null) {
             canvas.drawRect(area, paint)
             return

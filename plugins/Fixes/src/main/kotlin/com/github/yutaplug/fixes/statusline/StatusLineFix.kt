@@ -171,13 +171,23 @@ internal class StatusLineFix :
     }
 
     /**
+     * Reads the options for [fillBarLine], also while this fix is off, and sums them up in a number: the bar's line has
+     * to be written again once it's another one.
+     */
+    fun barLook(): Int {
+        readOptions()
+        var look = if (hasNewStyle()) 1 else 0
+        for (words in inWords) look = look * 2 + (if (words) 1 else 0)
+        return look
+    }
+
+    /**
      * Fills in your line on the Floating profile bar, where newer Discord puts only the activity's icon in front of a
-     * custom status, without its name. The icons and words are the ones picked here, also while this fix is off.
+     * custom status, without its name. The icons and words are the ones [barLook] read last.
      * False when there's no activity to show: the line is left as it was.
      */
     fun fillBarLine(view: SimpleDraweeSpanTextView, presence: Presence): Boolean {
         val activity = PresenceUtils.INSTANCE.getPrimaryActivity(presence) ?: return false
-        if (!started) readOptions()
         val custom = PresenceUtils.INSTANCE.getCustomStatusActivity(presence)?.l()
         val hasText = custom != null && custom.trim().isNotEmpty()
         val drawable = if (hasText && !inWords[activity.p().ordinal] && shortText(activity) != null) {

@@ -24,6 +24,7 @@ import com.discord.views.segmentedcontrol.CardSegment
 import com.discord.views.segmentedcontrol.SegmentedControlContainer
 import com.github.yutaplug.fixes.logs.AppLog
 import com.github.yutaplug.fixes.logs.LogOutput
+import com.github.yutaplug.fixes.replacedplugins.ReplacedPluginsPage
 import com.lytefast.flexinput.R
 import java.util.Locale
 
@@ -358,28 +359,8 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
     private fun addReplacedPluginControls() {
         val context = requireContext()
         val red = ContextCompat.getColor(context, Utils.getResId("status_red", "color"))
-        val remove = TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
-            text = "Remove all replaced plugins"
-            setTextColor(red)
-            val icon = Utils.getResId("ic_delete_24dp", "drawable")
-            if (icon != 0) {
-                val size = ThemeUi.dp(context, 20)
-                val drawable = DrawableCompat.getDrawable(context, icon, red)
-                drawable?.setBounds(0, 0, size, size)
-                setCompoundDrawablesRelative(drawable, null, null, null)
-            }
-            val ripple = TypedValue()
-            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
-                background = context.getDrawable(ripple.resourceId)
-            }
-            isClickable = true
-            // Smaller than a full settings row: a compact line above the options.
-            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
-            minHeight = 0
-            minimumHeight = 0
-            val vertical = ThemeUi.dp(context, 8)
-            setPaddingRelative(paddingStart, vertical, paddingEnd, vertical)
-        }
+        val remove = compactRow("Remove all replaced plugins", "ic_delete_24dp", red)
+        remove.setTextColor(red)
         remove.setOnClickListener {
             val installed = plugin.installedReplaced()
             if (installed.isEmpty()) {
@@ -419,12 +400,53 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         replacedControls.addView(remove)
     }
 
+    /** The way back to the plugins Fixes replaces, from the filter menu. */
+    internal fun openReplacedPlugins() {
+        if (pageOpen) Utils.openPageWithProxy(requireContext(), ReplacedPluginsPage(plugin) { replacedPluginsChanged() })
+    }
+
+    /** Smaller than a full settings row: a compact line above the options, with [iconName] in [color]. */
+    private fun compactRow(title: String, iconName: String, color: Int): TextView {
+        val context = requireContext()
+        return TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
+            text = title
+            val icon = Utils.getResId(iconName, "drawable")
+            if (icon != 0) {
+                val size = ThemeUi.dp(context, 20)
+                val drawable = DrawableCompat.getDrawable(context, icon, color)
+                drawable?.setBounds(0, 0, size, size)
+                setCompoundDrawablesRelative(drawable, null, null, null)
+            }
+            val ripple = TypedValue()
+            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true) && ripple.resourceId != 0) {
+                background = context.getDrawable(ripple.resourceId)
+            }
+            isClickable = true
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            minHeight = 0
+            minimumHeight = 0
+            val vertical = ThemeUi.dp(context, 8)
+            setPaddingRelative(paddingStart, vertical, paddingEnd, vertical)
+        }
+    }
+
+    /** Plugins or options were turned on or off on the replaced plugins' page, which this one is still behind. */
+    private fun replacedPluginsChanged() {
+        if (!pageOpen) return
+        replacedControls.removeAllViews()
+        addReplacedPluginControls()
+        redraw()
+    }
+
     /**
      * What removing [installed] does. Disabled plugins are named apart: their options aren't turned on, and the card
      * about options that are off ([showOffSuggestion]) leaves them out too.
      */
     private fun removalText(installed: List<String>): String {
-        val text = StringBuilder("This uninstalls ${names(installed)}. To use one again, you'll have to download it again.")
+        val text = StringBuilder(
+            "This uninstalls ${names(installed)}. \"Get replaced plugins back\" in the filter menu can download most of them again, but " +
+                "some aren't offered anywhere anymore. Disable a plugin instead if you may want it back.",
+        )
         val options = plugin.optionsTakingOver().map { it.title }
         if (options.isNotEmpty()) text.append("\n\nIt also turns on ${names(options)} in Fixes, so you don't lose what the plugins did.")
         val enabled = LegacyPlugins.enabled(installed)

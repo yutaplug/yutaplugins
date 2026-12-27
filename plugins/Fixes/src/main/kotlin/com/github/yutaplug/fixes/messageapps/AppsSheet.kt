@@ -20,6 +20,7 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.utilities.images.MGImages
 import com.discord.views.SearchInputView
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.SheetFooter
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.slashcommands.CommandIndex
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -290,19 +291,11 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
     private fun attachFooter(root: View, bar: View) {
         try {
             val container = root.parent as? ViewGroup ?: return
-            val index = container.indexOfChild(root)
-            val params = root.layoutParams
-            container.removeView(root)
-            val column = LinearLayout(root.context).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(
+            val column = SheetFooter.attach(
                 root,
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f),
-            )
-            column.addView(
                 bar,
                 LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-            )
-            container.addView(column, index, params)
+            ) ?: return
             dialog?.window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             BottomSheetBehavior.from(container).state = BottomSheetBehavior.STATE_EXPANDED
             liftAboveKeyboard(column, bar)

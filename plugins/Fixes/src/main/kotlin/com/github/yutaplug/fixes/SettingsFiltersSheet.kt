@@ -42,6 +42,10 @@ internal class SettingsFiltersSheet(private val page: FixesSettings? = null) : B
         addSwitch("Uninstall replaced plugins", "Instead of disabling them when you turn on an option.", owner.uninstallsReplaced) {
             owner.uninstallsReplaced = it
         }
+        accountRow("Get replaced plugins back", "").first.setOnClickListener {
+            dismiss()
+            owner.openReplacedPlugins()
+        }
         addAskAgainRow(owner)
     }
 

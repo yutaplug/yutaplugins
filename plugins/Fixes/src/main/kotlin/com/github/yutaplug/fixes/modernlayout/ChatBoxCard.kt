@@ -15,6 +15,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 import com.aliucord.Utils
 import com.github.yutaplug.fixes.ChatBoxScroll
 import com.github.yutaplug.fixes.ThemeUi
@@ -42,8 +43,14 @@ internal class ChatBoxCard private constructor(
         private val tint: ColorStateList? = view.backgroundTintList
         private val params: ViewGroup.LayoutParams = view.layoutParams
         private val padding = intArrayOf(view.paddingLeft, view.paddingTop, view.paddingRight, view.paddingBottom)
+        private val scale = (view as? ImageView)?.scaleType
 
         fun undo() {
+            if (view is ImageView) {
+                view.scaleType = scale
+                // Silent typing sets its button's own opacity.
+                if (view.imageAlpha == DIM) view.imageAlpha = 0xFF
+            }
             view.background = background
             view.backgroundTintList = tint
             view.layoutParams = params
@@ -56,27 +63,34 @@ internal class ChatBoxCard private constructor(
     private val textSize = text.textSize
     private val clipped = bar.clipToOutline
     private val outline: ViewOutlineProvider? = bar.outlineProvider
+    private val hint: ColorStateList? = text.hintTextColors
+
+    /** Newer Discord's icons and hint are a bit darker than this version's in dark themes. */
+    private val dims = ModernColors.strong(context).let { Color.red(it) + Color.green(it) + Color.blue(it) > 3 * 127 }
 
     private fun dp(value: Int) = ThemeUi.dp(context, value)
 
     private fun dress() {
+        // Solid where it can be: messages go on behind it.
+        val shade = ModernColors.chatBox(context)
+        val chat = MessagesBehind.colorBehind(bar)
         change(bar)
         bar.background = GradientDrawable().apply {
-            setColor(ModernColors.card(context))
-            setStroke(Math.max(1, dp(1)), ModernColors.line(context))
-            cornerRadius = dp(16).toFloat()
+            setColor(if (chat == null) shade else ColorUtils.compositeColors(shade, chat))
+            cornerRadius = dp(18).toFloat()
         }
         // Discord's "no permission" message covers the whole row, in a color of its own.
         bar.outlineProvider = ViewOutlineProvider.BACKGROUND
         bar.clipToOutline = true
         bar.layoutParams = LinearLayout.LayoutParams(bar.layoutParams as LinearLayout.LayoutParams).apply {
-            setMargins(dp(16), dp(4), dp(16), dp(8))
+            setMargins(dp(SIDE), dp(MessagesBehind.GAP), dp(SIDE), dp(8))
         }
 
         change(input)
         input.background = null
-        input.setPadding(dp(2), input.paddingTop, input.paddingRight, input.paddingBottom)
+        input.setPadding(dp(3), input.paddingTop, 0, input.paddingBottom)
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
+        if (dims) hint?.let { text.setHintTextColor(it.withAlpha(Color.alpha(it.defaultColor) * DIM / 0xFF)) }
 
         val sendParams = RelativeLayout.LayoutParams(send.layoutParams as RelativeLayout.LayoutParams)
         change(send)
@@ -93,32 +107,34 @@ internal class ChatBoxCard private constructor(
 
         // The emoji button, and the dot on it, which keeps its place on the icon.
         input.findViewById<View>(Utils.getResId("expression_btn", "id"))?.let { button ->
+            val place = FrameLayout.LayoutParams(button.layoutParams as FrameLayout.LayoutParams)
             change(button)
             flat(button)
-            narrow(button)
+            button.layoutParams = small(button, place)
         }
         input.findViewById<View>(Utils.getResId("expression_btn_badge", "id"))?.let { dot ->
             val place = FrameLayout.LayoutParams(dot.layoutParams as FrameLayout.LayoutParams)
             change(dot)
-            dot.layoutParams = place.apply { rightMargin -= dp(4) }
+            dot.layoutParams = place.apply {
+                rightMargin = dp(13)
+                bottomMargin = dp(12)
+            }
         }
 
         change(gift)
         flat(gift)
-        narrow(gift)
         ChatBoxScroll.keepRight(input)
         left.removeView(gift)
         val emoji = input.findViewById<View>(Utils.getResId("expression_btn_container", "id"))
         input.addView(
             gift,
             if (emoji == null) input.childCount else input.indexOfChild(emoji),
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
-                gravity = Gravity.CENTER_VERTICAL
-            },
+            small(gift, LinearLayout.LayoutParams(0, 0).apply { gravity = Gravity.CENTER_VERTICAL }),
         )
     }
 
     private var typingLineDone = false
+    private var behind: MessagesBehind? = null
 
     /**
      * The line over the chat box ("Slowmode is enabled", who's typing) is a band in the channel list's color. In newer
@@ -129,9 +145,11 @@ internal class ChatBoxCard private constructor(
         typingLineDone = true
         val overlay = bar.rootView.findViewById<View>(Utils.getResId("widget_chat_overlay_actions", "id"))
         val line = overlay?.findViewById<View>(Utils.getResId("chat_overlay_typing", "id")) ?: return
+        change(line)
+        // Its text goes from one edge of the card to the other.
+        line.setPadding(dp(SIDE), line.paddingTop, dp(SIDE), line.paddingBottom)
         val chat = ThemeUi.color(context, "colorBackgroundPrimary", 0)
         if (chat ushr 24 != 0xFF) return
-        change(line)
         // The colors are spread evenly: the first fifth fades, which ends where the text starts.
         line.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
@@ -142,7 +160,10 @@ internal class ChatBoxCard private constructor(
     /** After each of Discord's updates, so also as you type: only does something for what changed. */
     fun update() {
         // Its own fragment, so it's only found once the chat box is on the screen with it.
-        if (!typingLineDone && bar.isAttachedToWindow) dressTypingLine()
+        if (!typingLineDone && bar.isAttachedToWindow) {
+            dressTypingLine()
+            behind = MessagesBehind.make(bar)
+        }
         // Discord swaps its buttons on the left for an arrow once you type, and only brings them back when you tap it or
         // send, not when you clear the text. Without the arrow, the gift button hides just while there is text.
         if (expand.visibility == View.VISIBLE) {
@@ -154,20 +175,30 @@ internal class ChatBoxCard private constructor(
         var i = 0
         while (i < left.childCount) {
             val button = left.getChildAt(i++)
-            if (button === expand || isChanged(button)) continue
+            if (button === expand) continue
+            if (isChanged(button)) {
+                fitIcon(button)
+                continue
+            }
             val params = LinearLayout.LayoutParams(button.layoutParams as LinearLayout.LayoutParams)
             change(button)
             flat(button)
-            button.layoutParams = params.apply { rightMargin = 0 }
+            dim(button)
+            button.layoutParams = params.apply {
+                rightMargin = 0
+                if (button === gallery) leftMargin -= dp(2)
+            }
+            fitIcon(button)
         }
         // Those inside the text field, like silent typing.
         i = 0
         while (i < input.childCount) {
             val button = input.getChildAt(i++)
             if (button !is ImageView || isChanged(button)) continue
+            val params = LinearLayout.LayoutParams(button.layoutParams as LinearLayout.LayoutParams)
             change(button)
             flat(button)
-            narrow(button)
+            button.layoutParams = small(button, params)
         }
         // Theirs where Send goes, like the microphone.
         i = 0
@@ -177,11 +208,10 @@ internal class ChatBoxCard private constructor(
             val params = RelativeLayout.LayoutParams(button.layoutParams as RelativeLayout.LayoutParams)
             change(button)
             flat(button)
-            narrow(button)
-            button.layoutParams = params.apply {
-                rightMargin = dp(12)
-                // Right after the emoji button: over the gap Discord leaves after the text field (8dp) and its padding (4dp).
-                leftMargin = -dp(12)
+            button.layoutParams = small(button, params).apply {
+                rightMargin = dp(8)
+                // Right after the emoji button: over the gap Discord leaves after the text field (8dp).
+                leftMargin = -dp(8)
             }
         }
     }
@@ -203,14 +233,41 @@ internal class ChatBoxCard private constructor(
         button.background = RippleDrawable(ColorStateList.valueOf(ModernColors.pressed(context)), null, square)
     }
 
-    /** Makes [button], with its 24dp icon, as wide as its highlight, so those next to each other touch but don't overlap. */
-    private fun narrow(button: View) {
+    /** The icon and room newer Discord gives the buttons on the right: [button]'s, and in its [params], which it returns. */
+    private fun <T : ViewGroup.LayoutParams> small(button: View, params: T): T {
+        params.width = dp(WIDTH)
+        params.height = dp(HEIGHT)
+        val sides = (params.width - dp(ICON)) / 2
+        val ends = (params.height - dp(ICON)) / 2
         button.minimumWidth = 0
-        button.setPadding(dp(4), dp(8), dp(4), dp(8))
+        button.minimumHeight = 0
+        button.setPadding(sides, ends, sides, ends)
+        (button as? ImageView)?.scaleType = ImageView.ScaleType.FIT_CENTER
+        dim(button)
+        return params
+    }
+
+    /**
+     * Makes the icon of the Activities button as big as those on the right. Discord's 20dp icons, like the compass, are
+     * drawn without the margin its 24dp ones have, so they get smaller by as much. Its icon can be changed at any time.
+     */
+    private fun fitIcon(button: View) {
+        val params = button.layoutParams
+        // The + keeps its size, and so does a button that's sized by its icon.
+        if (button === gallery || button !is ImageView || params.width <= 0 || params.height <= 0) return
+        val icon = Math.min(button.drawable?.intrinsicWidth ?: return, dp(24)) * ICON / 24
+        val sides = (params.width - icon) / 2
+        val ends = (params.height - icon) / 2
+        if (button.paddingLeft != sides || button.paddingTop != ends) button.setPadding(sides, ends, sides, ends)
+    }
+
+    private fun dim(button: View) {
+        if (dims && button is ImageView && button.imageAlpha == 0xFF) button.imageAlpha = DIM
     }
 
     fun undo() {
         bar.setTag(tagKey, null)
+        behind?.undo()
         input.removeView(gift)
         left.addView(gift, Math.min(giftPlace, left.childCount))
         for (before in befores) before.undo()
@@ -218,10 +275,22 @@ internal class ChatBoxCard private constructor(
         bar.outlineProvider = outline
         bar.clipToOutline = clipped
         text.setTextSize(TypedValue.COMPLEX_UNIT_PX, textSize)
+        if (dims && hint != null) text.setHintTextColor(hint)
     }
 
     companion object {
         private const val HIGHLIGHT = 32
+
+        /** Between the card and the screen's edges, in dp. */
+        private const val SIDE = 16
+
+        /** A button on the right and its icon, in dp. */
+        private const val WIDTH = 41
+        private const val HEIGHT = 40
+        private const val ICON = 21
+
+        /** The opacity that gives newer Discord's icon and hint colors on its dark card. */
+        private const val DIM = 0xEB
 
         /** Names a view of an unrelated screen: tags need a resource id. */
         private val tagKey by lazy { Utils.getResId("view_premium_marketing_marketing_title", "id") }

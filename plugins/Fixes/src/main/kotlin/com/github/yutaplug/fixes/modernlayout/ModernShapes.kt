@@ -24,6 +24,7 @@ import com.github.yutaplug.fixes.ThemeUi
  */
 internal object ModernColors {
     private const val CARD = 0x0B
+    private const val CHAT_BOX = 0x0C
     private const val BUTTON = 0x10
     private const val LINE = 0x10
     private const val HANDLE = 0x1B
@@ -34,6 +35,8 @@ internal object ModernColors {
     private fun faint(context: Context, alpha: Int) = (strong(context) and 0xFFFFFF) or (alpha shl 24)
 
     fun card(context: Context) = faint(context, CARD)
+
+    fun chatBox(context: Context) = faint(context, CHAT_BOX)
 
     fun button(context: Context) = faint(context, BUTTON)
 

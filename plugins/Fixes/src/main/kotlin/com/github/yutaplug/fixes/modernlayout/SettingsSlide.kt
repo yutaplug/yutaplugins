@@ -6,7 +6,6 @@ import android.animation.ValueAnimator
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.view.ViewGroup
-import android.widget.FrameLayout
 import androidx.interpolator.view.animation.LinearOutSlowInInterpolator
 import com.aliucord.Utils
 import com.discord.utilities.accessibility.AccessibilityUtils
@@ -65,30 +64,18 @@ internal class SettingsSlide(private val bar: View, private val onEnd: () -> Uni
         return back is ColorDrawable && back.color ushr 24 == 0xFF
     }
 
-    private inner class Move(private val settings: View, private val other: View, private val opens: Boolean) {
+    private inner class Move(private val settings: View, other: View, private val opens: Boolean) {
         /** With a see-through theme, two pages over each other can't be read: the settings fade too, on their own. */
         private val covers = covers(settings)
 
         /** The page Discord has hidden already. */
         val kept: View? = if (!opens) settings else if (covers) other else null
 
-        private val host = page("nav_host") as? ViewGroup
-        private val around = host?.parent as? ViewGroup
-        private val clips = booleanArrayOf(host?.clipChildren != false, around?.clipChildren != false)
-        private val height = (around ?: settings).height.toFloat()
+        private val height = (bar.parent as? View ?: settings).height.toFloat()
         private val animator = ValueAnimator.ofFloat(0f, 1f)
 
         fun start() {
             kept?.visibility = View.VISIBLE
-            val params = other.layoutParams
-            if (kept === other && other === pageOf(NavigationTab.HOME) && params is FrameLayout.LayoutParams) {
-                // Only the lists go on behind the bar: every other page ends above it. This keeps them as tall as they
-                // were while the settings are over them, so they stay put.
-                params.bottomMargin = -bar.height
-                other.layoutParams = params
-                host?.clipChildren = false
-                around?.clipChildren = false
-            }
             put(0f)
             animator.duration = DURATION
             animator.interpolator = LinearOutSlowInInterpolator()
@@ -112,14 +99,6 @@ internal class SettingsSlide(private val bar: View, private val onEnd: () -> Uni
             settings.translationY = 0f
             settings.alpha = 1f
             if (kept != null && kept !== pageOf(last)) kept.visibility = View.GONE
-            (other.layoutParams as? FrameLayout.LayoutParams)?.let {
-                if (it.bottomMargin < 0) {
-                    it.bottomMargin = 0
-                    other.layoutParams = it
-                    host?.clipChildren = clips[0]
-                    around?.clipChildren = clips[1]
-                }
-            }
             onEnd()
         }
     }

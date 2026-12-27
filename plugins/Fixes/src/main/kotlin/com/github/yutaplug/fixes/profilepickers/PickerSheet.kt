@@ -4,12 +4,12 @@ import android.app.Activity
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
-import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.widgets.BottomSheet
+import com.github.yutaplug.fixes.SheetFooter
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.updater.UpdaterUi
 import com.google.android.material.bottomsheet.BottomSheetBehavior
@@ -65,16 +65,9 @@ internal abstract class PickerSheet : BottomSheet() {
         canApply(false)
         root.post {
             if (!open) return@post
-            val container = root.parent as? ViewGroup ?: return@post
-            val index = container.indexOfChild(root)
-            val params = root.layoutParams
-            container.removeView(root)
-            val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-            column.addView(root, LinearLayout.LayoutParams(PickerViews.MATCH, PickerViews.WRAP, 1f))
             val side = ThemeUi.dp(context, 16)
             val place = LinearLayout.LayoutParams(PickerViews.MATCH, ThemeUi.dp(context, 48)).apply { setMargins(side, side / 2, side, side) }
-            column.addView(button, place)
-            container.addView(column, index, params)
+            SheetFooter.attach(root, button, place)
         }
     }
 
