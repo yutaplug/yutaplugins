@@ -28,18 +28,24 @@ internal object ReleaseDates {
     private val looked: MutableSet<String> = java.util.Collections.newSetFromMap(ConcurrentHashMap())
     private val lock = Any()
 
-    /** [changelog] with each version header's release date. Does network requests; call it off the main thread. */
-    fun dated(pluginName: String, changelog: String?): String? {
+    /** One per plugin, so a changelog opened again while its dates are being looked up waits for them too. */
+    private val lookups = ConcurrentHashMap<String, Any>()
+
+    /**
+     * [changelog] with each version header's release date. With [online], unknown ones are looked up first: that does
+     * network requests, so call it off the main thread.
+     */
+    fun dated(pluginName: String, changelog: String?, online: Boolean): String? {
         if (changelog == null || changelog.trim().isEmpty()) return changelog
         val versions = NEWLINE.split(changelog).mapNotNull { line ->
             HEADER.matcher(line).takeIf { it.matches() }?.group(2)
         }
         if (versions.isEmpty()) return changelog
         val dates = try {
-            dates(pluginName, versions)
+            if (online) dates(pluginName, versions) else load(pluginName)
         } catch (e: Throwable) {
             Updater.logger.warn("Could not get the release dates of $pluginName: ${e.message}")
-            return changelog
+            load(pluginName)
         }
         if (dates.isEmpty()) return changelog
         return NEWLINE.split(changelog).joinToString("\n") { line ->
@@ -49,10 +55,10 @@ internal object ReleaseDates {
         }
     }
 
-    /** [version]'s release date, formatted, or null if unknown. Does network requests; call it off the main thread. */
-    fun dateOf(pluginName: String, version: String): String? = try {
+    /** [version]'s release date, formatted, or null if unknown. [online] is as in [dated]. */
+    fun dateOf(pluginName: String, version: String, online: Boolean): String? = try {
         val clean = version.trim().removePrefix("v")
-        dates(pluginName, listOf(clean))[clean]?.let { format(it) }
+        (if (online) dates(pluginName, listOf(clean)) else load(pluginName))[clean]?.let { format(it) }
     } catch (e: Throwable) {
         Updater.logger.warn("Could not get the release date of $pluginName $version: ${e.message}")
         null
@@ -60,15 +66,18 @@ internal object ReleaseDates {
 
     /** The release date of each of [versions] that could be found. */
     private fun dates(pluginName: String, versions: List<String>): Map<String, Long> {
-        val cached = load(pluginName)
-        // The newest version is the one most likely missing; older ones without a date stay that way.
-        if (versions.all { it in cached } || !looked.add(pluginName)) return cached
-        val found = fetch(pluginName) ?: return cached
-        if (found.isEmpty()) return cached
-        synchronized(lock) {
-            val all = load(pluginName) + found
-            save(pluginName, all)
-            return all
+        val mine = Any()
+        synchronized(lookups.putIfAbsent(pluginName, mine) ?: mine) {
+            val cached = load(pluginName)
+            // The newest version is the one most likely missing; older ones without a date stay that way.
+            if (versions.all { it in cached } || !looked.add(pluginName)) return cached
+            val found = fetch(pluginName) ?: return cached
+            if (found.isEmpty()) return cached
+            synchronized(lock) {
+                val all = load(pluginName) + found
+                save(pluginName, all)
+                return all
+            }
         }
     }
 
@@ -76,8 +85,6 @@ internal object ReleaseDates {
         val plugin = PluginManager.plugins[pluginName] ?: return null
         val updaterUrl = plugin.manifest.updateUrl?.trim()?.takeIf { it.isNotEmpty() } ?: return null
         val updaterFile = GitHubFiles.parse(updaterUrl) ?: return null
-        // The first lookup reads many commits, so the changelog can take a moment to open.
-        Utils.mainThread.post { Utils.showToast("Loading release dates…") }
         val entryName = plugin.manifest.name ?: plugin.name
         val files = GitHubFiles(Updater.logger)
 

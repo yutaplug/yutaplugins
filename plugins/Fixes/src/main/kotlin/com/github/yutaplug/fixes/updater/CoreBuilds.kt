@@ -1,6 +1,8 @@
 package com.github.yutaplug.fixes.updater
 
+import android.os.SystemClock
 import com.aliucord.Logger
+import com.aliucord.Utils
 import java.text.ParseException
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -30,12 +32,50 @@ internal object CoreBuilds {
         false
     }
 
+    /** The documentation site's page as last loaded, so the changelog opens without waiting for it. */
+    @Volatile
+    private var page: String? = null
+    private var pageLoadedAt = 0L
+
+    private const val PAGE_AGE_MS = 10 * 60_000L
+
+    /** Loads the changelog's page unless that was done recently. Does network requests; call it off the main thread. */
+    @Synchronized
+    private fun loadPage(logger: Logger): String {
+        val now = SystemClock.elapsedRealtime()
+        page?.let { if (now - pageLoadedAt < PAGE_AGE_MS) return it }
+        return try {
+            GitHubFiles(logger).text(CHANGELOG_SOURCE).also {
+                page = it
+                pageLoadedAt = now
+            }
+        } catch (e: Throwable) {
+            page ?: throw e
+        }
+    }
+
+    /** Gets the changelog ready where a button for it is shown. */
+    fun prepareChangelog(logger: Logger) = Utils.threadPool.execute {
+        try {
+            loadPage(logger)
+        } catch (e: Throwable) {
+            logger.warn("Could not load Aliucord's changelog: ${e.message}")
+        }
+    }
+
+    /** [changelog] from the page that's already here, or null if there's none yet. */
+    fun knownChangelog(from: String?, to: String): String? = try {
+        page?.let { buildChangelog(from, to, it) }
+    } catch (_: Throwable) {
+        null
+    }
+
     /**
      * Aliucord's changes after [from] up to [to] (every version up to [to] if [from] is null), from the
      * `# Changelog` section of the documentation site, with a warning if [to] isn't listed there yet.
      */
     fun changelog(from: String?, to: String, logger: Logger): String = try {
-        buildChangelog(from, to, GitHubFiles(logger).text(CHANGELOG_SOURCE))
+        buildChangelog(from, to, loadPage(logger))
     } catch (e: Throwable) {
         logger.warn("Could not load Aliucord's changelog: ${e.message}")
         "# Aliucord $to\n* Couldn't load the changelog. Tap the icon below to open it in your browser."

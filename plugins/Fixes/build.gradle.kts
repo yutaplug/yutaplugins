@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.47"
+version = "1.2.48"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,12 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.48
+        * New in Backports, Profile decorations and server tag: the User Profile settings show your avatar decoration, nameplate, display name style and server tag, like on newer Discord. Tap one to pick another, or None to take it off. Decorations and nameplates have to be yours already, and display name styles need Nitro
+        * New in Backports, New Add Friend page (replaces FriendCodes): add a note to a friend request, and share or copy a link that adds you as a friend. The friends list shows the notes of pending requests, the ones you got and the ones you sent. The page no longer asks for a tag, and Nearby Scan is gone, since the Google service it used was shut down
+        * Captchas: closing the captcha Discord asks for (when changing your display name or username, for example) no longer leaves the page stuck saving. When Discord refuses the answer, you get a second captcha instead of an error
+        * Changelogs open right away, also long ones like Fixes' and ones opened from the plugin list. In the updater, release dates that still have to be loaded are added while you read
+
         # 1.2.47
         * New in Essential, Safe login: Discord now cancels a token when another app than the one it was made for uses it, like one copied from a browser, which can log you out on all your devices. Fixes warns you before you log in with a token, and adds "Log in with QR code" to the login screen: scan the code with the official Discord app, or open it in the one on the same phone, and approve the login there
         * New in Essential, Typed text when editing: editing a message no longer deletes what you were typing. It's back in the chat box once you send or cancel the edit

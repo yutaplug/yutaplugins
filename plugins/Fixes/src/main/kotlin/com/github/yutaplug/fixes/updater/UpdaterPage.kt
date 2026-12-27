@@ -18,6 +18,7 @@ import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.ChangelogUtils
 import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.AppRestart
+import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.github.yutaplug.fixes.updater.UpdaterUi.Kind
 import com.lytefast.flexinput.R
 
@@ -48,6 +49,7 @@ class UpdaterPage : SettingsPage() {
         Updater.removeListener(listener)
         Updater.addListener(listener)
         render()
+        CoreBuilds.prepareChangelog(Updater.logger)
         // Check when opened, unless a check just ran (e.g. at startup).
         if (!Updater.checking && System.currentTimeMillis() - (Updater.result?.time ?: 0L) > 60_000L) Updater.check()
     }
@@ -489,17 +491,15 @@ class UpdaterPage : SettingsPage() {
         } else {
             arrayOf(ChangelogUtils.FooterAction(R.e.ic_account_github_white_24dp, github))
         }
-        // Looking up the versions' release dates can take a moment the first time.
-        Utils.threadPool.execute {
-            val body = ReleaseDates.dated(name, changelog)?.takeIf { it.trim().isNotEmpty() }
+        try {
+            val body = ReleaseDates.dated(name, changelog, false)?.takeIf { it.trim().isNotEmpty() }
                 ?: "* No changelog was published for this version."
-            Utils.mainThread.post {
-                try {
-                    ChangelogUtils.show(context, title, media, body, *footer)
-                } catch (e: Throwable) {
-                    Updater.logger.error("Could not show the changelog", e)
-                }
+            // Looking up the versions' release dates can take a moment the first time, so they're filled in later.
+            ChangelogScreen.open(context, title, media, body, footer) {
+                ReleaseDates.dated(name, changelog, true)?.takeIf { it.trim().isNotEmpty() }
             }
+        } catch (e: Throwable) {
+            Updater.logger.error("Could not show the changelog", e)
         }
     }
 

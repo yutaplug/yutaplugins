@@ -14,6 +14,7 @@ import com.aliucord.utils.ChangelogUtils
 import com.github.yutaplug.fixes.AppRestart
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.RestartBar
+import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.lytefast.flexinput.R
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
@@ -303,48 +304,55 @@ internal object Updater {
         else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
     }
 
-    /** Opens the changelog for the given updates: one plugin's own, or all of them together. */
+    /**
+     * Opens the changelog for the given updates: one plugin's own, or all of them together. It opens with what's known
+     * already, and release dates (or Aliucord's changelog) that have to be loaded are filled in once they're there.
+     */
     fun showChangelog(context: Context, updates: List<Installed>) {
         if (updates.isEmpty()) return
-        Utils.threadPool.execute {
-            val single = updates.size == 1
-            val body = StringBuilder()
-            var media: String? = null
-            for (update in updates) {
-                val text = if (update.isCore) {
-                    // On its own, the whole changelog; among other updates, only what this one changed.
-                    CoreBuilds.changelog(update.from.takeIf { !single && it.isNotEmpty() }, update.to, logger)
-                } else {
-                    update.changelog ?: "* No changelog was published for this version."
-                }
-                if (single) {
-                    body.append(if (update.isCore) text else ReleaseDates.dated(update.name, text) ?: text)
-                    media = update.media
-                } else {
-                    body.append("# ").append(update.name).append(' ').append(update.to)
-                    val date = if (update.isCore) CoreBuilds.dateIn(text, update.to) else ReleaseDates.dateOf(update.name, update.to)
-                    date?.let { body.append(" · ").append(it) }
-                    body.append('\n')
-                    body.append(bulletsOnly(text)).append("\n\n")
-                }
+        val only = updates.singleOrNull()
+        val title = if (only != null) "${only.name} ${only.to}" else "What's new"
+        val footer = when {
+            only == null -> emptyArray()
+            // Aliucord's changelog lives on the documentation site, not on GitHub.
+            only.isCore -> arrayOf(ChangelogUtils.FooterAction(R.e.ic_open_in_new_white_24dp, CoreBuilds.CHANGELOG_URL))
+            else -> repoUrl(only.repo)?.let { arrayOf(ChangelogUtils.FooterAction(R.e.ic_account_github_white_24dp, it)) }
+                ?: emptyArray()
+        }
+        try {
+            ChangelogScreen.open(context, title, only?.media, changelogOf(updates, false), footer) { changelogOf(updates, true) }
+        } catch (e: Throwable) {
+            logger.error("Could not show the changelog", e)
+        }
+    }
+
+    /** The changelog of [updates]. With [online] it does network requests; call it off the main thread then. */
+    private fun changelogOf(updates: List<Installed>, online: Boolean): String {
+        val single = updates.size == 1
+        val body = StringBuilder()
+        for (update in updates) {
+            val text = if (update.isCore) {
+                // On its own, the whole changelog; among other updates, only what this one changed.
+                val from = update.from.takeIf { !single && it.isNotEmpty() }
+                if (online) CoreBuilds.changelog(from, update.to, logger) else CoreBuilds.knownChangelog(from, update.to) ?: "Loading…"
+            } else {
+                update.changelog ?: "* No changelog was published for this version."
             }
-            val title = if (single) "${updates[0].name} ${updates[0].to}" else "What's new"
-            val only = updates.singleOrNull()
-            val footer = when {
-                only == null -> emptyArray()
-                // Aliucord's changelog lives on the documentation site, not on GitHub.
-                only.isCore -> arrayOf(ChangelogUtils.FooterAction(R.e.ic_open_in_new_white_24dp, CoreBuilds.CHANGELOG_URL))
-                else -> repoUrl(only.repo)?.let { arrayOf(ChangelogUtils.FooterAction(R.e.ic_account_github_white_24dp, it)) }
-                    ?: emptyArray()
-            }
-            Utils.mainThread.post {
-                try {
-                    ChangelogUtils.show(context, title, media, body.toString().trim(), *footer)
-                } catch (e: Throwable) {
-                    logger.error("Could not show the changelog", e)
+            if (single) {
+                body.append(if (update.isCore) text else ReleaseDates.dated(update.name, text, online) ?: text)
+            } else {
+                body.append("# ").append(update.name).append(' ').append(update.to)
+                val date = if (update.isCore) {
+                    CoreBuilds.dateIn(text, update.to)
+                } else {
+                    ReleaseDates.dateOf(update.name, update.to, online)
                 }
+                date?.let { body.append(" · ").append(it) }
+                body.append('\n')
+                body.append(bulletsOnly(text)).append("\n\n")
             }
         }
+        return body.toString().trim()
     }
 
     fun repoUrl(repo: String?): String? = if (repo != null && repo.contains('/') && !repo.contains(' ')) {
@@ -382,6 +390,7 @@ internal object Updater {
             plugins.size <= 3 -> "Successfully updated ${names(plugins.map { "${it.name} ${it.to}" })}"
             else -> "Successfully updated ${plugins.size} plugins"
         }
+        if (core != null) CoreBuilds.prepareChangelog(logger)
         if (setting(UPDATED_POPUP, true)) {
             UpdatePopups.show(message, "Tap to see what's new.") { showChangelog(it.context, updated) }
         }

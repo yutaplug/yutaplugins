@@ -168,6 +168,11 @@ internal object NameLooks {
     fun rolesOf(guildId: Long, userId: Long): List<Long>? =
         StoreStream.getGuilds().members[guildId]?.get(userId)?.roles
 
+    /** Drops the style kept from someone's profile, once they took it off. */
+    fun forgetProfile(userId: Long) {
+        fromProfiles.remove(userId)
+    }
+
     fun clear() {
         made.clear()
         fromProfiles.clear()

@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes
 
 import android.app.Activity
+import android.util.Base64
 import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
@@ -12,10 +13,14 @@ import org.json.JSONObject
 /**
  * Discord API requests that may be answered with a captcha challenge (profile changes, for example). The challenge
  * is solved with Discord's own hCaptcha screen ([CaptchaHelper]) and the request is sent once more with the answer.
+ * The first answer always tells older clients to update the app; it's no error, only Discord asking for the captcha.
  */
 internal object CaptchaRequests {
     /** Discord answered with a captcha challenge instead of doing the request. */
     class Challenged(val challenge: JSONObject) : Exception("Captcha required")
+
+    /** Discord refused the request. [code] is its own error code (0 without one), and the message what it says. */
+    private class Refused(val code: Int, message: String) : Exception(message)
 
     /** How one attempt went: the response, an error message, or a challenge to solve. */
     private class Outcome(val response: String? = null, val error: String? = null, val challenge: JSONObject? = null)
@@ -23,9 +28,14 @@ internal object CaptchaRequests {
     /** A solved challenge, sent along with the retried request. */
     class Solution(val key: String, val rqtoken: String?, val sessionId: String?)
 
+    /** How many captchas one request may take. Discord can refuse a right answer that looks like a bot's, and ask again. */
+    private const val MAX_CAPTCHAS = 2
+
     /**
-     * Sends [body] to [path] in the background, solving a captcha if Discord asks for one (once: a second challenge
-     * means the answer was refused). [done] runs on the main thread with the response text, or with an error message.
+     * Sends [body] to [path] in the background, solving a captcha if Discord asks for one, and one more if it refuses
+     * the answer. [done] runs on the main thread, once, with the response text or with an error message.
+     * [location] is where in the app it's sent from, which Discord wants with some requests. [explainCode] can give
+     * a better text for one of Discord's error codes than Discord's own message, in the background.
      */
     fun send(
         activity: () -> Activity?,
@@ -33,18 +43,22 @@ internal object CaptchaRequests {
         path: String,
         method: String,
         body: JSONObject,
+        location: String? = null,
+        explainCode: ((code: Int) -> String?)? = null,
         done: (response: String?, error: String?) -> Unit,
     ) {
-        fun attempt(solution: Solution?) {
+        fun attempt(solution: Solution?, solved: Int) {
             Utils.threadPool.execute {
                 val outcome = try {
-                    Outcome(response = request(path, method, JSONObject(body.toString()), solution, logger))
+                    Outcome(response = request(path, method, body, location, solution, logger))
                 } catch (e: Challenged) {
-                    if (solution == null) {
+                    if (solved < MAX_CAPTCHAS) {
                         Outcome(challenge = e.challenge)
                     } else {
                         Outcome(error = "Discord didn't accept the captcha. Try again later.")
                     }
+                } catch (e: Refused) {
+                    Outcome(error = explainCode?.invoke(e.code) ?: e.message)
                 } catch (e: Throwable) {
                     logger.error("$method $path failed", e)
                     Outcome(error = e.message ?: "Something went wrong.")
@@ -61,12 +75,12 @@ internal object CaptchaRequests {
                         return@post
                     }
                     solve(host, challenge, logger) { answer ->
-                        if (answer == null) done(null, "The captcha wasn't completed.") else attempt(answer)
+                        if (answer == null) done(null, "The captcha wasn't completed.") else attempt(answer, solved + 1)
                     }
                 }
             }
         }
-        attempt(null)
+        attempt(null, 0)
     }
 
     /** Shows Discord's captcha for [challenge]; [then] gets the answer, or null if it was closed or failed. */
@@ -81,12 +95,32 @@ internal object CaptchaRequests {
                 activity,
                 challenge.optString("captcha_rqdata").takeIf { it.isNotEmpty() },
             )
+            // Main thread only, like the posts below.
+            var finished = false
             CaptchaHelper.INSTANCE.tryShowCaptcha(request).subscribe(
                 RxUtils.createActionSubscriber(
-                    { key: String -> Utils.mainThread.post { then(Solution(key, rqtoken, session)) } },
+                    { key: String ->
+                        Utils.mainThread.post {
+                            finished = true
+                            logger.info("Captcha solved")
+                            then(Solution(key, rqtoken, session))
+                        }
+                    },
                     { error: Throwable ->
-                        logger.warn("Captcha not solved: ${error.message}")
-                        Utils.mainThread.post { then(null) }
+                        Utils.mainThread.post {
+                            finished = true
+                            logger.warn("Captcha not solved: $error")
+                            then(null)
+                        }
+                    },
+                    {
+                        // Closing the captcha completes it without an answer or an error.
+                        Utils.mainThread.post {
+                            if (!finished) {
+                                logger.info("Captcha closed")
+                                then(null)
+                            }
+                        }
                     },
                 ),
             )
@@ -97,13 +131,20 @@ internal object CaptchaRequests {
     }
 
     /** One blocking request. Throws [Challenged] for a captcha, or an exception with Discord's error message. */
-    private fun request(path: String, method: String, body: JSONObject, solution: Solution?, logger: Logger): String {
-        if (solution != null) {
-            body.put("captcha_key", solution.key)
-            solution.rqtoken?.let { body.put("captcha_rqtoken", it) }
-        }
+    private fun request(
+        path: String,
+        method: String,
+        body: JSONObject,
+        location: String?,
+        solution: Solution?,
+        logger: Logger,
+    ): String {
         Http.Request.newDiscordRNRequest(path, method).use { request ->
             request.setRequestTimeout(20_000).setHeader("Content-Type", "application/json")
+            if (location != null) {
+                val properties = JSONObject().put("location", location).toString().toByteArray(Charsets.UTF_8)
+                request.setHeader("X-Context-Properties", Base64.encodeToString(properties, Base64.NO_WRAP))
+            }
             if (solution != null) {
                 request.setHeader("X-Captcha-Key", solution.key)
                 solution.rqtoken?.let { request.setHeader("X-Captcha-Rqtoken", it) }
@@ -117,14 +158,21 @@ internal object CaptchaRequests {
                 } catch (_: Throwable) {
                     null
                 }
-                logger.warn("$method $path: HTTP ${response.statusCode} $raw")
                 val json = try {
                     JSONObject(raw ?: "")
                 } catch (_: Throwable) {
                     null
                 }
-                if (json != null && json.optString("captcha_sitekey").isNotEmpty()) throw Challenged(json)
-                throw IllegalStateException(json?.let { explain(it) } ?: "Discord refused it (HTTP ${response.statusCode}).")
+                if (json != null && json.optString("captcha_sitekey").isNotEmpty()) {
+                    val what = if (solution == null) "Discord asks for a captcha" else "Discord refused the captcha's answer"
+                    logger.info("$method $path: $what ${json.optJSONArray("captcha_key") ?: ""}")
+                    throw Challenged(json)
+                }
+                logger.warn("$method $path: HTTP ${response.statusCode} $raw")
+                throw Refused(
+                    json?.optInt("code") ?: 0,
+                    json?.let { explain(it) } ?: "Discord refused it (HTTP ${response.statusCode}).",
+                )
             }
         }
     }

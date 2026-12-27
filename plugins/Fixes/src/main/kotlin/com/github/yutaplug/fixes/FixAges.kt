@@ -249,6 +249,8 @@ internal object FixAges {
         listOf("FixBluetoothAudioQuality", "PostMenu", "ServerIconQuality"),
         // 1.2.47
         listOf("SafeLogin", "EditDraft"),
+        // 1.2.48
+        listOf("ProfilePickers", "FriendCodes"),
     )
 
     private val places = HashMap<String, Int>().apply {

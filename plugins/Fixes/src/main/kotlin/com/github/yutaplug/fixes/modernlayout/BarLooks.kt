@@ -62,7 +62,8 @@ internal class BarLooks private constructor(
             )
         }
 
-        private fun read(from: Any?, name: String): Any? {
+        /** One of those fields, by its getter or by itself; null when [from] doesn't have it. */
+        fun read(from: Any?, name: String): Any? {
             val type = (from ?: return null).javaClass
             return try {
                 type.getMethod("get" + name.substring(0, 1).uppercase() + name.substring(1)).invoke(from)
@@ -76,7 +77,7 @@ internal class BarLooks private constructor(
         }
 
         /** Discord's nameplate palettes (docs.discord.food, Nameplate Palette). */
-        private fun colorOf(palette: String?, light: Boolean): Int {
+        fun colorOf(palette: String?, light: Boolean): Int {
             val color = when (palette) {
                 "crimson" -> if (light) 0xE7040F else 0x900007
                 "berry" -> if (light) 0xB11FCF else 0x893A99

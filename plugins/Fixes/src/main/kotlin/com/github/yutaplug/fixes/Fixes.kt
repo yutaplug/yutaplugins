@@ -11,10 +11,12 @@ import com.aliucord.entities.Plugin
 import java.util.Locale
 import com.github.yutaplug.fixes.devicestatus.DeviceStatusFix
 import com.github.yutaplug.fixes.activities.ActivitiesFix
+import com.github.yutaplug.fixes.addfriend.AddFriendFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
+import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.github.yutaplug.fixes.christmas.ChristmasFix
 import com.github.yutaplug.fixes.compactmessages.CompactMessagesFix
 import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
@@ -119,6 +121,7 @@ import com.github.yutaplug.fixes.markdown.MarkdownLook
 import com.github.yutaplug.fixes.membersince.MemberSinceFix
 import com.github.yutaplug.fixes.profileboard.ProfileBoardFix
 import com.github.yutaplug.fixes.profileimages.ProfileImagesFix
+import com.github.yutaplug.fixes.profilepickers.ProfilePickersFix
 import com.github.yutaplug.fixes.markdown.ModernMarkdown
 import com.github.yutaplug.fixes.mediapermission.MediaPermissionFix
 import com.github.yutaplug.fixes.mediadim.MediaDimFix
@@ -411,8 +414,10 @@ class Fixes : Plugin() {
         DmPinsFix(),
         FavoriteChannelsFix(),
         FriendNicknamesFix(),
+        AddFriendFix(),
         AccountSwitcherFix(),
         DisplayNamePronounsFix(),
+        ProfilePickersFix(),
         VoiceMessagesFix(),
         DevicesFix(),
         SkinTonesFix(),
@@ -607,6 +612,7 @@ class Fixes : Plugin() {
         ImageLoadLog.patch(patcher)
         HomeScreenLog.start(patcher)
         GuildListDrag.patch(patcher)
+        ChangelogScreen.patch(patcher)
         for (fix in fixes) if (fix is MenuFix) fix.watchRows(patcher)
         RestartBar.patch(patcher)
         followConflicts()
