@@ -2,8 +2,16 @@ package com.github.yutaplug.fixes.markdown
 
 import android.content.Context
 import android.text.SpannableStringBuilder
+import android.view.View
 import android.widget.TextView
+import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.api.activity.Activity
+import com.discord.models.presence.Presence
+import com.discord.utilities.presence.PresenceUtils
+import com.discord.widgets.user.profile.UserProfileHeaderView
+import com.discord.widgets.user.profile.UserStatusPresenceCustomView
+import com.github.yutaplug.fixes.ThemeUi
 import com.discord.api.message.embed.EmbedType
 import com.discord.utilities.view.text.LinkifiedTextView
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
@@ -51,6 +59,9 @@ internal class ModernMarkdown :
     /** The text views showing Markdown, so new sizes and colors and loaded game mentions show at once. */
     private val views = WeakHashMap<TextView, Boolean>()
 
+    /** The status sheet's line with your own status, a plain text view, while it has a game mention. */
+    private val ownStatuses = WeakHashMap<TextView, Boolean>()
+
     private val chatTextBuilder by lazy {
         ChatTextView::class.java.getDeclaredField("mDraweeStringBuilder").apply { isAccessible = true }
     }
@@ -89,9 +100,11 @@ internal class ModernMarkdown :
         patchMaskedLinks(markdown)
         patchCodeColors()
         patchTextViews(mentions)
+        patchStatuses(mentions)
     }
 
     override fun stop(context: Context) {
+        ownStatuses.clear()
         games?.stop()
         games = null
         GameSheet.fixResources = null
@@ -231,6 +244,55 @@ internal class ModernMarkdown :
     }
 
     /**
+     * Game mentions in custom statuses. The two methods that make a status' text cover every list and the profiles, also
+     * for the fixes that draw statuses themselves; the text is then set through a view watched by [patchTextViews].
+     */
+    private fun patchStatuses(mentions: GameMentions) {
+        val boolean = java.lang.Boolean.TYPE
+        val makers = arrayOf(
+            PresenceUtils::class.java.getDeclaredMethod(
+                "getStatusDraweeSpanStringBuilder",
+                Context::class.java,
+                Presence::class.java,
+                boolean,
+                boolean,
+                boolean,
+                boolean,
+            ),
+            UserProfileHeaderView::class.java
+                .getDeclaredMethod("getCustomStatusDraweeSpanStringBuilder", Activity::class.java, boolean),
+        )
+        for (maker in makers) {
+            patcher.patch(
+                maker,
+                Hook { call ->
+                    val text = call.result as? DraweeSpanStringBuilder ?: return@Hook
+                    try {
+                        mentions.showIn(text)
+                    } catch (e: Throwable) {
+                        logger.error("Could not show a status' game mentions", e)
+                    }
+                },
+            )
+        }
+        patcher.patch(
+            UserStatusPresenceCustomView::class.java
+                .getDeclaredMethod("updateViewState", UserStatusPresenceCustomView.ViewState::class.java),
+            Hook { call ->
+                val line = (call.thisObject as View)
+                    .findViewById<TextView>(ThemeUi.resourceId("user_status_presence_custom_text", "id")) ?: return@Hook
+                val text = SpannableStringBuilder(line.text ?: "")
+                if (mentions.showIn(text)) {
+                    line.text = text
+                    ownStatuses[line] = true
+                } else {
+                    ownStatuses.remove(line)
+                }
+            },
+        )
+    }
+
+    /**
      * Sets each watched view's text again: that measures it anew (for new sizes and colors), keeps which spoilers are
      * open, and fills in game mentions that loaded.
      */
@@ -248,6 +310,10 @@ internal class ModernMarkdown :
                 is FrescoTextView -> view.setDraweeSpanStringBuilder(text)
                 is ChatTextView -> view.setDraweeSpanStringBuilder(text)
             }
+        }
+        for (line in ArrayList(ownStatuses.keys)) {
+            val text = SpannableStringBuilder(line.text)
+            if (mentions?.fill(text) == true) line.text = text
         }
     }
 }

@@ -106,14 +106,19 @@ internal class OverlayMenu(private val patcher: FixPatcher, private val logger: 
 
     private fun text(view: View, name: String) = view.context.getString(ThemeUi.resourceId(name, "string"))
 
-    /** A button like Discord's own, which move closer together so that five fit. */
+    /**
+     * A button like Discord's own, which move closer together so that five fit. In landscape they're in a column as tall
+     * as the menu next to it, about 155dp: with Discord's 16dp above and below each, nothing was left for the icons.
+     */
     private fun addAfter(before: ImageView, name: String): ImageView {
         val row = before.parent as LinearLayout
-        val side = ThemeUi.dp(row.context, 12)
-        for (i in 0 until row.childCount) row.getChildAt(i).let { it.setPadding(side, it.paddingTop, side, it.paddingBottom) }
+        val column = row.orientation == LinearLayout.VERTICAL
+        val side = ThemeUi.dp(row.context, if (column) 16 else 12)
+        val end = ThemeUi.dp(row.context, if (column) 3 else 16)
+        for (i in 0 until row.childCount) row.getChildAt(i).setPadding(side, end, side, end)
         val button = ImageView(row.context)
         button.tag = name
-        button.setPadding(side, before.paddingTop, side, before.paddingBottom)
+        button.setPadding(side, end, side, end)
         button.background = before.background?.constantState?.newDrawable(row.resources)?.mutate()
         val size = before.layoutParams as LinearLayout.LayoutParams
         row.addView(button, row.indexOfChild(before) + 1, LinearLayout.LayoutParams(size.width, size.height, size.weight))

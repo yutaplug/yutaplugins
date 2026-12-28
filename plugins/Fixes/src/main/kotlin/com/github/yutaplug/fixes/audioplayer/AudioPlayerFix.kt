@@ -109,6 +109,13 @@ internal class AudioPlayerFix :
         false,
     )
 
+    private val circleOption = FixOption(
+        "audioPlayerCircle",
+        "Circle on the seek bar",
+        "Shows a circle where the file is on its seek bar. The old layout always has one.",
+        false,
+    )
+
     private val oldLayoutOption = FixOption(
         OLD_LAYOUT_KEY,
         "Old layout",
@@ -120,15 +127,25 @@ internal class AudioPlayerFix :
     /** [oldLayoutOption], read once per start and when it changes rather than on every row bound. */
     @Volatile private var oldLayout = false
 
-    /** [shrinkOption] and [hideDownloadOption], read as [oldLayout] is. */
+    /** [shrinkOption], [hideDownloadOption] and [circleOption], read as [oldLayout] is. */
     private var shrinkNames = false
     private var hideDownload = false
+    private var showCircle = false
 
     /** Discord's own download buttons on the audio cards of the old layout, to hide or give back. */
     private val cardDownloads = WeakHashMap<View, Boolean>()
 
     override val fixOptions
-        get() = listOf(showBoth, keepPlaying, floatingOption, scrollOption, shrinkOption, hideDownloadOption, oldLayoutOption)
+        get() = listOf(
+            showBoth,
+            keepPlaying,
+            floatingOption,
+            scrollOption,
+            shrinkOption,
+            hideDownloadOption,
+            circleOption,
+            oldLayoutOption,
+        )
 
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
     private val nameId by lazy { Utils.getResId("chat_list_item_attachment_name", "id") }
@@ -301,7 +318,7 @@ internal class AudioPlayerFix :
     override fun onOptionChanged(option: FixOption) {
         readLook()
         for (view in ArrayList(compactViews.keys)) {
-            view.setLook(shrinkNames, !hideDownload)
+            view.setLook(shrinkNames, !hideDownload, showCircle)
             refresh(view)
         }
         for (button in ArrayList(cardDownloads.keys)) button.visibility = if (hideDownload) View.GONE else View.VISIBLE
@@ -312,6 +329,7 @@ internal class AudioPlayerFix :
         oldLayout = isOptionOn(oldLayoutOption)
         shrinkNames = isOptionOn(shrinkOption)
         hideDownload = isOptionOn(hideDownloadOption)
+        showCircle = isOptionOn(circleOption)
     }
 
     // region binding rows
@@ -351,7 +369,7 @@ internal class AudioPlayerFix :
             view.key = key
             view.from = playedFrom(entry, if (shape?.levels != null) VOICE_TITLE else file.a())
             view.track = trackOf(item, entry, url)
-            view.setLook(shrinkNames, !hideDownload)
+            view.setLook(shrinkNames, !hideDownload, showCircle)
             view.visibility = View.VISIBLE
             compactViews[view] = true
             view.showFile(

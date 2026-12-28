@@ -23,6 +23,7 @@ import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.activitycards.ActivityOrder
 import java.lang.reflect.Method
 
 /**
@@ -155,7 +156,7 @@ internal class ProfileActivitiesFix :
             first
         } else {
             activities.filter { it.p() == ActivityType.PLAYING }.sortedWith(
-                compareByDescending<Activity> { rich(it) }.thenByDescending { it.d() },
+                compareByDescending<Activity> { ActivityOrder.isRich(it) }.thenByDescending { it.d() },
             ).firstOrNull()
         }
         // Copies of one activity (an RPC app connected twice sends the same one again) are shown once.
@@ -169,13 +170,6 @@ internal class ProfileActivitiesFix :
     /** What makes two activities the same one to the eye: their app, kind and every line of text. */
     private fun sameKey(activity: Activity): String =
         listOf(activity.p(), activity.a(), activity.h(), activity.e(), activity.l()).joinToString("\u0000")
-
-    /** Whether newer Discord counts an activity as having details: text, a picture's details, or a party. */
-    private fun rich(activity: Activity): Boolean {
-        val assets = activity.b()
-        return activity.e() != null || activity.l() != null || activity.i() != null ||
-            (assets != null && (assets.a() != null || assets.d() != null))
-    }
 
     private fun card(
         sheet: WidgetUserSheet,

@@ -96,7 +96,7 @@ internal object QuickReactions {
             home = server
             break
         }
-        if (custom == null || !custom.isAvailable) return ":${emoji.name}: isn't available to you anymore, pick another emoji in Tap tap's options"
+        if (custom == null || !custom.isAvailable) return ":${emoji.name}: isn't available to you anymore, pick another emoji in the options"
         val external = home != guildId
         if (external && guildId != 0L &&
             !PermissionUtils.can(Permission.USE_EXTERNAL_EMOJIS, StoreStream.getPermissions().permissionsByChannel[channelId])

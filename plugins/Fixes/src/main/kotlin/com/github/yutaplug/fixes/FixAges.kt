@@ -240,7 +240,7 @@ internal object FixAges {
         // 1.2.41
         listOf("WidePanels", "SettingsSearch"),
         // 1.2.42
-        listOf("NsfwFlash", "JumpButton", "PickerTopBar", "Glance"),
+        listOf("channelThreadIcons", "NsfwFlash", "JumpButton", "PickerTopBar", "Glance"),
         // 1.2.43
         listOf("QuietNotifications"),
         // 1.2.44
@@ -253,6 +253,8 @@ internal object FixAges {
         listOf("ProfilePickers", "FriendCodes"),
         // 1.2.51
         listOf("FileNames", "ModernTypingLine", "HideMutedMentions", "SpoilerTaps", "VoiceActivities", "ThreadsButton", "StatusBubble"),
+        // 1.2.52
+        listOf("ActivityCards", "QuickMessageActions"),
     )
 
     private val places = HashMap<String, Int>().apply {

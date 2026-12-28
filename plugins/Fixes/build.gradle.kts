@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.51"
+version = "1.2.52"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,14 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.52
+        * New in Other, Quick actions: tap a message for a small bar with actions and reactions. You choose what's in it and how fast it opens (replaces QuickMessageActions)
+        * New in Layout > Modern layout, Newer activity cards: activities on profiles look like in newer Discord, with a timer, party size and a progress bar
+        * Markdown: @game mentions in custom statuses show the game's icon and name
+        * Audio player: the seek bar is a bit thicker and easier to tap and drag, and a new option "Circle on the seek bar" (off)
+        * Voice and video calls: the icons in the voice overlay's menu are no longer tiny in landscape
+        * No threads icon on channels: its own switch again, in Layout > Hide elements, on by default with Newer icons. Without them, turn it on there
+
         # 1.2.51
         * New in Essential, Original file names: files keep the name they were sent with, including spaces and characters like Japanese ones
         * New in Essential, Spoilers in search and pins: tapping a spoiler in search, pins or your mentions reveals it instead of jumping to the message

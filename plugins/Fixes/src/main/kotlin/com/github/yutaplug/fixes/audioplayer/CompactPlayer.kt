@@ -6,6 +6,7 @@ import android.content.res.ColorStateList
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
 import android.text.TextUtils
@@ -184,8 +185,38 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
         }
     }
 
-    /** The options: whether long names get smaller, and whether the download button shows. */
-    fun setLook(shrink: Boolean, showDownload: Boolean) {
+    /** A touch that started near [progress], so it's a seek until it ends, and where [progress] is in this view. */
+    private var seeking = false
+    private val barArea = Rect()
+
+    /** The bar is thin, so a touch in the empty room around it is one on it too. */
+    override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) seeking = nearBar(event)
+        return seeking || super.onInterceptTouchEvent(event)
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (!seeking) return super.onTouchEvent(event)
+        event.offsetLocation(-barArea.left.toFloat(), -barArea.top.toFloat())
+        val taken = progress.onTouchEvent(event)
+        event.offsetLocation(barArea.left.toFloat(), barArea.top.toFloat())
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) seeking = false
+        return taken
+    }
+
+    private fun nearBar(event: MotionEvent): Boolean {
+        if (fileLines.visibility != View.VISIBLE || progress.width <= 0) return false
+        barArea.set(0, 0, progress.width, progress.height)
+        offsetDescendantRectToMyCoords(progress, barArea)
+        val slack = ThemeUi.dp(context, 6)
+        // Down to the player's edge: nothing else is under the bar.
+        return event.x >= barArea.left - slack && event.x <= barArea.right + slack && event.y >= barArea.top - slack
+    }
+
+    /** The options: whether long names get smaller, the download button shows, and the bar has a circle. */
+    fun setLook(shrink: Boolean, showDownload: Boolean, circle: Boolean) {
+        progress.circle = circle
         if (shrinkName != shrink) {
             shrinkName = shrink
             fittedWidth = -1
@@ -259,6 +290,15 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
                 }
             }
 
+        /** Whether the progress bar's played part ends in a circle. */
+        var circle = false
+            set(value) {
+                if (field != value) {
+                    field = value
+                    invalidate()
+                }
+            }
+
         /** Where a drag is, or -1 when there's none. */
         private var dragging = -1f
 
@@ -316,13 +356,18 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
             val w = width.toFloat()
             val h = height.toFloat()
             if (!bars) {
-                val thick = ThemeUi.dp(context, 4).toFloat()
+                val thick = ThemeUi.dp(context, 6).toFloat()
                 val top = (h - thick) / 2
                 rect.set(0f, top, w, top + thick)
                 canvas.drawRoundRect(rect, thick / 2, thick / 2, unplayed)
                 if (at > 0f) {
                     rect.set(0f, top, Math.max(thick, w * at), top + thick)
                     canvas.drawRoundRect(rect, thick / 2, thick / 2, played)
+                }
+                if (circle) {
+                    // Nearly as tall as this view, and whole at both ends of the bar.
+                    val radius = ThemeUi.dp(context, 6).toFloat()
+                    canvas.drawCircle(Math.max(radius, Math.min(w - radius, w * at)), h / 2, radius, played)
                 }
                 return
             }

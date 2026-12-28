@@ -142,6 +142,12 @@ internal abstract class MenuFix(
         (open.start ?: StartHeight(sheet, list, rows).also { open.start = it }).show(count)
     }
 
+    /** Whether [row] is only out of sight because the user hid it or put it behind Show more. */
+    fun isPutAway(list: LinearLayout, row: View): Boolean {
+        val open = list.getTag(stateTag) as? Open ?: return false
+        return row in open.hidden || row in open.behindMore
+    }
+
     /** Modern layout moved the rows of [list] to its cards, so others may be the first ones now. */
     fun rowsMoved(list: LinearLayout) {
         val start = (list.getTag(stateTag) as? Open)?.start ?: return

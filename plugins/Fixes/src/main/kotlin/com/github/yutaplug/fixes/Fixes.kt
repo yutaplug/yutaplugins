@@ -110,6 +110,7 @@ import com.github.yutaplug.fixes.emptytext.EmptyTextGapFix
 import com.github.yutaplug.fixes.securityalerts.SecurityAlertsFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerBlurFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
+import com.github.yutaplug.fixes.activitycards.ActivityCardsFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
 import com.github.yutaplug.fixes.statusbubble.StatusBubbleFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
@@ -151,7 +152,6 @@ import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
-import com.github.yutaplug.fixes.newicons.ChannelThreadIcons
 import com.github.yutaplug.fixes.newicons.NewIconsFix
 import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
 import com.github.yutaplug.fixes.spoilertaps.SpoilerTapsFix
@@ -168,6 +168,7 @@ import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
 import com.github.yutaplug.fixes.rolecolors.EnhancedRoleColorsFix
 import com.github.yutaplug.fixes.voicenames.VoiceDisplayNamesFix
 import com.github.yutaplug.fixes.qrlogin.QrLoginFix
+import com.github.yutaplug.fixes.quickbar.QuickBarFix
 import com.github.yutaplug.fixes.quietnotifications.QuietNotificationsFix
 import com.github.yutaplug.fixes.readonlykeyboard.ReadOnlyKeyboardFix
 import com.github.yutaplug.fixes.reportmenus.ReportMenusBackport
@@ -230,6 +231,7 @@ import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
+import com.github.yutaplug.fixes.layout.ChannelThreadIconsFix
 import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
 import com.github.yutaplug.fixes.layout.ThreadsButtonFix
 import com.github.yutaplug.fixes.layout.UncappedTimestampsFix
@@ -490,6 +492,7 @@ class Fixes : Plugin() {
         ShowSpoilersFix(),
         NoCopyEmbedsFix(),
         TapTapFix(),
+        QuickBarFix(),
         SwipeToReplyFix(),
         ReplyKeyboardFix(),
         ReverseImageSearchFix(),
@@ -526,6 +529,7 @@ class Fixes : Plugin() {
         HideWelcomeButtonFix(),
         HideTopBarItemsFix(),
         HideChatScrollbarFix(),
+        ChannelThreadIconsFix(),
     )
 
     /** Newer Discord's look for parts of the app, one fix per part: behind one "Modern layout" row on the Layout tab. */
@@ -536,6 +540,7 @@ class Fixes : Plugin() {
         ModernMessageMenuFix(),
         ModernChannelMenuFix(),
         ProfileBarFix(),
+        ActivityCardsFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
@@ -623,7 +628,7 @@ class Fixes : Plugin() {
             turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
             oldAudioLayoutMerged()
             copyMediaMerged()
-            ChannelThreadIcons.mergeOldSwitch(settings)
+            threadIconsSplitOff()
             typingLineSplitOff()
             UnreadMessagesFix.mergeOldSwitches(settings)
         }
@@ -1133,6 +1138,13 @@ class Fixes : Plugin() {
         return on
     }
 
+    /** Starts or stops the fix [id], whose [Fix.enabledByDefault] depends on another fix that was just turned on or off. */
+    internal fun followDefault(id: String) {
+        val fix = fixes.first { it.id == id }
+        if (isFixActive(fix)) startFix(fix, Utils.appContext) else stopFix(fix, Utils.appContext)
+        fix.refreshSwitches()
+    }
+
     private fun startFix(fix: Fix, context: Context) {
         if (fix.started) return
         try {
@@ -1239,6 +1251,17 @@ class Fixes : Plugin() {
         settings.setBool(TYPING_LINE_SPLIT, true)
     }
 
+    /**
+     * "No threads icon on channels" was an option of Newer icons in 1.2.51: whoever turned it off there keeps it off,
+     * once. It's on with Newer icons anyway ([ChannelThreadIconsFix.enabledByDefault]).
+     */
+    private fun threadIconsSplitOff() {
+        if (!settings.exists(OLD_THREAD_ICONS_OPTION)) return
+        val key = "enabled_${ChannelThreadIconsFix.ID}"
+        if (!settings.getBool(OLD_THREAD_ICONS_OPTION, true) && !settings.exists(key)) settings.setBool(key, false)
+        settings.remove(OLD_THREAD_ICONS_OPTION)
+    }
+
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
 
     private companion object {
@@ -1264,6 +1287,9 @@ class Fixes : Plugin() {
 
         /** Set once Modern typing line was turned on for those who had it as a part of Modern chat box. */
         const val TYPING_LINE_SPLIT = "modernTypingLineSplit"
+
+        /** Newer icons' option for "No threads icon on channels" in 1.2.51, on by default. */
+        const val OLD_THREAD_ICONS_OPTION = "newIconsNoThreads"
 
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"

@@ -9,8 +9,7 @@ import android.os.Bundle
 import android.util.TypedValue
 import com.aliucord.Utils
 import com.github.yutaplug.fixes.Fix
-import com.github.yutaplug.fixes.FixOption
-import com.github.yutaplug.fixes.FixPatcher
+import com.github.yutaplug.fixes.layout.ChannelThreadIconsFix
 import com.github.yutaplug.fixes.newicons.NewIcon.Companion.parse
 
 /**
@@ -34,10 +33,6 @@ internal class NewIconsFix :
     ) {
     override val alsoReplaces get() = listOf("UITweaks")
 
-    override val fixOptions = listOf(ChannelThreadIcons.OPTION)
-
-    private val threadIcons by lazy { ChannelThreadIcons(plugin, FixPatcher(patcher.api)) }
-
     /** The new icons by the old ones' ids. Android's cache only holds them weakly, so this is what keeps them. */
     private val icons = LinkedHashMap<Int, NewIcon>()
 
@@ -45,7 +40,6 @@ internal class NewIconsFix :
     private val screens = Screens()
 
     override fun start(context: Context) {
-        showThreadIcons(isOptionOn(ChannelThreadIcons.OPTION))
         val own = resources ?: return
         val app = Utils.appContext
         load(own, app.resources)
@@ -56,23 +50,13 @@ internal class NewIconsFix :
     }
 
     override fun stop(context: Context) {
-        showThreadIcons(false)
         (Utils.appContext.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(screens)
         // What's in Android's cache goes with the restart.
         cache = null
         icons.clear()
     }
 
-    /** Without restarting the fix, whose icons stay as they are. */
-    override fun onOptionChanged(option: FixOption) = showThreadIcons(isOptionOn(option))
-
-    private fun showThreadIcons(on: Boolean) {
-        try {
-            threadIcons.turn(on)
-        } catch (e: Throwable) {
-            logger.error("Couldn't change the icons of channels with threads", e)
-        }
-    }
+    override fun onToggled() = plugin.followDefault(ChannelThreadIconsFix.ID)
 
     private fun load(own: Resources, discord: Resources) {
         val list = own.getIdentifier("new_icons", "raw", "com.github.yutaplug.fixes")

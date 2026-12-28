@@ -1,42 +1,39 @@
-package com.github.yutaplug.fixes.newicons
+package com.github.yutaplug.fixes.layout
 
+import android.content.Context
 import android.widget.ImageView
 import com.aliucord.Utils
-import com.aliucord.api.SettingsAPI
 import com.aliucord.patcher.Hook
 import com.discord.api.channel.Channel
 import com.discord.stores.StoreStream
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemTextChannel
-import com.github.yutaplug.fixes.FixOption
-import com.github.yutaplug.fixes.FixPatcher
-import com.github.yutaplug.fixes.Fixes
+import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import com.github.yutaplug.fixes.newicons.NewIconsFix
 
 /**
  * 126.21 gives a text or announcement channel with active threads another icon in the channel list (`ic_thread`,
  * `ic_channel_announcements_thread` and their locked and NSFW variants); newer Discord keeps the channel's own. The
- * row gets the icon it has without threads, which Newer icons replaces like any other.
- *
- * Newer icons' option for it. It has hooks of its own, so changing it needs no restart, unlike the icons.
+ * row gets the icon it has without threads, which Newer icons replaces like any other, so this works with both looks.
  */
-internal class ChannelThreadIcons(private val plugin: Fixes, private val patcher: FixPatcher) {
-    private var running = false
+internal class ChannelThreadIconsFix :
+    Fix(
+        ID,
+        "No threads icon on channels",
+        "Channels with active threads keep their normal icon in the channel list, like the #, instead of getting a " +
+            "threads icon. Works with the old icons too, and turns on by itself with Newer icons.",
+    ) {
+    /** Newer Discord has no such icon, so with its icons this is on unless its switch was turned off. */
+    override val enabledByDefault get() = plugin.fixes.any { it is NewIconsFix && plugin.isFixEnabled(it) }
 
     private val hashId by lazy { Utils.getResId("channels_item_channel_hash", "id") }
 
     private val text by lazy { ChannelIcons("ic_channel_text") }
     private val announcements by lazy { ChannelIcons("ic_channel_announcements") }
 
-    fun turn(on: Boolean) {
-        if (on == running) return
-        running = on
-        if (on) addHooks() else patcher.unpatchAll()
-        ChannelListParts.refreshList()
-    }
-
-    private fun addHooks() {
+    override fun start(context: Context) {
         ChannelListParts.watchList(patcher)
         patcher.patch(
             WidgetChannelsListAdapter.ItemChannelText::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChannelListItem::class.java),
@@ -60,7 +57,10 @@ internal class ChannelThreadIcons(private val plugin: Fixes, private val patcher
                     .findViewById<ImageView>(hashId)?.setImageResource(icon)
             },
         )
+        ChannelListParts.refreshList()
     }
+
+    override fun stop(context: Context) = ChannelListParts.refreshList()
 
     /** The Rules channel icon fix draws its book on the rules channel; leave that row to it. */
     private fun rulesIconShown(item: ChannelListItemTextChannel): Boolean {
@@ -81,22 +81,6 @@ internal class ChannelThreadIcons(private val plugin: Fixes, private val patcher
     }
 
     companion object {
-        val OPTION = FixOption(
-            "newIconsNoThreads",
-            "No threads icon on channels",
-            "Channels with active threads keep their normal icon in the channel list, like the #, instead of getting a " +
-                "threads icon.",
-            true,
-        )
-
-        /** It was a fix of its own from 1.2.42 to 1.2.50, with this switch. */
-        private const val OLD_SWITCH = "enabled_channelThreadIcons"
-
-        /** Whoever turned the old switch off keeps it off, once. */
-        fun mergeOldSwitch(settings: SettingsAPI) {
-            if (!settings.exists(OLD_SWITCH)) return
-            if (!settings.getBool(OLD_SWITCH, true)) settings.setBool(OPTION.key, false)
-            settings.remove(OLD_SWITCH)
-        }
+        const val ID = "channelThreadIcons"
     }
 }

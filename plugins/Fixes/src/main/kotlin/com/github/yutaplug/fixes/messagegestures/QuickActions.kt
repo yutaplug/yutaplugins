@@ -132,11 +132,14 @@ internal object QuickActions {
         else -> false
     }
 
+    /** Whether the message menu would show Delete Message for [message]. */
+    fun canDelete(message: Message): Boolean = manageContext(message)?.canDelete == true
+
     /**
-     * Whether the message menu would show Delete Message for [message]: Discord's own `ManageMessageContext.from`,
-     * given what the menu gives it (your permissions, the server's 2FA level, DM, system DM and archived thread).
+     * What the message menu lets you do with [message]: Discord's own `ManageMessageContext.from`, given what the menu
+     * gives it (your permissions, the server's 2FA level, DM, system DM and archived thread).
      */
-    fun canDelete(message: Message): Boolean = try {
+    fun manageContext(message: Message): ManageMessageContext? = try {
         val channel = StoreStream.getChannels().getChannel(message.channelId)
         val guild = channel?.let { StoreStream.getGuilds().getGuild(it.i()) }
         val dm = channel != null && ChannelUtils.B(channel)
@@ -150,10 +153,10 @@ internal object QuickActions {
             dm,
             systemDm,
             archived,
-        ).canDelete
+        )
     } catch (e: Throwable) {
-        logger.error("Couldn't check whether a message can be deleted", e)
-        false
+        logger.error("Couldn't check what can be done with a message", e)
+        null
     }
 
     /**

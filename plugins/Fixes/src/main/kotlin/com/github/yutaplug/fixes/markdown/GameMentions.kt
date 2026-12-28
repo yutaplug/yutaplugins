@@ -51,6 +51,30 @@ internal class GameMentions(private val folder: File, private val onChange: () -
 
     fun name(id: String): String? = games[id]?.name
 
+    /**
+     * Puts games in place of the raw `<@$id>` mentions in a custom status, which Discord shows without parsing: the icon
+     * and name in the text's own color. True if there were any.
+     */
+    fun showIn(text: SpannableStringBuilder): Boolean {
+        if (text.indexOf("<@$") < 0) return false
+        val matcher = IN_STATUS.matcher(text.toString())
+        val found = ArrayList<Pair<Int, String>>()
+        while (matcher.find()) found.add(matcher.start() to matcher.group(1)!!)
+        // From the end, so replacing one doesn't move the others.
+        var index = found.size - 1
+        while (index >= 0) {
+            val (at, id) = found[index--]
+            val known = games[id]
+            val content = label(id, known, Color.TRANSPARENT)
+            text.replace(at, at + id.length + 4, content)
+            if (known == null || id in iconsLoading) {
+                text.setSpan(Waiting(id, Color.TRANSPARENT), at, at + content.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (known == null) load(id)
+        }
+        return found.isNotEmpty()
+    }
+
     /** Puts the names and icons that arrived into the mentions still waiting for them. True if any changed. */
     fun fill(text: SpannableStringBuilder): Boolean {
         val waiting = text.getSpans(0, text.length, Waiting::class.java)
@@ -307,3 +331,4 @@ internal class IconInMention(private val icon: Bitmap, private val background: I
 
 /** `<@$id>`, compiled once rather than for each parse. */
 private val GAME_MENTION: Pattern = Pattern.compile("^<@\\$([0-9]{1,20})>")
+private val IN_STATUS: Pattern = Pattern.compile("<@\\$([0-9]{1,20})>")
