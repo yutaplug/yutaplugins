@@ -47,10 +47,15 @@ internal object ModernColors {
     fun pressed(context: Context) = faint(context, PRESSED)
 
     /** The red of options that delete something: newer Discord's on dark themes, this version's on light ones. */
-    fun danger(context: Context): Int {
+    fun danger(context: Context): Int = if (isDark(context)) 0xFFF87E7A.toInt() else 0xFFED4245.toInt()
+
+    /** The blurple of an open tab's title and line: a lighter one on dark themes, to stay readable. */
+    fun accent(context: Context): Int = if (isDark(context)) 0xFF798DF9.toInt() else 0xFF5865F2.toInt()
+
+    /** Whether the theme's text is light. */
+    private fun isDark(context: Context): Boolean {
         val text = strong(context)
-        val light = Color.red(text) + Color.green(text) + Color.blue(text) > 3 * 127
-        return if (light) 0xFFF87E7A.toInt() else 0xFFED4245.toInt()
+        return Color.red(text) + Color.green(text) + Color.blue(text) > 3 * 127
     }
 }
 

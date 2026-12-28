@@ -52,7 +52,8 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             } else {
                 row.setOnCheckedListener { checked ->
                     plugin.settings.setBool(option.key, checked)
-                    if (fix.started) fix.onOptionChanged(option)
+                    val owner = plugin.ownerOf(option) ?: fix
+                    if (owner.started) owner.onOptionChanged(option)
                     refreshPreview()
                     plugin.refreshOptionRows()
                     all.refresh()

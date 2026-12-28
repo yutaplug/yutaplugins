@@ -1,5 +1,6 @@
 package com.github.yutaplug.fixes.profilestyles
 
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
@@ -7,11 +8,15 @@ import android.graphics.Shader
 import android.graphics.Typeface
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.style.AbsoluteSizeSpan
+import android.text.style.LineBackgroundSpan
 import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
+import android.view.Gravity
 import android.widget.TextView
+import androidx.core.graphics.ColorUtils
 
 /**
  * How a name is drawn: a display name style (font and effect) or a role's gradient. Colors are opaque ARGB.
@@ -52,7 +57,8 @@ private class NameParts(val list: List<NamePart>)
  * shadow), never a change to the view. Discord sets each name's text again whenever it shows a row, a title or a
  * profile, which drops the spans with the old name, so a look can't stay on a reused row or carry over to another
  * name: an earlier version changed the views' typeface and colors and had to undo them, and some survived (fonts
- * on other people's names, even on the channel title). The desktop app's strokes and animations aren't drawn.
+ * on other people's names, even on the channel title). Of the desktop app's
+ * strokes only neon's is drawn, and its animations aren't.
  */
 internal object NamePainter {
     private val tagKey get() = TagKeys.painted
@@ -111,6 +117,7 @@ internal object NamePainter {
         if (spans.isEmpty()) return text
         val copy = SpannableString(text)
         for (span in spans) copy.removeSpan(span)
+        for (span in copy.getSpans(0, copy.length, NeonSpan::class.java)) copy.removeSpan(span)
         return copy
     }
 
@@ -154,6 +161,12 @@ internal object NamePainter {
             }
             return result
         }
+        if (look.effect == NameLook.NEON) {
+            val centered = view.gravity and Gravity.HORIZONTAL_GRAVITY_MASK == Gravity.CENTER_HORIZONTAL ||
+                view.textAlignment == TextView.TEXT_ALIGNMENT_CENTER
+            val neon = NeonSpan(TextPaint(paint), font, look.main, view.resources.displayMetrics.density, centered)
+            result.setSpan(neon, 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
         result.setSpan(effectSpan(view, paint, result, look, font), 0, result.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         return result
     }
@@ -176,11 +189,8 @@ internal object NamePainter {
                 } else {
                     span.color = look.main
                 }
-            NameLook.NEON -> {
-                // White letters glowing in the color.
-                span.shadowRadius = 4f * density + 0.12f * size
-                span.shadowColor = look.main
-            }
+            // White letters. What glows around them is [NeonSpan]'s.
+            NameLook.NEON -> {}
             NameLook.TOON -> {
                 // A light top fading into the color, with a dark edge underneath.
                 span.shader = LinearGradient(
@@ -258,6 +268,65 @@ internal object NamePainter {
             if (shadowColor != 0) paint.setShadowLayer(shadowRadius, 0f, shadowY, shadowColor)
         }
     }
+
+    /**
+     * What a neon name has behind its letters: an outline in a stronger shade of the color, and the glow around it (sizes
+     * and shade from the web app). Android draws it before the text, so the letters keep their shape. [paint] is this
+     * span's own, at the text's size.
+     */
+    private class NeonSpan(
+        private val paint: TextPaint,
+        font: FontFit?,
+        color: Int,
+        density: Float,
+        private val centered: Boolean,
+    ) : LineBackgroundSpan {
+        init {
+            val size = paint.textSize
+            font?.applyTo(paint)
+            paint.shader = null
+            paint.color = outlineOf(color)
+            paint.style = Paint.Style.FILL_AND_STROKE
+            paint.strokeWidth = density + 0.04f * size
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.setShadowLayer(glowRadius(density, size), 0f, 0f, color)
+        }
+
+        override fun drawBackground(
+            canvas: Canvas,
+            viewPaint: Paint,
+            left: Int,
+            right: Int,
+            top: Int,
+            baseline: Int,
+            bottom: Int,
+            text: CharSequence,
+            start: Int,
+            end: Int,
+            line: Int,
+        ) {
+            if (end <= start) return
+            val width = paint.measureText(text, start, end)
+            val x = when {
+                centered -> (left + right - width) / 2f
+                TextDirectionHeuristics.FIRSTSTRONG_LTR.isRtl(text, start, end - start) -> right - width
+                else -> left.toFloat()
+            }
+            canvas.drawText(text, start, end, x, baseline.toFloat(), paint)
+        }
+
+        /** The color a little more saturated and lighter, but no lighter than 60% (HSL). */
+        private fun outlineOf(color: Int): Int {
+            val hsl = FloatArray(3)
+            ColorUtils.colorToHSL(color, hsl)
+            hsl[1] = Math.min(1f, hsl[1] * 1.2f)
+            hsl[2] = Math.min(0.6f, hsl[2] + 0.1f)
+            return ColorUtils.HSLToColor(hsl)
+        }
+    }
+
+    /** How far a neon name's glow is blurred, at a text size in px. */
+    fun glowRadius(density: Float, size: Float) = 4f * density + 0.12f * size
 
     private fun horizontal(width: Float, colors: IntArray) =
         LinearGradient(0f, 0f, width, 0f, colors, null, Shader.TileMode.CLAMP)

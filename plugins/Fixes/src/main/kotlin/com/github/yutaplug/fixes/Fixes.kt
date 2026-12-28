@@ -140,6 +140,7 @@ import com.github.yutaplug.fixes.messagemenu.MenuFix
 import com.github.yutaplug.fixes.messagemenu.MessageMenuFix
 import com.github.yutaplug.fixes.channelmenu.ChannelLinkFix
 import com.github.yutaplug.fixes.channelmenu.ChannelMenuFix
+import com.github.yutaplug.fixes.channelmenu.FollowRowFix
 import com.github.yutaplug.fixes.channelmenu.PostMenuFix
 import com.github.yutaplug.fixes.channelmenu.ThreadMenuFix
 import com.github.yutaplug.fixes.pluginbrowser.PluginBrowserFix
@@ -189,6 +190,7 @@ import com.github.yutaplug.fixes.serversheet.ServerSheetLayout
 import com.github.yutaplug.fixes.showspoilers.ShowSpoilersFix
 import com.github.yutaplug.fixes.settings.SavedSettings
 import com.github.yutaplug.fixes.signin.SafeLoginFix
+import com.github.yutaplug.fixes.smallscreensearch.SmallScreenSearchFix
 import com.github.yutaplug.fixes.slashcommands.SlashCommandsFix
 import com.github.yutaplug.fixes.stickerpaste.StickerInChatBox
 import com.github.yutaplug.fixes.taptargets.TapTargetsFix
@@ -205,6 +207,7 @@ import com.github.yutaplug.fixes.sendscroll.SendScrollFix
 import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
 import com.github.yutaplug.fixes.pastegifs.PasteGifsFix
 import com.github.yutaplug.fixes.silenttyping.SilentTypingFix
+import com.github.yutaplug.fixes.owntyping.OwnTypingFix
 import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
 import com.github.yutaplug.fixes.nolinkify.NoNumberLinksFix
@@ -256,6 +259,7 @@ import com.github.yutaplug.fixes.modernlayout.ModernMessageMenuFix
 import com.github.yutaplug.fixes.modernlayout.ProfileBarFix
 import com.github.yutaplug.fixes.modernlayout.TypingLineFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
+import com.github.yutaplug.fixes.modernprofile.ModernProfileFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
 import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
@@ -321,6 +325,7 @@ class Fixes : Plugin() {
         ReplyPreviewFix(),
         ClearedSearchHistory(),
         SearchKeptFix(),
+        SmallScreenSearchFix(),
         ServerSheetLayout(),
         NicknameWithoutNitro(),
         ServerSettingsLists(),
@@ -451,6 +456,7 @@ class Fixes : Plugin() {
         RulesIconFix(),
         DiscoverableLabelFix(),
         CloneChannelFix(),
+        FollowRowFix(),
         SearchFiltersFix(),
         SearchPreviewFix(),
         MessageGroupingFix(),
@@ -486,6 +492,7 @@ class Fixes : Plugin() {
         EmojiCacheFix(),
         PasteGifsFix(),
         SilentTypingFix(),
+        OwnTypingFix(),
         NoDeleteConfirmFix(),
         HideBlockedMessagesFix(),
         NoNumberLinksFix(),
@@ -541,6 +548,7 @@ class Fixes : Plugin() {
         ModernChannelMenuFix(),
         ProfileBarFix(),
         ActivityCardsFix(),
+        ModernProfileFix(),
     )
 
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */

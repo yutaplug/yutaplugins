@@ -90,6 +90,8 @@ internal class BarLooks private constructor(
                 "clover" -> if (light) 0x63CD5A else 0x047B20
                 "lemon" -> if (light) 0xFED400 else 0xF6CD12
                 "white" -> 0xFFFFFF
+                // Not in the docs yet, but in the web client.
+                "black" -> 0x000000
                 else -> return 0
             }
             return color or (0xFF shl 24)

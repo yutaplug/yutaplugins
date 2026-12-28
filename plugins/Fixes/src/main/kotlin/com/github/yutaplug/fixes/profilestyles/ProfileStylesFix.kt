@@ -157,7 +157,7 @@ internal class ProfileStylesFix :
      * one, else Discord's own role color), like newer Discord. Elsewhere, the whole style.
      */
     private fun lookOf(user: Any?, userId: Long, guildId: Long, roleIds: () -> List<Long>?): NameLook? {
-        val style = styleOf(user, userId)
+        val style = (if (namesOn) NameLooks.ofMember(userId, guildId) else null) ?: styleOf(user, userId)
         if (guildId == 0L) return style
         // The local style of Enhanced role colors is drawn here too, also with the Role gradients option off.
         val gradient = if (rolesOn || LocalRoleStyle.active) NameLooks.ofRoles(guildId, roleIds()) else null
@@ -300,11 +300,32 @@ internal class ProfileStylesFix :
                 val header = call.thisObject as View
                 val name = header.findViewById<View>(headerNameId)?.findViewById<TextView>(usernameTextId) ?: return@Hook
                 val user = state.user
-                val look = NameLooks.ofUserId(user.id) ?: NameLooks.ofUser(user)
+                val look = NameLooks.ofMember(user.id, state.guildMember?.guildId ?: 0L)
+                    ?: NameLooks.ofUserId(user.id) ?: NameLooks.ofUser(user)
                 if (look != null) dropNameSpans(name, look)
                 NamePainter.paint(name, look)
+                makeRoomForGlow(name, header, look?.effect == NameLook.NEON && look.colors.isNotEmpty())
             },
         )
+    }
+
+    /**
+     * Lets a neon name glow past its view, which otherwise cuts the glow off in a visible box. A text view only draws
+     * past its sides as far as its own shadow reaches, so it gets one that can't be seen.
+     */
+    private fun makeRoomForGlow(name: TextView, header: View, glows: Boolean) {
+        if (!glows) {
+            if (name.shadowRadius != 0f) name.setShadowLayer(0f, 0f, 0f, 0)
+            return
+        }
+        name.setShadowLayer(NamePainter.glowRadius(name.resources.displayMetrics.density, name.textSize) * 2, 0f, 0f, 0)
+        var parent = name.parent
+        while (parent is ViewGroup) {
+            parent.clipChildren = false
+            parent.clipToPadding = false
+            if (parent === header) break
+            parent = parent.parent
+        }
     }
 
     /** Names in system messages: only the font, in the color Discord gave them, like newer Discord. */

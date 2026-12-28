@@ -30,6 +30,9 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
     const val COPY_LINK = "text:Copy Link"
     const val FOLLOW = "text:Unfollow Channel Category"
 
+    /** An announcement channel's, which sends its posts to a server of yours. */
+    const val FOLLOW_NEWS = "text:Follow"
+
     /** The line above Copy ID. */
     const val DIVIDER = "developer_divider"
 
@@ -63,6 +66,7 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
         added("Clone Channel", "ic_copy_24dp", "CloneChannels"),
         Row(NOTIFICATIONS, "notification_settings", "ic_notifications_settings_white_a60_24dp"),
         Row(INVITE, "instant_invite", "ic_person_add_white_a60_24dp"),
+        added("Follow", "ic_channel_announcements", "FollowAnnouncements"),
         added("Copy Link", "ic_link_white_24dp", "CopyLinks"),
         Row(COPY_ID, "copy_id", "ic_content_copy_white_a60_24dp"),
     )
@@ -70,7 +74,7 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
     override val cards = CardPlaces(
         listOf(
             listOf(FAVORITE),
-            listOf(PROFILE, INVITE, PIN, PIN_DM, FOLLOW, COPY_LINK),
+            listOf(PROFILE, INVITE, PIN, PIN_DM, FOLLOW, FOLLOW_NEWS, COPY_LINK),
             listOf(MARK_READ, MUTE, "text:Mute Yourself", NOTIFICATIONS),
             listOf(THREADS),
             listOf(EDIT, CLONE),

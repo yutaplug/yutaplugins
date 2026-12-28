@@ -190,7 +190,7 @@ internal abstract class Fix(
     }
 
     fun isOptionOn(option: FixOption): Boolean =
-        if (option.sharedFix != null) plugin.isSharedOptionOn(option) else settings.getBool(option.key, option.default)
+        if (option.sharedFix != null && !option.onlyValue) plugin.isSharedOptionOn(option) else settings.getBool(option.key, option.default)
 
     /** Pick-from-a-list options, shown on the options page after [fixOptions]. */
     open val fixChoices: List<FixChoice> get() = emptyList()
@@ -248,7 +248,8 @@ internal abstract class Fix(
 
 /**
  * One on/off option of a fix, stored in the Fixes settings under [key]. With [sharedFix] (a fix's id) it's that fix's
- * option of the same [key], shown in a second place: on while that fix and its option are, and changed with them.
+ * option of the same [key], shown in a second place: on while that fix and its option are, and changed with them. With
+ * [onlyValue] too, changing it never turns that fix on or off.
  */
 internal class FixOption(
     val key: String,
@@ -256,6 +257,7 @@ internal class FixOption(
     val description: String,
     val default: Boolean,
     val sharedFix: String? = null,
+    val onlyValue: Boolean = false,
 )
 
 /**

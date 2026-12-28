@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.52"
+version = "1.2.53"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,16 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.53
+        * New in Essential, Search button on small screens: Search is above a server's channels on narrow phones too, not in the side menu
+        * New in Layout > Modern layout, Modern profiles: mutuals and badges under the name, the custom status in a bubble, and newer Discord's buttons and notes. Each has its own option
+        * New in Backports, Follow announcement channels: Follow in the menu from holding an announcement channel you can post in
+        * New in Other, Show your own typing: "is typing" above the chat box shows you too, as others see it. Works with CustomTypingIndicator
+        * Profile connections: verified checks, Reddit's Mod tag, Steam's Dota 2 and TF2 items, and Bluesky posts and followers
+        * Profile board and wishlist: an Activity tab with what people played, watched and listened to lately, and tabs that look like newer Discord's. Both can be turned off
+        * Profile board and wishlist: profile frames show in wishlists, and the items look like newer Discord's
+        * Profile effects: Neon names have their outline and full glow, and profiles show the name style someone picked for that server
+
         # 1.2.52
         * New in Other, Quick actions: tap a message for a small bar with actions and reactions. You choose what's in it and how fast it opens (replaces QuickMessageActions)
         * New in Layout > Modern layout, Newer activity cards: activities on profiles look like in newer Discord, with a timer, party size and a progress bar

@@ -54,6 +54,36 @@ internal object NameLooks {
     /** The look of a user by id, from Discord's user store, or else from their profile if it was opened. */
     fun ofUserId(userId: Long): NameLook? = ofUser(StoreStream.getUsers().users[userId]) ?: fromProfiles[userId]
 
+    /** Styles people picked for one server, by "user:guild", from profiles opened there. The most recently opened kept. */
+    private val inServers: MutableMap<String, NameLook> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, NameLook>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, NameLook>?) = size > 300
+        },
+    )
+
+    /** The style someone picked for this server, which wins over their account's there. */
+    fun ofMember(userId: Long, guildId: Long): NameLook? =
+        if (guildId == 0L || inServers.isEmpty()) null else inServers["$userId:$guildId"]
+
+    /** Keeps the style of a profile response's `guild_member`. Returns a few words for the profile's log line. */
+    fun takeMember(userId: Long, guildId: Long, member: JSONObject?): String {
+        val style = member?.optJSONObject("display_name_styles")
+        val look = style?.let { read(it) }
+        if (look != null) inServers["$userId:$guildId"] = look else inServers.remove("$userId:$guildId")
+        return if (style == null) "none" else "font ${style.optInt("font_id")}, effect ${style.optInt("effect_id")}"
+    }
+
+    private fun read(style: JSONObject): NameLook? {
+        val list = style.optJSONArray("colors")
+        val colors = IntArray(list?.length() ?: 0)
+        var index = 0
+        while (index < colors.size) {
+            colors[index] = list!!.optInt(index) or OPAQUE
+            index++
+        }
+        return build(style.optInt("font_id"), style.optInt("effect_id"), colors)
+    }
+
     /**
      * Keeps the style of a profile response's `user` ([user], with its id). Runs on the response's thread, before
      * Discord reads the profile, so the header already finds it when it shows the loaded profile.
@@ -63,16 +93,7 @@ internal object NameLooks {
      */
     fun takeProfile(userId: Long, user: JSONObject): String {
         val style = user.optJSONObject("display_name_styles")
-        val look = style?.let { json ->
-            val list = json.optJSONArray("colors")
-            val colors = IntArray(list?.length() ?: 0)
-            var index = 0
-            while (index < colors.size) {
-                colors[index] = list!!.optInt(index) or OPAQUE
-                index++
-            }
-            build(json.optInt("font_id"), json.optInt("effect_id"), colors)
-        }
+        val look = style?.let { read(it) }
         // A profile without a style replaces one kept from before: they may have removed it.
         if (look != null) fromProfiles[userId] = look else fromProfiles.remove(userId)
         // The font and effect ids are logged, so a font Fixes doesn't have yet can be found from a user's log.
@@ -176,6 +197,7 @@ internal object NameLooks {
     fun clear() {
         made.clear()
         fromProfiles.clear()
+        inServers.clear()
         synchronized(readers) { readers.clear() }
     }
 

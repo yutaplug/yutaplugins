@@ -17,6 +17,9 @@ internal class WishItem(
     val image: String?,
     val look: Int,
     val owned: Boolean,
+    /** Its own SKU, and Discord's details of it, for what a nameplate and a profile frame need besides a picture. */
+    val sku: Long = 0L,
+    val details: JSONObject? = null,
 ) {
     companion object {
         /** The picture whole, inside the tile (games and anything else). */
@@ -36,6 +39,9 @@ internal class WishItem(
 
         /** A nameplate, on the middle row of a placeholder member list. */
         const val LOOK_NAMEPLATE = 5
+
+        /** A profile frame, around a placeholder profile. */
+        const val LOOK_FRAME = 6
     }
 }
 
@@ -157,7 +163,13 @@ internal object Wishlists {
                 WishItem(name, "Bundle", previews?.optString("fg_static")?.takeIf { it.isNotEmpty() }, WishItem.LOOK_FILL, owned)
             type == DECORATION -> WishItem(name, "Avatar Decoration", collectible?.optString("asset")?.let { decoration(it) }, WishItem.LOOK_DECORATION, owned)
             type == EFFECT -> WishItem(name, "Profile Effect", collectible?.optString("thumbnailPreviewSrc")?.takeIf { it.isNotEmpty() }, WishItem.LOOK_EFFECT, owned)
-            type == NAMEPLATE -> WishItem(name, "Nameplate", collectible?.optString("asset")?.let { nameplate(it) }, WishItem.LOOK_NAMEPLATE, owned)
+            type == NAMEPLATE ->
+                WishItem(name, "Nameplate", collectible?.optString("asset")?.let { nameplate(it) }, WishItem.LOOK_NAMEPLATE, owned, details = collectible)
+            type == FRAME -> {
+                val id = collectible?.optString("sku_id")?.toLongOrNull() ?: sku?.optString("id")?.toLongOrNull()
+                    ?: entry.optString("sku_id").toLongOrNull() ?: 0L
+                WishItem(name, "Profile Frame", null, WishItem.LOOK_FRAME, owned, id, collectible)
+            }
             else -> WishItem(name, null, storeImage(sku), WishItem.LOOK_FIT, owned)
         }
     }
@@ -206,6 +218,7 @@ internal object Wishlists {
     private const val DECORATION = 0
     private const val EFFECT = 1
     private const val NAMEPLATE = 2
+    private const val FRAME = 3
     private const val BUNDLE = 1000
 
     private const val MAX_PEOPLE = 30

@@ -6,14 +6,11 @@ import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Bundle
-import android.text.SpannableStringBuilder
-import android.text.Spanned
-import android.text.style.ForegroundColorSpan
-import android.text.style.RelativeSizeSpan
 import android.view.View
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.connectedaccounts.ConnectedAccount
@@ -23,6 +20,7 @@ import com.discord.widgets.user.profile.UserProfileConnectionsView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ProfileResponses
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.onboarding.PickRow
 import com.discord.api.user.UserProfile
 import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONObject
@@ -38,7 +36,8 @@ import b.a.a.i as ConnectionMenu
 /**
  * Profile connections as newer Discord shows them:
  * - under a connection that shares them, its details (from its `metadata`, which 126.21 drops when it reads the
- *   profile): when the account was made, and numbers like Steam games, Reddit karma or followers;
+ *   profile): when the account was made, numbers like Steam games, Reddit karma or followers, and tags like Mod;
+ * - a check after the name of a verified one, an arrow on those with a link, and lines between them;
  * - an icon for each connection type newer than 126.21 (Bluesky, TikTok, Roblox, ...), and tapping one opens
  *   Discord's own connection menu (Copy username, and Open in browser with newer Discord's link to the profile).
  */
@@ -46,11 +45,11 @@ internal class ProfileConnections :
     Fix(
         "ConnectionInfo",
         "Profile connections",
-        "Shows connection details (member since, Steam games, Reddit karma, followers) and icons for newer " +
-            "connection types on profiles, like newer Discord.",
+        "Shows connection details (verified, member since, Steam games and items, Reddit karma, followers) and icons " +
+            "for newer connection types on profiles, like newer Discord.",
     ) {
-    /** Each connection's detail lines, by the connection Discord read. */
-    private val details: MutableMap<ConnectedAccount, List<String>> = Collections.synchronizedMap(WeakHashMap())
+    /** What each connection shares, by the connection Discord read. */
+    private val details: MutableMap<ConnectedAccount, ConnectionDetails> = Collections.synchronizedMap(WeakHashMap())
 
     /** Each profile response: its connections' details (which 126.21 drops) are taken from its text. */
     private val onProfile = ProfileResponses.Listener { profile, text -> rememberDetails(profile, text) }
@@ -67,13 +66,23 @@ internal class ProfileConnections :
             object : XC_MethodHook(PRIORITY_HIGHEST) {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (param.hasThrowable()) return
-                    val row = (param.thisObject as UserProfileConnectionsView.ViewHolder).itemView as? TextView ?: return
+                    val holder = param.thisObject as UserProfileConnectionsView.ViewHolder
+                    val row = holder.itemView as? TextView ?: return
                     try {
                         fill(row, (param.args[1] as UserProfileConnectionsView.ConnectedAccountItem).connectedAccount)
                     } catch (e: Throwable) {
                         logger.error("Could not show a connection", e)
                     }
                 }
+            },
+        )
+        // Not while a row is filled: that's during the list's layout, when it refuses new decorations.
+        patcher.patch(
+            UserProfileConnectionsView::class.java.declaredMethods.first { it.name == "updateViewState" },
+            Hook { call ->
+                (call.thisObject as View)
+                    .findViewById<RecyclerView>(Utils.getResId("user_profile_connections_view_recycler", "id"))
+                    ?.let { addLines(it) }
             },
         )
         // Discord's connection menu, when this fix opened it for a newer type: that type's icon in its header.
@@ -106,28 +115,35 @@ internal class ProfileConnections :
             }
             for (account in accounts) {
                 val json = byKey[account.g() + ":" + account.b()] ?: continue
-                val lines = detailLines(json)
-                if (lines.isNotEmpty()) details[account] = lines
+                val shared = detailsOf(json) ?: continue
+                if (!shared.isEmpty) details[account] = shared
             }
         } catch (e: Exception) {
             logger.error("Could not read connection details", e)
         }
     }
 
+    private fun addLines(list: RecyclerView) {
+        var i = 0
+        while (i < list.itemDecorationCount) if (list.getItemDecorationAt(i++) is ConnectionLines) return
+        list.addItemDecoration(ConnectionLines(list.context))
+    }
+
     private fun fill(row: TextView, account: ConnectedAccount) {
         val type = account.g()
-        if (Platform.from(account) == Platform.NONE) {
-            icon(type)?.let { row.setCompoundDrawablesRelativeWithIntrinsicBounds(it, null, null, null) }
-            row.setOnClickListener { openMenu(it, account) }
+        val platform = Platform.from(account)
+        val known = platform != Platform.NONE
+        if (!known) row.setOnClickListener { openMenu(it, account) }
+        val link = if (known) platform.getProfileUrl(account) else profileLink(account)
+        val arrow = if (link.isNullOrEmpty()) {
+            null
+        } else {
+            val faint = ThemeUi.color(row.context, "colorInteractiveNormal", Color.GRAY)
+            PickRow.ownIcon(resources, "new_icon_linkexternalsmall", faint)
         }
-        val lines = details[account] ?: return
-        val text = SpannableStringBuilder(account.d())
-        val from = text.length
-        for (line in lines) text.append('\n').append(line)
-        // Smaller and in the secondary color, like the descriptions in Discord's lists.
-        text.setSpan(RelativeSizeSpan(0.85f), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-        val secondary = ThemeUi.color(row.context, "colorHeaderSecondary", Color.GRAY)
-        text.setSpan(ForegroundColorSpan(secondary), from, text.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        val icon = (if (known) null else icon(type)) ?: row.compoundDrawablesRelative[0]
+        row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, arrow, null)
+        val text = ConnectionText(row.context, resources).write(account.d(), account.h(), details[account])
         row.text = text
         row.contentDescription = "$type, $text"
     }
@@ -176,25 +192,44 @@ internal class ProfileConnections :
 
     // region details
 
-    /** "Member since …" and a line of numbers, for a connection that shares its details. */
-    private fun detailLines(json: JSONObject): List<String> {
-        if (json.optBoolean("revoked") || json.optInt("metadata_visibility", 1) != 1) return emptyList()
-        val metadata = json.optJSONObject("metadata") ?: return emptyList()
-        val lines = ArrayList<String>()
-        madeOn(metadata.optString("created_at"))?.let { lines.add("Member since $it") }
-        val numbers = ArrayList<String>()
-        fun number(label: String, vararg keys: String, allowNegative: Boolean = false) {
+    /**
+     * What a connection that shares its details says about its account. Discord's web client has the names of the
+     * details of Steam, Reddit, Bluesky, Twitter, TikTok, eBay and Letterboxd.
+     */
+    private fun detailsOf(json: JSONObject): ConnectionDetails? {
+        if (json.optBoolean("revoked") || json.optInt("metadata_visibility", 1) != 1) return null
+        val metadata = json.optJSONObject("metadata") ?: return null
+        val numbers = ArrayList<ConnectionNumber>()
+        val tags = ArrayList<String>()
+        fun number(label: String, vararg keys: String, allowNegative: Boolean = false, icon: String? = null, unit: String = "") {
             val value = keys.asSequence().mapNotNull { metadata.optString(it).toLongOrNull() }.firstOrNull() ?: return
             if (value < 0 && !allowNegative) return
-            numbers.add(NumberFormat.getIntegerInstance().format(value) + " " + label)
+            numbers.add(ConnectionNumber(NumberFormat.getIntegerInstance().format(value) + unit, label, icon))
+        }
+        fun tag(name: String, key: String) {
+            val value = metadata.optString(key)
+            if (value == "1" || value == "true") tags.add(name)
         }
         when (json.optString("type")) {
             "steam" -> {
-                number("Games", "game_count", "games_count", "games")
-                number("Items", "item_count", "items_count", "items")
+                number("Games", "game_count")
+                number("items", "item_count_dota2", icon = "new_icon_dota2")
+                number("items", "item_count_tf2", icon = "new_icon_tf2")
             }
-            "reddit" -> number("Karma", "total_karma", allowNegative = true)
-            "twitter" -> {
+            "reddit" -> {
+                number("Karma", "total_karma", allowNegative = true)
+                tag("Gold", "gold")
+                tag("Mod", "mod")
+            }
+            "ebay" -> {
+                number("Positive feedback", "positive_feedback_percentage", unit = "%")
+                tag("Top Rated Seller", "top_rated_seller")
+            }
+            "letterboxd" -> {
+                number("Films watched", "watches")
+                number("Films logged this year", "films_in_diary_this_year")
+            }
+            "bluesky", "twitter" -> {
                 number("Posts", "statuses_count", "tweet_count")
                 number("Followers", "followers_count", "follower_count")
             }
@@ -213,8 +248,7 @@ internal class ProfileConnections :
             }
             "twitch" -> number("Followers", "followers_count")
         }
-        if (numbers.isNotEmpty()) lines.add(numbers.joinToString("  "))
-        return lines
+        return ConnectionDetails(madeOn(metadata.optString("created_at")), numbers, tags)
     }
 
     /** The day an account was made. In UTC both ways: the time of day could move it to another date. */

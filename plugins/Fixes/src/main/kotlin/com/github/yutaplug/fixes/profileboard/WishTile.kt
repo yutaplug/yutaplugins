@@ -5,14 +5,14 @@ import android.content.Context
 import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.ColorMatrix
-import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Utils
@@ -20,13 +20,16 @@ import com.discord.stores.StoreStream
 import com.facebook.drawee.generic.GenericDraweeHierarchy
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlayout.BarLooks
+import com.github.yutaplug.fixes.modernlayout.ModernColors
 
 /**
- * One wish list item, drawn like newer Discord's Shop card for it: a rounded square with only the item's picture (its
- * name is the tile's description, and a tap shows it). Sizes follow the web app's card, which is 133 px square:
+ * One wish list item, drawn like newer Discord's card for it: a rounded square with only the item's picture (its name
+ * is the tile's description, and a tap shows it). Sizes and colors were measured from the mobile app's cards:
  * - a decoration goes around a placeholder avatar,
  * - a profile effect's thumbnail (which has a faint profile drawn in) fills the tile's width from its top,
- * - a nameplate is the middle row of five placeholder members, the list faded toward its ends,
+ * - a nameplate is the middle row of five placeholder members,
+ * - a profile frame goes around a placeholder profile ([WishFrame]),
  * - a bundle's front picture fills the tile,
  * - Nitro is the Shop's Nitro Wumpus over the NITRO logo (stills of its animation, shipped with Fixes).
  * Items the person already owns are drawn at half opacity with a check over them.
@@ -38,29 +41,32 @@ internal class WishTile(context: Context, item: WishItem, own: Resources?) : Vie
 
     private val places = HashMap<View, Place>()
 
-    /** Placeholder shapes in web px (the card is [WEB_SIDE] wide) and their opacity, drawn over the pictures. */
-    private class Shape(val bounds: RectF, val round: Boolean, val alpha: Float)
+    /** Placeholder shapes, round at their ends, as parts of the tile's side, and their opacity. Over the pictures. */
+    private class Shape(val bounds: RectF, val alpha: Int)
 
     private val shapes = ArrayList<Shape>()
+
+    /** The logo on the avatar of who wears the nameplate, empty until it's placed for the tile's size. */
+    private var wearerLogo: Path? = null
     private val placeholder = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val placeholderAlpha: Int
+
+    /** The theme's text color, which every faint part is made of. */
+    private val strong = ModernColors.strong(context) and 0xFFFFFF
+    private val isLight = Color.green(strong) < 128
     private val check: Drawable?
     private val owned = item.owned
     private val scratch = RectF()
 
     init {
         contentDescription = item.name
-        val base = ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY)
         background = GradientDrawable().apply {
-            cornerRadius = ThemeUi.dp(context, 12).toFloat()
-            // A little lighter (or darker, in the light theme) than the card under it, with a faint edge.
-            setColor(Color.argb(28, Color.red(base), Color.green(base), Color.blue(base)))
-            setStroke(Math.max(1, ThemeUi.dp(context, 1) / 2), Color.argb(24, Color.red(base), Color.green(base), Color.blue(base)))
+            cornerRadius = ThemeUi.dp(context, 16).toFloat()
+            // A little lighter (or darker, in the light theme) than the profile under it.
+            setColor(strong or (0x14 shl 24))
         }
         clipToOutline = true
         setWillNotDraw(false)
-        placeholderAlpha = 40
-        placeholder.color = Color.rgb(Color.red(base), Color.green(base), Color.blue(base))
+        placeholder.color = strong
         check = if (owned) {
             Utils.getResId("ic_check_white_24dp", "drawable").takeIf { it != 0 }?.let { context.getDrawable(it)?.mutate() }
         } else {
@@ -73,14 +79,15 @@ internal class WishTile(context: Context, item: WishItem, own: Resources?) : Vie
         when (item.look) {
             WishItem.LOOK_NITRO -> nitro(own)
             WishItem.LOOK_DECORATION -> {
-                // The Shop's avatar is 80 of the card's 133 px; decorations are drawn 1.2 times an avatar's size.
-                placeholderAvatar()?.let { add(it, centered(80f / WEB_SIDE, 0.5f)) }
-                add(picture(item.image, FIT_CENTER), centered(96f / WEB_SIDE, 0.5f))
+                // Decorations are 1.2 times as big as the avatar.
+                placeholderAvatar()
+                add(picture(item.image, FIT_CENTER), centered(AVATAR * 1.2f))
             }
             // As wide as the tile and from its top (object-fit: cover, top); taller than the tile so a tall
             // thumbnail isn't shrunk to fit, the rest cut off at the tile's edge.
             WishItem.LOOK_EFFECT -> add(picture(item.image, FIT_START), Place(0f, 0f, 1f, 3f))
-            WishItem.LOOK_NAMEPLATE -> nameplateList(item.image)
+            WishItem.LOOK_NAMEPLATE -> nameplateList(item)
+            WishItem.LOOK_FRAME -> add(WishFrame(context, item.sku, item.details), Place(0f, 0f, 1f, 1f))
             WishItem.LOOK_FILL -> add(picture(item.image, null), Place(0f, 0f, 1f, 1f))
             else -> add(picture(item.image, FIT_CENTER), Place(0.08f, 0.08f, 0.84f, 0.84f))
         }
@@ -121,69 +128,67 @@ internal class WishTile(context: Context, item: WishItem, own: Resources?) : Vie
         }
     }
 
-    /**
-     * The Shop's nameplate preview: five members (rows 28 px tall, 4 apart, the middle one 42 px and wearing the
-     * nameplate), laid out 1.25 times the card's size and scaled down by 0.8, the list faded to 20% at its ends.
-     */
-    private fun nameplateList(url: String?) {
-        val rows = floatArrayOf(28f, 28f, 42f, 28f, 28f)
-        val bars = floatArrayOf(62f, 72f, 72f, 72f, 62f)
-        val rowAlpha = floatArrayOf(0.7f, 0.85f, 1f, 0.85f, 0.7f)
-        val box = WEB_SIDE * 1.25f
-        var total = 0f
-        for (h in rows) total += h
-        total += 4f * (rows.size - 1)
-        var top = (box - total) / 2f
+    /** Five members in a list as wide as the tile, the middle one wearing the nameplate on its palette's color. */
+    private fun nameplateList(item: WishItem) {
+        val plate = FrameLayout(context)
+        val color = BarLooks.colorOf(item.details?.optString("palette"), isLight) and 0xFFFFFF
+        val hasColor = BarLooks.colorOf(item.details?.optString("palette"), isLight) != 0
+        plate.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (hasColor) intArrayOf(color or (0x88 shl 24), color or (0xAA shl 24)) else intArrayOf(0, 0),
+        ).apply { cornerRadius = ThemeUi.dp(context, 7).toFloat() }
+        plate.clipToOutline = true
+        plate.addView(PlateEnd(picture(item.image, null)), FrameLayout.LayoutParams(MATCH, MATCH))
+        add(plate, Place(0.045f, 0.397f, 0.91f, PLATE_TALL))
         var i = 0
-        while (i < rows.size) {
-            val h = rows[i]
-            val center = top + h / 2f
-            val alpha = rowAlpha[i] * listFade((center) / box)
-            if (i == 2) {
-                // The nameplate is the whole row's background.
-                val plate = picture(url, null)
-                plate.background = GradientDrawable().apply { cornerRadius = ThemeUi.dp(context, 4).toFloat() }
-                plate.clipToOutline = true
-                plate.alpha = alpha
-                add(plate, Place(inTile(0f), inTile(top), box * 0.8f / WEB_SIDE, h * 0.8f / WEB_SIDE))
-            }
-            shapes.add(Shape(RectF(8f, center - 12f, 32f, center + 12f).toTile(), true, alpha))
-            shapes.add(Shape(RectF(44f, center - 5f, 44f + bars[i], center + 5f).toTile(), false, alpha))
-            top += h + 4f
+        while (i < NAME_WIDTHS.size) {
+            val center = 0.505f + (i - 2) * 0.213f
+            val isWearer = i == 2
+            shapes.add(Shape(RectF(0.082f, center - 0.07f, 0.222f, center + 0.07f), if (isWearer) 0x18 else 0x1F))
+            val name = RectF(0.258f, center - 0.024f, 0.258f + NAME_WIDTHS[i], center + 0.024f)
+            shapes.add(Shape(name, if (isWearer) 0x3C else 0x1F))
             i++
+        }
+        wearerLogo = Path()
+    }
+
+    /** A nameplate's picture, as high as its row, at the row's end: it's 16:3, longer than the row. */
+    @SuppressLint("ViewConstructor")
+    private class PlateEnd(picture: View) : ViewGroup(picture.context) {
+        init {
+            addView(picture)
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val tall = MeasureSpec.getSize(heightMeasureSpec)
+            getChildAt(0).measure(
+                MeasureSpec.makeMeasureSpec(tall * 16 / 3, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(tall, MeasureSpec.EXACTLY),
+            )
+            setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), tall)
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val picture = getChildAt(0)
+            picture.layout(r - l - picture.measuredWidth, 0, r - l, b - t)
         }
     }
 
-    /** The list's fade: 20% at its ends, whole from 30% to 70% of the way down. */
-    private fun listFade(at: Float): Float = when {
-        at < 0.3f -> 0.2f + 0.8f * Math.max(0f, at) / 0.3f
-        at > 0.7f -> 0.2f + 0.8f * Math.max(0f, 1f - at) / 0.3f
-        else -> 1f
+    /** A gray circle with Discord's logo on it. */
+    private fun placeholderAvatar() {
+        val gray = if (isLight) 0xCCE3E5E8.toInt() else 0xCC323235.toInt()
+        val avatar = View(context)
+        avatar.background = ClydeShape.Avatar(gray, strong or (0x29 shl 24), 0.6f)
+        add(avatar, centered(AVATAR))
     }
 
-    /** From the nameplate list's px (1.25 times the card, centered) to the card's web px. */
-    private fun inTile(listPx: Float): Float = (listPx * 0.8f) / WEB_SIDE
-
-    private fun RectF.toTile(): RectF = RectF(left * 0.8f, top * 0.8f, right * 0.8f, bottom * 0.8f)
-
-    /** Discord's default avatar, recolored like the Shop's placeholder: a light circle with a darker logo. */
-    private fun placeholderAvatar(): ImageView? = discordImage("asset_default_avatar_80dp")?.apply {
-        // The avatar's blurple goes light and its white logo dark (by brightness), see-through over the tile.
-        val k = 1.13f
-        val c = 1.29f * 255f
-        colorFilter = ColorMatrixColorFilter(
-            ColorMatrix(
-                floatArrayOf(
-                    -k * 0.299f, -k * 0.587f, -k * 0.114f, 0f, c,
-                    -k * 0.299f, -k * 0.587f, -k * 0.114f, 0f, c,
-                    -k * 0.299f, -k * 0.587f, -k * 0.114f, 0f, c,
-                    0f, 0f, 0f, 0.3f, 0f,
-                ),
-            ),
-        )
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // Placed again at the next draw.
+        wearerLogo?.reset()
     }
 
-    private fun centered(size: Float, centerY: Float) = Place((1f - size) / 2f, centerY - size / 2f, size, size)
+    private fun centered(size: Float) = Place((1f - size) / 2f, (1f - size) / 2f, size, size)
 
     private fun add(view: View, place: Place) {
         places[view] = place
@@ -232,21 +237,22 @@ internal class WishTile(context: Context, item: WishItem, own: Resources?) : Vie
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        val scale = width / WEB_SIDE
         for (shape in shapes) {
             val b = shape.bounds
-            scratch.set(b.left * scale, b.top * scale, b.right * scale, b.bottom * scale)
-            placeholder.alpha = (placeholderAlpha * shape.alpha * if (owned) OWNED_ALPHA else 1f).toInt()
-            if (shape.round) {
-                canvas.drawOval(scratch, placeholder)
-            } else {
-                val r = scratch.height() / 2f
-                canvas.drawRoundRect(scratch, r, r, placeholder)
-            }
+            scratch.set(b.left * width, b.top * width, b.right * width, b.bottom * width)
+            placeholder.alpha = (shape.alpha * if (owned) OWNED_ALPHA else 1f).toInt()
+            val r = scratch.height() / 2f
+            canvas.drawRoundRect(scratch, r, r, placeholder)
+        }
+        wearerLogo?.let { logo ->
+            // In the middle of its avatar, which is the third row's.
+            if (logo.isEmpty) ClydeShape.place(logo, 0.152f * width, 0.505f * width, 0.086f * width)
+            placeholder.alpha = (0x18 * if (owned) OWNED_ALPHA else 1f).toInt()
+            canvas.drawPath(logo, placeholder)
         }
         if (check != null) {
-            // 38 of the card's 133 px, white, in the middle.
-            val half = (width * 19f / WEB_SIDE).toInt()
+            // 38 of the web app's card's 133 px, white, in the middle.
+            val half = (width * 19f / 133f).toInt()
             val cx = width / 2
             val cy = height / 2
             check.setBounds(cx - half, cy - half, cx + half, cy + half)
@@ -255,9 +261,15 @@ internal class WishTile(context: Context, item: WishItem, own: Resources?) : Vie
     }
 
     private companion object {
-        /** The web app's wish list card is 133 px square; its sizes are kept as parts of that. */
-        const val WEB_SIDE = 133f
         const val OWNED_ALPHA = 0.5f
+        const val MATCH = ViewGroup.LayoutParams.MATCH_PARENT
+
+        /** The placeholder avatar and the nameplate's row, as parts of the tile's side. */
+        const val AVATAR = 0.49f
+        const val PLATE_TALL = 0.213f
+
+        /** How long the members' names are, from the top. */
+        val NAME_WIDTHS = floatArrayOf(0.199f, 0.26f, 0.318f, 0.26f, 0.199f)
 
         /** Fresco's fit_center and fit_start (`ScalingUtils$ScaleType.e` and `.d`). */
         val FIT_CENTER: com.facebook.drawee.drawable.`ScalingUtils$ScaleType` = com.facebook.drawee.drawable.`ScalingUtils$ScaleType`.e

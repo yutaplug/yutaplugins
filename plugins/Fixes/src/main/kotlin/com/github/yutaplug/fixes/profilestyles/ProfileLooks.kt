@@ -52,15 +52,17 @@ internal object ProfileLooks {
             val own = read(json.optJSONObject("user_profile"))
             looks["$userId:0"] = own
             var server: ProfileLook? = null
+            var styledThere = "none"
             json.optJSONObject("guild_member_profile")?.let { profile ->
                 val guildId = profile.optString("guild_id").toLongOrNull()
                 if (guildId != null) {
                     server = read(profile)
                     looks["$userId:$guildId"] = server!!
+                    styledThere = NameLooks.takeMember(userId, guildId, json.optJSONObject("guild_member"))
                 }
             }
             // One line per opened profile, so a log shows whether looks arrived when someone reports them missing.
-            logger.verbose("Profile looks: account ${describe(own)}, server ${server?.let { describe(it) } ?: "none"}, name style $styled")
+            logger.verbose("Profile looks: account ${describe(own)}, server ${server?.let { describe(it) } ?: "none"}, name style $styled, in the server $styledThere")
             userId
         } catch (e: Exception) {
             logger.error("Couldn't read a profile's looks", e)

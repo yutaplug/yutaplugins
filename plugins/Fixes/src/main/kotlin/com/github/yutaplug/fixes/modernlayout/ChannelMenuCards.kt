@@ -45,6 +45,7 @@ internal class ChannelMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
             ChannelRows.FAVORITE -> if (row.text.startsWith("Favorite")) "staroutline" else "star"
             ChannelRows.PIN, ChannelRows.PIN_DM -> "pin"
             ChannelRows.FOLLOW -> if (row.text.toString() == "Add to Channel List") "plusmedium" else "xlarge"
+            ChannelRows.FOLLOW_NEWS -> "announcements"
             ChannelRows.COPY_LINK -> "link"
             ChannelRows.CLONE -> "copy"
             ChannelRows.CLOSE_DM -> "xlarge"
