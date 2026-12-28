@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.activities
 
 import android.content.Context
 import android.os.Bundle
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.LayerDrawable
 import android.view.LayoutInflater
@@ -36,6 +37,7 @@ import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.frecents.FrecencyStore
 import com.github.yutaplug.fixes.modernlayout.ChatBoxCard
 import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
+import com.github.yutaplug.fixes.onboarding.PickRow
 import com.lytefast.flexinput.fragment.FlexInputFragment
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import rx.Subscription
@@ -242,7 +244,7 @@ internal class ActivitiesFix :
     }
 
     override fun start(context: Context) {
-        ActivityInstances.start()
+        ActivityInstances.start(id)
         ActivityLauncher.follow()
         PickerTab.install(this)
         CommandPicker.start(patcher)
@@ -314,7 +316,9 @@ internal class ActivitiesFix :
         commandOn = false
         ActivityLauncher.stopWaiting()
         ActivityWindow.close(leave = true)
-        ActivityInstances.stop()
+        ActivityInstances.onSessionJoined = null
+        ActivityInstances.onInteractionFailed = null
+        ActivityInstances.stop(id)
         CommandPicker.stop()
         FrecencyStore.stop(id)
         LauncherApi.clear()
@@ -413,11 +417,19 @@ internal class ActivitiesFix :
             val apps = own.getIdentifier("ic_app_launcher_24dp", "drawable", "com.github.yutaplug.fixes")
             if (apps != 0) return ResourcesCompat.getDrawable(own, apps, null)
         }
+        if (picked == ICON_COMPASS) newCompass()?.let { return it }
         val id = Utils.getResId(if (picked == ICON_COMPASS) "ic_compass" else "ic_controller_24dp", "drawable")
-        val icon = (if (id == 0) null else ContextCompat.getDrawable(context, id)) ?: return null
+        val icon =(if (id == 0) null else ContextCompat.getDrawable(context, id)) ?: return null
         // The compass is drawn at 20dp, the call's other icons at 24dp.
         return if (picked == ICON_COMPASS) SizedIcon(icon, ThemeUi.dp(context, 24)) else icon
     }
+
+    /**
+     * Newer icons' compass at 24dp, or null while that's off. Newer icons draws `ic_compass` as a picture of Discord's
+     * 20dp, which was blurry when scaled to 24dp here.
+     */
+    private fun newCompass(): Drawable? =
+        if (plugin.hasNewIcons()) PickRow.ownIcon(plugin.resources, "new_icon_compass", Color.WHITE) else null
 
     private class SizedIcon(icon: Drawable, private val size: Int) : LayerDrawable(arrayOf(icon)) {
         override fun getIntrinsicWidth() = size
@@ -507,6 +519,11 @@ internal class ActivitiesFix :
                 button.setImageDrawable(drawable)
                 return
             }
+        }
+        val compass = if (picked == ICON_CONTROLLER) null else newCompass()
+        if (compass != null) {
+            button.setImageDrawable(compass)
+            return
         }
         val icon = Utils.getResId(if (picked == ICON_CONTROLLER) "ic_controller_24dp" else "ic_compass", "drawable")
         if (icon != 0) button.setImageResource(icon)

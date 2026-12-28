@@ -115,7 +115,7 @@ internal class ProfileBoardFix :
         wishes = isOptionOn(wishOption)
         Boards.onBoard = { userId -> redraw { it == userId } }
         Wishlists.onLoaded = { userId -> redraw { it == userId } }
-        GameCatalog.onFound = { redraw { true } }
+        GameCatalog.listen(id) { redraw { true } }
         AppWidgets.onLoaded = { redraw { true } }
         ProfileResponses.listen(patcher.api, onProfile)
         patcher.patch(
@@ -157,7 +157,7 @@ internal class ProfileBoardFix :
         made.clear()
         Boards.clear()
         Wishlists.clear()
-        GameCatalog.clear()
+        GameCatalog.stop(id)
         AppWidgets.clear()
     }
 

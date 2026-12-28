@@ -3,14 +3,17 @@ package com.github.yutaplug.fixes.profilepickers
 import android.os.Bundle
 import android.view.Gravity
 import android.view.View
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.profilestyles.EffectView
 import com.github.yutaplug.fixes.profilestyles.NamePainter
+import com.github.yutaplug.fixes.profilestyles.showSku
 import org.json.JSONObject
 
-/** Picks one of your avatar decorations or nameplates: how it looks on you, then those you own, and none. */
+/** Picks one of your avatar decorations, nameplates, profile effects or profile frames: how it looks on you, then those you own, and none. */
 internal class ItemSheet(private val kind: ItemKind? = null) : PickerSheet() {
     private var picked: LookItem? = null
     private var saved: LookItem? = null
@@ -39,7 +42,14 @@ internal class ItemSheet(private val kind: ItemKind? = null) : PickerSheet() {
         saved = kind.of(worn)
         picked = saved
         addTitle(kind.title, centered = true)
-        addView(if (kind == ItemKind.DECORATION) decorationPreview() else nameplatePreview(worn))
+        addView(
+            when (kind) {
+                ItemKind.DECORATION -> decorationPreview()
+                ItemKind.NAMEPLATE -> nameplatePreview(worn)
+                ItemKind.EFFECT -> effectPreview(worn)
+                ItemKind.FRAME -> framePreview(worn)
+            },
+        )
         name = PickerViews.line(context, "").apply {
             gravity = Gravity.CENTER
             val side = ThemeUi.dp(context, 16)
@@ -53,8 +63,12 @@ internal class ItemSheet(private val kind: ItemKind? = null) : PickerSheet() {
         val note = PickerViews.note(context).apply { text = "Loading…" }
         addView(note)
         addApply(requireView()) {
-            val sku: Any = picked?.sku?.toString() ?: JSONObject.NULL
-            save(JSONObject().put(kind.saveAs, sku))
+            if (kind.onProfile) {
+                fix.worn?.profile?.let { save(it.with(kind, picked)) }
+            } else {
+                val sku: Any = picked?.sku?.toString() ?: JSONObject.NULL
+                save(JSONObject().put(kind.saveAs, sku))
+            }
         }
         // None, and what you wear, can be picked right away.
         fill(kind, list, listOfNotNull(saved))
@@ -107,22 +121,64 @@ internal class ItemSheet(private val kind: ItemKind? = null) : PickerSheet() {
         return plate
     }
 
+    /** The effect playing over a small profile with only your picture. */
+    private fun effectPreview(worn: Worn): View {
+        val context = requireContext()
+        val effect = EffectView(context)
+        val profile = FrameLayout(context).apply { background = PickerViews.profileColor(context) }
+        PickerViews.roundCorners(profile, 8)
+        profile.addView(picture(worn), FrameLayout.LayoutParams(PickerViews.WRAP, PickerViews.WRAP, Gravity.CENTER))
+        profile.addView(effect, FrameLayout.LayoutParams(PickerViews.MATCH, PickerViews.MATCH))
+        preview = { effect.showSku(it?.sku ?: 0L, it?.details) }
+        // Effects are made for a profile of 450 by 880.
+        profile.layoutParams = LinearLayout.LayoutParams(ThemeUi.dp(context, 112), ThemeUi.dp(context, 218)).apply {
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        return profile
+    }
+
+    private fun framePreview(worn: Worn): View {
+        val context = requireContext()
+        val card = PickerViews.FramedCard(context, 180, 64, picture(worn))
+        preview = { card.wear(it) }
+        card.layoutParams = LinearLayout.LayoutParams(PickerViews.MATCH, ThemeUi.dp(context, 208))
+        return card
+    }
+
+    private fun picture(worn: Worn) = PickerViews.Portrait(requireContext(), 48, animated = false).apply { wear(worn.decoration) }
+
+    /** What an item's tile shows, [size]dp high. */
+    private fun tile(kind: ItemKind, item: LookItem, size: Int): PickerViews.Tile {
+        val context = requireContext()
+        return when (kind) {
+            ItemKind.DECORATION -> {
+                val side = ThemeUi.dp(context, 72)
+                val place = FrameLayout.LayoutParams(side, side, Gravity.CENTER)
+                PickerViews.Tile(context, PickerViews.Portrait(context, 56, animated = false).apply { wear(item) }, place)
+            }
+            ItemKind.NAMEPLATE ->
+                PickerViews.Tile(context, PickerViews.Plate(context, size, null).apply { wear(item) }, PickerViews.Tile.filled())
+            ItemKind.EFFECT ->
+                PickerViews.Tile(context, PickerViews.EffectPicture(context).apply { wear(item) }, PickerViews.Tile.filled())
+            ItemKind.FRAME ->
+                PickerViews.Tile(context, PickerViews.FramedCard(context, 64, 32).apply { wear(item) }, PickerViews.Tile.filled())
+        }
+    }
+
     private fun fill(kind: ItemKind, list: LinearLayout, items: List<LookItem>) {
         tiles.clear()
         list.removeAllViews()
         val context = list.context
-        tiles.add(Pair(null, PickerViews.Tile(context, PickerViews.line(context, "None"))))
+        tiles.add(Pair(null, PickerViews.Tile(context, PickerViews.none(context))))
+        val columns = if (kind == ItemKind.NAMEPLATE) 2 else 3
+        val height = when (kind) {
+            ItemKind.DECORATION -> 104
+            ItemKind.NAMEPLATE -> 64
+            ItemKind.EFFECT -> 144
+            ItemKind.FRAME -> 128
+        }
         for (item in items) {
-            val tile = if (kind == ItemKind.DECORATION) {
-                val size = ThemeUi.dp(context, 72)
-                val params = PickerViews.Tile.middle().apply {
-                    width = size
-                    height = size
-                }
-                PickerViews.Tile(context, PickerViews.Portrait(context, 56, animated = false).apply { wear(item) }, params)
-            } else {
-                PickerViews.Tile(context, PickerViews.Plate(context, 64, null).apply { wear(item) }, PickerViews.Tile.filled())
-            }
+            val tile = tile(kind, item, height)
             tile.contentDescription = item.name
             tiles.add(Pair(item, tile))
         }
@@ -133,7 +189,7 @@ internal class ItemSheet(private val kind: ItemKind? = null) : PickerSheet() {
             }
         }
         val views = tiles.map { it.second }
-        list.addView(if (kind == ItemKind.DECORATION) PickerViews.grid(context, views, 3, 104) else PickerViews.grid(context, views, 2, 64))
+        list.addView(PickerViews.grid(context, views, columns, height))
         show()
     }
 

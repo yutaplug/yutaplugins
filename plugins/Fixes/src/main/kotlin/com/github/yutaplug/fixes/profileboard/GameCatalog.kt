@@ -17,7 +17,7 @@ internal class GameInfo(val name: String, val iconUrl: String?, val coverUrl: St
  * Game names and icons by application id, looked up in batches of up to 25: Discord's game catalog (`GET /games`,
  * docs.discord.food: List Games), and its public application list (`GET /applications/public`) for what that
  * doesn't know or when it refuses. Lookups run off the main thread; the cache is read and written on the main
- * thread only. Bounded, and cleared when the fix stops.
+ * thread only. Bounded, and cleared when the last fix that uses it stops.
  */
 internal object GameCatalog {
     private val logger = Logger("Fixes/ProfileBoard")
@@ -30,8 +30,22 @@ internal object GameCatalog {
     /** When a game couldn't be found, so a profile reopened right away doesn't ask again. */
     private val missedAt = HashMap<Long, Long>()
 
-    /** Told (main thread) after a lookup brought something new. */
-    var onFound: (() -> Unit)? = null
+    /** Told (main thread) after a lookup brought something new, by the fix that listens. */
+    private val listeners = HashMap<String, () -> Unit>()
+
+    /** Main thread, or a fix's start. */
+    fun listen(owner: String, onFound: () -> Unit) {
+        synchronized(listeners) { listeners[owner] = onFound }
+    }
+
+    /** Forgets the games once no fix uses them anymore. */
+    fun stop(owner: String) {
+        val unused = synchronized(listeners) {
+            listeners.remove(owner)
+            listeners.isEmpty()
+        }
+        if (unused) Utils.mainThread.post { if (synchronized(listeners) { listeners.isEmpty() }) clear() }
+    }
 
     fun get(id: Long): GameInfo? = known[id]
 
@@ -78,7 +92,7 @@ internal object GameCatalog {
                     missedAt[id] = now
                 }
             }
-            if (found.isNotEmpty()) onFound?.invoke()
+            if (found.isNotEmpty()) for (listener in synchronized(listeners) { ArrayList(listeners.values) }) listener()
         }
     }
 
@@ -127,11 +141,10 @@ internal object GameCatalog {
     private fun text(json: org.json.JSONObject, field: String): String? =
         if (json.isNull(field)) null else json.optString(field).takeIf { it.isNotEmpty() }
 
-    fun clear() {
+    private fun clear() {
         known.clear()
         asking.clear()
         missedAt.clear()
-        onFound = null
     }
 
     private const val BATCH = 25

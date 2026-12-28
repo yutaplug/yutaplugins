@@ -35,6 +35,9 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
         fun seek(player: CompactPlayer, fraction: Float)
 
         fun download(player: CompactPlayer)
+
+        /** The time was held. */
+        fun details(player: CompactPlayer)
     }
 
     /** The file this shows, or null while the row holds no audio. */
@@ -46,6 +49,9 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
     /** The message [url] is in, for the floating player. */
     var from: PlayedFrom? = null
 
+    /** What holding the time shows. */
+    var track: Track? = null
+
     private val playIcon = Utils.getResId("exo_icon_play", "drawable").takeIf { it != 0 } ?: Utils.getResId("ic_play_arrow_24dp", "drawable")
     private val pauseIcon = Utils.getResId("exo_icon_pause", "drawable")
 
@@ -55,8 +61,20 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
     }
     private var iconPlaying = false
 
-    private val fileLines = LinearLayout(context).apply { orientation = VERTICAL }
+    /** The name is fitted right before it's measured, when the room for it is known. */
+    private val fileLines = object : LinearLayout(context) {
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            fitName(MeasureSpec.getSize(widthMeasureSpec))
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+    }.apply { orientation = VERTICAL }
     private val name = line(14f, ThemeUi.color(context, "colorHeaderPrimary", Color.WHITE))
+    private val fullNameSize = name.textSize
+
+    /** Whether a name that's too long gets smaller, and the text and width [name] was last fitted for. */
+    private var shrinkName = false
+    private var fittedName = ""
+    private var fittedWidth = -1
     private val size = line(12f, ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY))
     private val progress = Strip(context, false)
     private val waveform = Strip(context, true)
@@ -67,6 +85,13 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
         fontFeatureSettings = "tnum"
         maxLines = 1
         gravity = Gravity.END
+        // Easier to hold: as tall as the play button.
+        val room = ThemeUi.dp(context, 10)
+        setPadding(0, room, 0, room)
+        setOnLongClickListener {
+            actions.details(this@CompactPlayer)
+            true
+        }
     }
 
     /** The time's text with its digits as zeros, for which [time]'s width was last set. */
@@ -152,9 +177,39 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
             fileLines.visibility = View.VISIBLE
             waveform.visibility = View.GONE
             name.text = fileName ?: ""
+            // A new name doesn't always make Android measure it again.
+            if (shrinkName && fittedName != name.text.toString()) fileLines.requestLayout()
             size.text = fileSize ?: ""
             size.visibility = if (fileSize.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
+    }
+
+    /** The options: whether long names get smaller, and whether the download button shows. */
+    fun setLook(shrink: Boolean, showDownload: Boolean) {
+        if (shrinkName != shrink) {
+            shrinkName = shrink
+            fittedWidth = -1
+            fileLines.requestLayout()
+        }
+        val wanted = if (showDownload) View.VISIBLE else View.GONE
+        if (download.visibility == wanted) return
+        download.visibility = wanted
+        setPadding(paddingLeft, paddingTop, ThemeUi.dp(context, if (showDownload) 6 else 14), paddingBottom)
+    }
+
+    /** Makes [name] as small as it takes to fit in [width], down to [SMALLEST_NAME] of its size. */
+    private fun fitName(width: Int) {
+        val text = name.text.toString()
+        if (width <= 0 || width == fittedWidth && text == fittedName) return
+        fittedWidth = width
+        fittedName = text
+        var wanted = fullNameSize
+        if (shrinkName) {
+            val needed = name.paint.measureText(text) * fullNameSize / name.textSize
+            val room = width - name.paddingLeft - name.paddingRight
+            if (needed > room) wanted = Math.max(fullNameSize * SMALLEST_NAME, Math.floor((fullNameSize * room / needed).toDouble()).toFloat())
+        }
+        if (name.textSize != wanted) name.setTextSize(TypedValue.COMPLEX_UNIT_PX, wanted)
     }
 
     /** Playing or not, how far along (0-1), and the time to show. */
@@ -321,5 +376,10 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
                 ancestor = ancestor.parent
             }
         }
+    }
+
+    private companion object {
+        /** 10sp of the name's 14sp: any smaller is hard to read. */
+        const val SMALLEST_NAME = 10f / 14f
     }
 }

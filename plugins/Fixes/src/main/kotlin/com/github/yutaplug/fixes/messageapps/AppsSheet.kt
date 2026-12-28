@@ -20,6 +20,7 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.utilities.images.MGImages
 import com.discord.views.SearchInputView
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.SheetFooter
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.slashcommands.CommandIndex
@@ -196,7 +197,7 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
                 visibility = View.GONE
             }
         }
-        icon(context, part("select_component_sheet_item_icon"), app)
+        icon(part("select_component_sheet_item_icon"), app)
         row.contentDescription = "${app.name}, $actions actions, " + if (opened) "open" else "closed"
         row.setOnClickListener {
             if (!openApps.remove(app.id)) openApps.add(app.id)
@@ -225,15 +226,15 @@ internal class AppsSheet(private val target: AppTarget? = null, private val grou
             icon?.visibility = View.INVISIBLE
             row.setPadding(row.paddingLeft + ThemeUi.dp(context, 16), row.paddingTop, row.paddingRight, row.paddingBottom)
         } else {
-            icon(context, icon, app)
+            icon(icon, app)
         }
         row.setOnClickListener { use(app, command) }
         return row
     }
 
-    private fun icon(context: Context, view: SimpleDraweeView?, app: CommandIndex.App) {
+    private fun icon(view: SimpleDraweeView?, app: CommandIndex.App) {
         view ?: return
-        MGImages.setRoundingParams(view, ThemeUi.dp(context, 12).toFloat(), true, null, null, null)
+        RoundPicture.apply(view)
         MGImages.setImage(view, iconUrl(app))
     }
 

@@ -20,6 +20,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
 import org.json.JSONObject
 import java.text.NumberFormat
@@ -173,7 +174,7 @@ internal class CheckpointCard(private val context: Context) {
         if (url == null || url.isEmpty()) return null
         val image = SimpleDraweeView(context)
         MGImages.setImage(image, url)
-        if (round) MGImages.setRoundingParams(image, iconSize / 2f, true, null, null, null)
+        if (round) RoundPicture.apply(image)
         return image
     }
 

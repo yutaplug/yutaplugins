@@ -5,6 +5,7 @@ import com.aliucord.patcher.PreHook
 import com.discord.widgets.chat.list.entries.BlockedMessagesEntry
 import com.discord.widgets.chat.list.model.WidgetChatListModelMessages
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 
 /**
  * Messages from people you blocked leave no trace in the chat: no "N blocked messages" row. Discord gathers a run of
@@ -17,6 +18,17 @@ internal class HideBlockedMessagesFix :
         "Hide blocked messages",
         "Removes the \"blocked messages\" rows from chats, so messages from people you blocked don't show at all.",
     ) {
+    private val alsoIgnored = FixOption(
+        "hideIgnoredMessages",
+        "Hide ignored messages too",
+        "Messages from people you ignored in newer Discord don't show either. This app can't ignore people itself.",
+        false,
+    )
+
+    override val fixOptions = listOf(alsoIgnored)
+
+    private val ignored by lazy { IgnoredPeople(this) }
+
     override fun start(context: Context) {
         val constructor = WidgetChatListModelMessages::class.java.declaredConstructors.first {
             it.parameterTypes.isNotEmpty() && it.parameterTypes[0] == List::class.java
@@ -28,7 +40,14 @@ internal class HideBlockedMessagesFix :
                 if (items.any { it is BlockedMessagesEntry }) call.args[0] = items.filter { it !is BlockedMessagesEntry }
             },
         )
+        ignored.start(isOptionOn(alsoIgnored))
+        ignored.refreshChat()
     }
 
-    override fun stop(context: Context) {}
+    override fun stop(context: Context) {
+        ignored.stop()
+        ignored.refreshChat()
+    }
+
+    override fun onOptionChanged(option: FixOption) = ignored.turn(isOptionOn(option))
 }

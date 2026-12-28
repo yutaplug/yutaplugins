@@ -80,7 +80,13 @@ internal object ActivityInstances {
 
     @Volatile private var listening = false
 
-    fun start() {
+    /** The fixes that use this, by id: it listens while there's one. */
+    private val owners = HashSet<String>()
+
+    @Synchronized
+    fun start(owner: String) {
+        owners.add(owner)
+        if (listening) return
         listening = true
         GatewayAPI.onEvent("EMBEDDED_ACTIVITY_UPDATE_V2", InstanceJson::class.java) { if (listening) take(it) }
         GatewayAPI.onEvent("INTERACTION_FAILURE", FailureJson::class.java) { failure ->
@@ -100,7 +106,11 @@ internal object ActivityInstances {
         }
     }
 
-    fun stop() {
+    /** Each owner takes its own [listeners] away; the two callbacks belong to Activities. */
+    @Synchronized
+    fun stop(owner: String) {
+        owners.remove(owner)
+        if (owners.isNotEmpty()) return
         listening = false
         try {
             val ours = setOf(InstanceJson::class.java, ReadyJson::class.java, GuildJson::class.java, FailureJson::class.java)
@@ -111,9 +121,11 @@ internal object ActivityInstances {
         }
         byId.clear()
         listeners.clear()
-        onSessionJoined = null
-        onInteractionFailed = null
     }
+
+    /** Whether [userId] is in an activity in [channelId]. */
+    fun isPlaying(userId: Long, channelId: Long): Boolean =
+        byId.values.any { it.channelId == channelId && it.userIds.contains(userId) }
 
     /** The activities running in [channelId], most players first. */
     fun inChannel(channelId: Long): List<ActivityInstance> =

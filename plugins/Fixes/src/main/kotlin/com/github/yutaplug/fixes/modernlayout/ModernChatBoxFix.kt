@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.RelativeLayout
 import com.aliucord.Utils
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.readonlykeyboard.FlexInputUpdates
 import de.robv.android.xposed.XC_MethodHook
 import java.lang.ref.WeakReference
@@ -20,6 +21,15 @@ internal class ModernChatBoxFix :
         "The chat box is one rounded card with its buttons inside, instead of separate round buttons around it. The gift " +
             "button is next to the emoji button, the + stays while you type, and messages go behind the chat box.",
     ) {
+    private val bigIconsOption = FixOption(
+        "modernChatBoxBigIcons",
+        "Bigger icons",
+        "The icons are as big as in the normal chat box and closer together, instead of newer Discord's size.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(bigIconsOption)
+
     private val cards = ArrayList<WeakReference<ChatBoxCard>>()
     private val inputId by lazy { Utils.getResId("main_input_container", "id") }
 
@@ -37,7 +47,7 @@ internal class ModernChatBoxFix :
         try {
             val root = FlexInputUpdates.fragmentOf(update)?.view ?: return
             val bar = root.findViewById<View>(inputId)?.parent as? RelativeLayout ?: return
-            val card = ChatBoxCard.of(bar) ?: ChatBoxCard.make(bar)?.also { made ->
+            val card = ChatBoxCard.of(bar) ?: ChatBoxCard.make(bar, isOptionOn(bigIconsOption))?.also { made ->
                 cards.removeAll { it.get() == null }
                 cards.add(WeakReference(made))
             }

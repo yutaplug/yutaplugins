@@ -148,8 +148,16 @@ internal class FrameView(context: Context) : View(context) {
     }
 }
 
-/** Fetches a frame SKU's item and images, then shows it (main thread). */
-internal fun showFrameSku(sku: Long, view: FrameView) {
+/**
+ * Fetches a frame SKU's images (and its item, when it isn't [known]), then shows it (main thread). [profileWidth] is
+ * how wide the profile it's on is, in px.
+ */
+internal fun showFrameSku(
+    sku: Long,
+    view: FrameView,
+    known: JSONObject? = null,
+    profileWidth: Int = view.resources.displayMetrics.widthPixels,
+) {
     if (sku == 0L) {
         view.setTag(FRAME_SKU_TAG, null)
         view.show(null)
@@ -157,15 +165,18 @@ internal fun showFrameSku(sku: Long, view: FrameView) {
     }
     if (view.getTag(FRAME_SKU_TAG) == sku) return
     view.setTag(FRAME_SKU_TAG, sku)
-    val width = (view.resources.displayMetrics.widthPixels * 1.3f).toInt()
+    if (known != null) return loadFrame(sku, known, view, profileWidth)
     CollectibleItems.get(sku, ProfileLooks.TYPE_FRAME) { item ->
-        if (item == null || view.getTag(FRAME_SKU_TAG) != sku) return@get
-        val (art, sources) = FrameArt.of(sku, item) ?: return@get
-        Utils.threadPool.execute {
-            FrameArt.load(sources, width)
-            Utils.mainThread.post {
-                if (view.getTag(FRAME_SKU_TAG) == sku) view.show(art)
-            }
+        if (item != null && view.getTag(FRAME_SKU_TAG) == sku) loadFrame(sku, item, view, profileWidth)
+    }
+}
+
+private fun loadFrame(sku: Long, item: JSONObject, view: FrameView, profileWidth: Int) {
+    val (art, sources) = FrameArt.of(sku, item) ?: return
+    Utils.threadPool.execute {
+        FrameArt.load(sources, (profileWidth * 1.3f).toInt())
+        Utils.mainThread.post {
+            if (view.getTag(FRAME_SKU_TAG) == sku) view.show(art)
         }
     }
 }

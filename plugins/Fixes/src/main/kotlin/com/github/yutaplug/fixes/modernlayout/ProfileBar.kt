@@ -65,8 +65,18 @@ internal class ProfileBar private constructor(
     private val statusLine: StatusLineFix,
     onSwipe: () -> Unit,
 ) {
-    /** How the bar is drawn: with the picture inside of the card, with fully round ends, and what you wear on it. */
-    class Look(val small: Boolean, val pill: Boolean, val allowed: BarLooks.Allowed)
+    /**
+     * How the bar is drawn: with the picture inside of the card, with fully round ends, what you wear on it, and with
+     * newer Discord's bell for your mentions, or Discord's old icon for them. With [newThemes], the tabs' color is New
+     * themes' and not a custom theme's.
+     */
+    class Look(
+        val small: Boolean,
+        val pill: Boolean,
+        val allowed: BarLooks.Allowed,
+        val hasBell: Boolean,
+        val newThemes: Boolean,
+    )
 
     /**
      * Which icons the user wants on the bar, whether tapping the open tab again goes home, instead of a Home icon, and
@@ -134,7 +144,10 @@ internal class ProfileBar private constructor(
     private val pages = PagesBehind(bar)
     private val fade = ListFade(bar, dp(top) + dp(height) / 2)
     private val card = FrameLayout(context)
-    private val cardBack = CardBack(card, behind)
+
+    // Read before the tabs lose their backgrounds.
+    private val cover = CardCover(context, if (look.newThemes) null else CardCover.customTabs(bar, frame, row))
+    private val cardBack = CardBack(card, behind, cover)
     private var selected: Any? = null
     private val slide = SettingsSlide(bar) { setFade() }
 
@@ -157,7 +170,7 @@ internal class ProfileBar private constructor(
     private fun cardColor(under: Int? = null): Int {
         val below = if (lightText) Color.BLACK else Color.WHITE
         val list = under ?: ColorUtils.compositeColors(ThemeUi.color(context, "colorBackgroundSecondary", below), below)
-        return ColorUtils.compositeColors(ModernColors.card(context), list)
+        return ColorUtils.compositeColors(cover.over(list), list)
     }
 
     private fun dress() {
@@ -240,8 +253,10 @@ internal class ProfileBar private constructor(
             }
         }
         setTabBacks(false)
-        // Its color is a tint, which stays.
-        bell.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_notifications_white_24dp", "drawable")))
+        // Newer icons draws this one as newer Discord's bell. Its color is a tint, which stays.
+        if (look.hasBell) {
+            bell.setImageDrawable(ContextCompat.getDrawable(context, Utils.getResId("ic_notifications_white_24dp", "drawable")))
+        }
         avatar.setAvatarBackgroundColor(color)
         for (circle in circles) circle.second.setStroke(dp(2), color)
     }

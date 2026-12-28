@@ -43,6 +43,7 @@ internal data class ServerSummary(
  * DM list has its own header: the banner scrolls away above it, and it stops at the top by itself.
  */
 internal class ServerHeader(context: Context) : LinearLayout(context) {
+    private val spacing = ModernListFix.spacing()
     private val strong = ThemeUi.color(context, "colorInteractiveActive", Color.WHITE)
     private val name = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
     private val about = TextView(context, null, 0, R.i.UiKit_TextView_Subtext)
@@ -65,7 +66,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
     init {
         tag = TAG
         orientation = VERTICAL
-        setPadding(0, 0, 0, dp(4))
+        setPadding(0, 0, 0, dp(spacing.underLine))
 
         name.textSize = 20f
         name.setTextColor(strong)
@@ -89,7 +90,10 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         val side = dp(16)
         addView(top, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(buttons, LayoutParams(LayoutParams.MATCH_PARENT, dp(32)).apply { setMargins(side, 0, side, 0) })
-        addView(line(context), LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(side, dp(12), side, 0) })
+        addView(
+            line(context),
+            LayoutParams(LayoutParams.MATCH_PARENT, dp(1)).apply { setMargins(side, dp(spacing.aboveLine), side, 0) },
+        )
     }
 
     fun show(server: ServerSummary) {
@@ -103,7 +107,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
         val hasButtons = server.canSearch || server.canInvite || server.events >= 0
         // With the name on the banner, the room above the buttons is the banner's (ModernListFix).
         top.visibility = visibleIf(!server.onBanner)
-        top.setPadding(dp(16), dp(TOP_DP), dp(16), if (hasButtons) dp(8) else 0)
+        top.setPadding(dp(16), dp(spacing.underBanner), dp(16), if (hasButtons) dp(spacing.aboveButtons) else 0)
         search.visibility = visibleIf(server.canSearch)
         invite.visibility = visibleIf(server.canInvite)
         events.visibility = visibleIf(server.events >= 0)
@@ -217,9 +221,6 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
 
     companion object {
         const val TAG = "fixes_server_header"
-
-        /** The room between the banner and what's under it. */
-        const val TOP_DP = 14
 
         fun line(context: Context) = View(context).apply { setBackgroundColor(ThemeUi.faint(context)) }
     }

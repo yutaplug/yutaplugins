@@ -25,7 +25,7 @@ internal class ProfileBarFix :
         "ModernProfileBar",
         "Floating profile bar",
         "A floating card with your picture, name and status takes the place of the tabs at the bottom, with Friends, " +
-            "Search and a bell for your mentions next to it. Tap your name for your settings, or hold it to change your " +
+            "Search and your mentions next to it. Tap your name for your settings, or hold it to change your " +
             "status. Tap it again to go back, or swipe the bar to switch between your server and direct messages. Pick the " +
             "icons and its shape in its options.",
     ) {
@@ -76,7 +76,12 @@ internal class ProfileBarFix :
         "Opens search. The box above your direct messages opens it too.",
         true,
     )
-    private val mentions = FixOption("profileBarMentions", "Mentions icon", "The bell, which opens your recent mentions.", true)
+    private val mentions = FixOption(
+        "profileBarMentions",
+        "Mentions icon",
+        "Opens your recent mentions. It's a bell with Newer icons on, and Discord's old @ icon without.",
+        true,
+    )
 
     override val fixOptions = listOf(tapAgain, swipe, slide, small, pill, nameplate, friends, search, mentions)
 
@@ -89,16 +94,28 @@ internal class ProfileBarFix :
             isOptionOn(swipe),
             isOptionOn(slide),
         )
-        val look = ProfileBar.Look(isOptionOn(small), isOptionOn(pill), BarLooks.Allowed.read(isOptionOn(nameplate)))
+        val allowed = BarLooks.Allowed.read(isOptionOn(nameplate))
         val line = plugin.fixes.first { it is StatusLineFix } as StatusLineFix
         patcher.patch(
             TabsHostBottomNavigationView::class.java.declaredMethods.first { it.name == "updateView" },
             Hook { call ->
                 try {
                     val tabs = call.thisObject as TabsHostBottomNavigationView
-                    val bar = ProfileBar.of(tabs) ?: ProfileBar.make(tabs, look, line, ::switchSides)?.also { made ->
-                        bars.removeAll { it.get() == null }
-                        bars.add(WeakReference(made))
+                    var bar = ProfileBar.of(tabs)
+                    if (bar == null) {
+                        // Newer icons and New themes may start after this fix, so they're only asked about here.
+                        val look = ProfileBar.Look(
+                            isOptionOn(small),
+                            isOptionOn(pill),
+                            allowed,
+                            plugin.hasNewIcons(),
+                            plugin.newThemes.colorsTabs(),
+                        )
+                        bar = ProfileBar.make(tabs, look, line, ::switchSides)
+                        if (bar != null) {
+                            bars.removeAll { it.get() == null }
+                            bars.add(WeakReference(bar))
+                        }
                     }
                     bar?.update(call.args[0], shown)
                 } catch (e: Throwable) {

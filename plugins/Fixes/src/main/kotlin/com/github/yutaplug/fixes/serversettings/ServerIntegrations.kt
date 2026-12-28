@@ -17,6 +17,7 @@ import com.discord.widgets.servers.WidgetServerSettingsIntegrations
 import com.discord.widgets.servers.WidgetServerSettingsIntegrationsListItem
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.FixPatcher
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
 import org.json.JSONArray
 import org.json.JSONObject
@@ -192,7 +193,7 @@ internal class ServerIntegrations(private val patcher: FixPatcher, private val l
         val context = header.context
         val icon = SimpleDraweeView(context)
         icon.tag = ICON_TAG
-        MGImages.setRoundingParams(icon, 0f, true, null, null, null)
+        RoundPicture.apply(icon)
         val size = ThemeUi.dp(context, ICON_DP)
         val params = RelativeLayout.LayoutParams(size, size)
         params.addRule(RelativeLayout.ALIGN_START, over)

@@ -9,6 +9,7 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.Guideline
 import com.aliucord.Utils
 import com.discord.utilities.images.MGImages
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.messagemenu.MenuRows
 
@@ -44,7 +45,12 @@ internal class MenuHeader(list: LinearLayout, rows: MenuRows, icon: String, titl
 
     /** A server's icon is a rounded square. The one of a DM is a profile picture. */
     fun shapeIcon(inServer: Boolean) {
-        MGImages.setRoundingParams(icon ?: return, if (inServer) ThemeUi.dp(context, 14).toFloat() else 0f, !inServer, null, null, null)
+        val icon = icon ?: return
+        if (inServer) {
+            MGImages.setRoundingParams(icon, ThemeUi.dp(context, 14).toFloat(), false, null, null, null)
+        } else {
+            RoundPicture.apply(icon)
+        }
     }
 
     private companion object {

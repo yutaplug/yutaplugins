@@ -4,9 +4,11 @@ import android.app.Activity
 import android.content.Context
 import com.aliucord.Http
 import com.aliucord.Utils
+import com.aliucord.api.rn.user.RNUserProfile
 import com.aliucord.patcher.Hook
 import com.aliucord.utils.GsonUtils
 import com.aliucord.utils.GsonUtils.fromJson
+import com.discord.api.user.UserProfile
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreUser
 import com.discord.widgets.settings.profile.SettingsUserProfileViewModel
@@ -14,19 +16,21 @@ import com.discord.widgets.settings.profile.WidgetEditUserOrGuildMemberProfile
 import com.github.yutaplug.fixes.CaptchaRequests
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.profilestyles.NameLooks
+import com.github.yutaplug.fixes.profilestyles.ProfileLooks
+import org.json.JSONArray
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 import com.discord.api.user.User as ApiUser
 
 /**
- * Newer Discord's Avatar Decoration, Nameplate, Display Name Style and Server Tag rows in the User Profile settings,
- * each opening a sheet to pick one ([ProfileRows]). Only for your own profile, not for your profile in a server.
+ * Newer Discord's Display Name Style, Badges, Avatar Decoration, Profile Effect, Profile Frame, Nameplate and Server Tag rows
+ * in the User Profile settings, each opening a sheet to pick one ([ProfileRows]). Only for your own profile, not for your profile in a server.
  */
 internal class ProfilePickersFix :
     Fix(
         "ProfilePickers",
         "Profile decorations and server tag",
-        "Change your avatar decoration, nameplate, display name style and server tag from the User Profile settings, or take them off, like on newer Discord.",
+        "Change your display name style, avatar decoration, profile effect, profile frame, nameplate and server tag from the User Profile settings, or take them off, and hide badges, like on newer Discord.",
     ) {
     /** What you wear, read again each time the page is opened. */
     var worn: Worn? = null
@@ -36,6 +40,12 @@ internal class ProfilePickersFix :
     var owned: OwnedItems? = null
         private set
     private val waitingForOwned = ArrayList<(OwnedItems?) -> Unit>()
+    private val waitingForProfile = ArrayList<(Boolean) -> Unit>()
+
+    /** Your badges, once they've loaded. */
+    var badges: BadgeList? = null
+        private set
+    private val waitingForBadges = ArrayList<(Boolean) -> Unit>()
 
     /** Bumped when the page opens, so answers for an older one (maybe another account's) are dropped. */
     private var visit = 0
@@ -71,6 +81,9 @@ internal class ProfilePickersFix :
         worn = null
         owned = null
         waitingForOwned.clear()
+        waitingForProfile.clear()
+        badges = null
+        waitingForBadges.clear()
         visit++
     }
 
@@ -82,8 +95,12 @@ internal class ProfilePickersFix :
         worn = now
         owned = null
         waitingForOwned.clear()
+        waitingForProfile.clear()
+        badges = null
+        waitingForBadges.clear()
         val mine = ++visit
-        made.show(now, null)
+        made.show(now, null, null)
+        loadBadges {}
         Utils.threadPool.execute {
             val user = try {
                 JSONObject(Http.Request.newDiscordRNRequest("/users/@me", "GET").use { it.setRequestTimeout(15_000).execute().text() })
@@ -95,14 +112,113 @@ internal class ProfilePickersFix :
                 if (mine != visit) return@post
                 if (user != null) worn = worn?.with(user)
                 showRows()
-                // Only their names are needed for the rows; the sheets ask for the rest when they're opened.
-                if (worn?.decoration != null || worn?.nameplate != null) loadOwned { showRows() }
+                loadProfile {
+                    // Only their names and pictures are needed for the rows; the sheets ask for the rest when they're opened.
+                    val wearing = worn
+                    if (wearing != null && ItemKind.values().any { it.of(wearing) != null }) loadOwned { showRows() }
+                }
+            }
+        }
+    }
+
+    /** Asks for your badges, once per visit to the page. [then] gets whether they're known now. */
+    fun loadBadges(then: (Boolean) -> Unit) {
+        if (badges != null) return then(true)
+        waitingForBadges.add(then)
+        if (waitingForBadges.size > 1) return
+        val mine = visit
+        Utils.threadPool.execute {
+            val loaded = try {
+                val answer = Http.Request.newDiscordRNRequest("/users/@me/badges", "GET")
+                    .use { it.setRequestTimeout(15_000).execute().text() }
+                BadgeList.of(JSONObject(answer))
+            } catch (e: Throwable) {
+                logger.warn("Couldn't load your badges: ${e.message}")
+                null
+            }
+            Utils.mainThread.post {
+                if (mine != visit) return@post
+                badges = loaded
+                showRows()
+                val waiting = ArrayList(waitingForBadges)
+                waitingForBadges.clear()
+                for (each in waiting) each(loaded != null)
+            }
+        }
+    }
+
+    /** Hides and sorts your badges like in [next]. They're asked for again afterwards, as the web app does. */
+    fun saveBadges(activity: () -> Activity?, next: BadgeList, done: (String?) -> Unit) {
+        val before = badges ?: return done("Couldn't load your badges.")
+        val mine = visit
+        val id = StoreStream.getUsers().me?.id
+        val change = next.changesFrom(before, StyleNitro.isThere())
+        if (change.length() == 0) return done(null)
+        CaptchaRequests.send(activity, logger, "/users/@me/badges/settings", "PATCH", change) { response, error ->
+            if (response == null) return@send done(error)
+            // Your profile, with the badges it shows now.
+            if (id != null) {
+                StoreStream.getUserProfile().fetchProfile(id, null, false) { profile ->
+                    Utils.mainThread.post { if (mine == visit) showInHeader(profile) }
+                }
+            }
+            if (mine != visit) return@send done(null)
+            badges = null
+            loadBadges { loaded ->
+                if (!loaded) {
+                    badges = next
+                    showRows()
+                }
+                val took = badges?.sameHidden(next) != false
+                if (!took) logger.warn("Discord accepted $change, but your badges didn't change")
+                done(if (took) null else "Discord accepted the change, but didn't make it.")
+            }
+        }
+    }
+
+    private fun showInHeader(profile: UserProfile?) {
+        try {
+            rows?.get()?.showInHeader(profile as? RNUserProfile ?: return)
+        } catch (e: Throwable) {
+            logger.error("Couldn't show your badges at the top of the page", e)
+        }
+    }
+
+    /** Asks for your profile's effect and frame, once per visit to the page. [then] gets whether they're known now. */
+    fun loadProfile(then: (Boolean) -> Unit) {
+        val me = StoreStream.getUsers().me
+        if (worn == null || me == null) return then(false)
+        if (worn?.profile != null) return then(true)
+        waitingForProfile.add(then)
+        if (waitingForProfile.size > 1) return
+        val mine = visit
+        val id = me.id
+        Utils.threadPool.execute {
+            val profile = try {
+                val answer = Http.Request.newDiscordRNRequest("/users/$id/profile?with_mutual_guilds=false", "GET")
+                    .use { it.setRequestTimeout(15_000).execute().text() }
+                WornProfile.of(JSONObject(answer).getJSONObject("user_profile"))
+            } catch (e: Throwable) {
+                logger.warn("Couldn't load your profile's effect and frame: ${e.message}")
+                null
+            }
+            Utils.mainThread.post {
+                if (mine != visit) return@post
+                if (profile != null) {
+                    worn = worn?.with(profile)
+                    // Loaded by a sheet before this: it lacks one you wear without having bought it.
+                    if (worn?.let { owned?.hasAll(it) } == false) owned = null
+                    showRows()
+                }
+                val waiting = ArrayList(waitingForProfile)
+                waitingForProfile.clear()
+                for (each in waiting) each(profile != null)
             }
         }
     }
 
     private fun showRows() {
-        rows?.get()?.show(worn ?: return, owned)
+        rows?.get()?.show(worn ?: return, owned, badges)
     }
 
     /** What you own, loaded once per visit to the page; [then] gets null when that failed, and asking again retries. */
@@ -151,6 +267,34 @@ internal class ProfilePickersFix :
                     showEverywhere(response, user)
                 } catch (e: Throwable) {
                     // It's saved all the same; Discord sends the change again by itself.
+                    logger.error("Couldn't show what was saved", e)
+                }
+            }
+            done(problem)
+        }
+    }
+
+    /** Changes what your profile wears to [next]. Discord answers with the profile, not with your account. */
+    fun saveProfile(activity: () -> Activity?, next: WornProfile, done: (String?) -> Unit) {
+        val mine = visit
+        val id = StoreStream.getUsers().me?.id ?: return done("Couldn't find your account.")
+        val change = JSONObject().put(WornProfile.SAVE_AS, JSONArray(next.skus().map { it.toString() }))
+        CaptchaRequests.send(activity, logger, "/users/@me/profile", "PATCH", change) { response, error ->
+            var problem = error
+            if (response != null) {
+                try {
+                    val answer = JSONObject(response)
+                    val now = if (answer.has(WornProfile.LIST)) WornProfile.of(answer) else next
+                    if (now.skus().toSet() != next.skus().toSet()) {
+                        logger.warn("Discord accepted $change, but your profile has ${now.skus()}")
+                        problem = "Discord accepted the change, but didn't make it."
+                    }
+                    if (mine == visit) {
+                        worn = worn?.with(now)
+                        showRows()
+                    }
+                    ProfileLooks.wear(id, now.of(ItemKind.EFFECT)?.sku ?: 0L, now.of(ItemKind.FRAME)?.sku ?: 0L)
+                } catch (e: Throwable) {
                     logger.error("Couldn't show what was saved", e)
                 }
             }

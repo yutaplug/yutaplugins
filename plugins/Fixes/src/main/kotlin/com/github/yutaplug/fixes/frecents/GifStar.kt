@@ -101,6 +101,53 @@ internal object GifMedia {
     }
 
     /**
+     * [link] (a favorite [width] by [height], 0 when unknown) at the size of a picker tile, when its host can make one:
+     * Tenor's and Giphy's small GIFs, or Discord's media proxy for uploaded files and links behind it. A video or AVIF
+     * picture gets a still from the proxy. Any other link comes back as it is.
+     *
+     * Fresco decodes every frame of a GIF at its full size, and on the main thread when one isn't ready in time, so
+     * a few originals in the picker (Tenor's are 20 times the size of its small ones) froze the app.
+     */
+    fun tileVersion(link: String, width: Int, height: Int): String {
+        val direct = unproxied(link)
+        val tenor = TENOR_GIF.matcher(direct)
+        if (tenor.find()) return direct.substring(0, tenor.start()) + tenor.group(1) + TENOR_TINY_GIF + tenor.group(2) + ".gif"
+        val giphy = GIPHY_GIF.matcher(direct)
+        if (giphy.find()) return direct.substring(0, giphy.start()) + giphy.group(1) + "200w.gif"
+
+        val uploaded = canonical(link).startsWith(CDN_ATTACHMENTS)
+        if (!uploaded && direct == link) return link
+        val still = needsStill(link)
+        if (!still && width > 0 && height > 0 && width <= TILE_WIDTH && height <= TILE_MAX_HEIGHT) return link
+        val file = canonical(link.substringBefore('#').substringBefore('?'))
+        val out = StringBuilder(if (uploaded) PROXY_ATTACHMENTS + file.substring(CDN_ATTACHMENTS.length) else file).append('?')
+        // An uploaded file's signature stays, the size and format asked for before don't.
+        for (param in link.substringBefore('#').substringAfter('?', "").split('&')) {
+            if (param.isEmpty() || param.substringBefore('=').lowercase(Locale.ROOT) in PROXY_PARAMS) continue
+            out.append(param).append('&')
+        }
+        val tall = if (width > 0 && height > 0) (TILE_WIDTH.toLong() * height / width).toInt() else TILE_MAX_HEIGHT
+        out.append("width=").append(TILE_WIDTH)
+        out.append("&height=").append(Math.max(1, Math.min(tall, TILE_MAX_HEIGHT)))
+        if (still) {
+            out.append("&format=webp")
+        } else if (pathOf(link).endsWith(".webp")) {
+            // The proxy makes a still of an animated WebP unless it's asked not to.
+            out.append("&animated=true")
+        }
+        return out.toString()
+    }
+
+    /** Whether [url] is a video or an AVIF picture, which Fresco can't draw. A still the proxy makes of one is fine. */
+    fun needsStill(url: String): Boolean {
+        if (url.endsWith("&format=webp")) return false
+        val path = pathOf(url)
+        return path.endsWith(".mp4") || path.endsWith(".webm") || path.endsWith(".mov") || path.endsWith(".avif")
+    }
+
+    private fun pathOf(url: String): String = url.substringBefore('?').substringBefore('#').lowercase(Locale.ROOT)
+
+    /**
      * Whether a saved favorite ([url], [src]) is the same GIF as [gif]. Clients save one GIF under slightly different
      * links (the media proxy or the CDN, attachment links with new `ex`/`is`/`hm` parameters each time, http or
      * https), so links are compared without those differences, and a matching media file counts too.
@@ -221,6 +268,12 @@ internal object GifMedia {
     /** A Tenor GIF file, as the picker loads them: the same media id and format suffix as [TENOR_VIDEO], as .gif. */
     private val TENOR_GIF = Pattern.compile("((?:media\\d*|c)\\.tenor\\.com/[A-Za-z0-9_-]+)[A-Za-z0-9_-]{5}(/[^/?#]+?)\\.gif")
     private val GIPHY_VIDEO = Pattern.compile("(giphy\\.com/media/(?:v1\\.[^/]+/)?[A-Za-z0-9]+/)[^/?#]+\\.mp4")
+    private val GIPHY_GIF = Pattern.compile("(giphy\\.com/media/(?:v1\\.[^/]+/)?[A-Za-z0-9]+/)[^/?#]+\\.(?:gif|webp)")
+
+    /** A tile is about this many pixels wide in Tenor's small GIFs too (220). */
+    private const val TILE_WIDTH = 240
+    private const val TILE_MAX_HEIGHT = 480
+    private val PROXY_PARAMS = setOf("width", "height", "format", "quality", "size", "animated")
     private const val PROXY_EXTERNAL = ".discordapp.net/external/"
     private const val PROXY_ATTACHMENTS = "https://media.discordapp.net/attachments/"
     private const val CDN_ATTACHMENTS = "https://cdn.discordapp.com/attachments/"

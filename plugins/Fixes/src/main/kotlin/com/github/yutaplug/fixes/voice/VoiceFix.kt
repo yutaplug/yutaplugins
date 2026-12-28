@@ -31,7 +31,9 @@ internal class VoiceFix :
             "controls) and voice channel statuses (set yours by tapping the channel name at the top of the call " +
             "screen). Pinch to zoom into a camera or screen share that fills the call screen. When you start sharing " +
             "your screen it asks for the quality (up to your screen's own resolution and 60 FPS, instead of always 720p " +
-            "at 30) and whether to share your apps' sound. /davevoice shows the connection status. Its " +
+            "at 30) and whether to share your apps' sound. While you share, you can still see the others in the call " +
+            "and watch their streams. The voice overlay's menu can deafen you, share your screen and shows everyone " +
+            "in the call. /davevoice shows the connection status. Its " +
             "options are in Discord's Voice & Video settings too.",
     ) {
     private var channelStatus: ChannelStatus? = null
@@ -42,6 +44,7 @@ internal class VoiceFix :
     private var wholeCamera: WholeCamera? = null
     private var floatingCamera: FloatingCamera? = null
     private var muteSync: MuteSync? = null
+    private var watching: WatchWhileSharing? = null
 
     override val fixOptions: List<FixOption>
         get() = listOfNotNull(
@@ -181,6 +184,8 @@ internal class VoiceFix :
         channelStatus = ChannelStatus(patcher, logger).also { it.start() }
         soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
         screenShare = ScreenShareQuality(patcher, logger, settings, resources).also { it.start() }
+        watching = WatchWhileSharing(patcher, logger).also { it.start() }
+        OverlayMenu(patcher, logger).start()
         CameraQuestion(patcher, settings).start()
         val camera = WholeCamera(patcher, settings).also { it.start() }
         wholeCamera = camera
@@ -203,6 +208,8 @@ internal class VoiceFix :
         soundboard = null
         screenShare?.stop()
         screenShare = null
+        watching?.stop()
+        watching = null
         callSwipe?.stop()
         callSwipe = null
         pinchZoom?.stop()

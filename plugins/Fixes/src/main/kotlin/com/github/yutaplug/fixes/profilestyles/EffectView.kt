@@ -261,14 +261,16 @@ internal class EffectView(context: Context) : View(context) {
     }
 }
 
-/** Fetches the item of an effect SKU and shows it in [view] (main thread). */
-internal fun EffectView.showSku(sku: Long) {
+/** Shows the effect with that SKU (main thread), fetching its item when it isn't [known]. */
+internal fun EffectView.showSku(sku: Long, known: JSONObject? = null) {
     if (sku == 0L) {
+        setTag(EFFECT_SKU_TAG, null)
         show(null)
         return
     }
     if (getTag(EFFECT_SKU_TAG) == sku) return
     setTag(EFFECT_SKU_TAG, sku)
+    if (known != null) return show(known)
     CollectibleItems.get(sku, ProfileLooks.TYPE_EFFECT) { item ->
         if (getTag(EFFECT_SKU_TAG) == sku) show(item)
     }

@@ -20,6 +20,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.frecents.GifMedia
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -137,6 +138,8 @@ internal class GifPickerCacheFix :
             Hook { call ->
                 if (call.thisObject !== bindingGif) return@Hook
                 val url = call.result as? String ?: return@Hook
+                // A favorite video without a still yet: the picker can't draw it, so it isn't worth downloading.
+                if (GifMedia.needsStill(url)) return@Hook
                 cachedFile(url)?.let { call.result = it } ?: run { missed = url }
             },
         )
@@ -167,7 +170,7 @@ internal class GifPickerCacheFix :
                     is GifCategoryItem.Trending -> item.gifPreviewUrl
                     else -> null
                 } ?: return@Hook
-                if (!url.startsWith("http")) return@Hook
+                if (!url.startsWith("http") || GifMedia.needsStill(url)) return@Hook
                 val id = GifPickerImages.previewImageId
                 val image = (call.thisObject as GifCategoryViewHolder).itemView.findViewById<ImageView>(id) ?: return@Hook
                 val file = cachedFile(url)

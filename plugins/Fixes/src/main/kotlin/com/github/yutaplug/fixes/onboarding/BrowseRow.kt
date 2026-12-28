@@ -9,6 +9,7 @@ import com.aliucord.Utils
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlist.ModernListFix
 
 /** The Browse Channels or Channels & Roles row of a server's channel list. */
 internal data class BrowseItem(val guildId: Long, val label: String) : ChannelListItem {
@@ -49,6 +50,7 @@ internal class BrowseRow(adapter: WidgetChannelsListAdapter) :
             itemView.background = ContextCompat.getDrawable(context, highlight.resourceId)
             itemView.setPadding(0, top, 0, bottom)
         }
+        ModernListFix.padRow(itemView)
     }
 
     override fun onConfigure(position: Int, item: ChannelListItem) {

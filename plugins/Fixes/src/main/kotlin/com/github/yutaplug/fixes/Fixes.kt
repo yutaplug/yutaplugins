@@ -40,6 +40,7 @@ import com.github.yutaplug.fixes.editupdates.EditUpdatesFix
 import com.github.yutaplug.fixes.replacedplugins.ReplacedPlugins
 import com.github.yutaplug.fixes.replyedits.ReplyEditsFix
 import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
+import com.github.yutaplug.fixes.filenames.FileNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
 import com.github.yutaplug.fixes.fakenitro.DecorFix
 import com.github.yutaplug.fixes.fakenitro.FakeEmojisFix
@@ -92,6 +93,7 @@ import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
 import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
+import com.github.yutaplug.fixes.layout.HideMutedMentionsFix
 import com.github.yutaplug.fixes.layout.HideNoteFix
 import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
 import com.github.yutaplug.fixes.readonlychatbox.HideReadOnlyChatBoxFix
@@ -109,6 +111,7 @@ import com.github.yutaplug.fixes.securityalerts.SecurityAlertsFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerBlurFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
+import com.github.yutaplug.fixes.statusbubble.StatusBubbleFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
@@ -148,8 +151,10 @@ import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
+import com.github.yutaplug.fixes.newicons.ChannelThreadIcons
 import com.github.yutaplug.fixes.newicons.NewIconsFix
 import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
+import com.github.yutaplug.fixes.spoilertaps.SpoilerTapsFix
 import com.github.yutaplug.fixes.jumpbutton.JumpButtonFix
 import com.github.yutaplug.fixes.pickertopbar.PickerTopBarFix
 import com.github.yutaplug.fixes.dmpreviews.DmPreviewsFix
@@ -225,8 +230,8 @@ import com.github.yutaplug.fixes.modactions.HideModActionsFix
 import com.github.yutaplug.fixes.calltime.CallTimeFix
 import com.github.yutaplug.fixes.layout.BiggerMediaPickerFix
 import com.github.yutaplug.fixes.layout.ChannelSpacingFix
-import com.github.yutaplug.fixes.layout.ChannelThreadIconsFix
 import com.github.yutaplug.fixes.layout.SpacedChannelNamesFix
+import com.github.yutaplug.fixes.layout.ThreadsButtonFix
 import com.github.yutaplug.fixes.layout.UncappedTimestampsFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
 import com.github.yutaplug.fixes.layout.CollapsibleSettingsFix
@@ -247,6 +252,7 @@ import com.github.yutaplug.fixes.modernlayout.ModernChannelMenuFix
 import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
 import com.github.yutaplug.fixes.modernlayout.ModernMessageMenuFix
 import com.github.yutaplug.fixes.modernlayout.ProfileBarFix
+import com.github.yutaplug.fixes.modernlayout.TypingLineFix
 import com.github.yutaplug.fixes.modernlist.ModernListFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
@@ -260,6 +266,7 @@ import com.github.yutaplug.fixes.videoawake.VideoAwakeFix
 import com.github.yutaplug.fixes.videoresume.VideoResumeFix
 import com.github.yutaplug.fixes.viewraw.ViewRawFix
 import com.github.yutaplug.fixes.voice.VoiceFix
+import com.github.yutaplug.fixes.voiceactivities.VoiceActivitiesFix
 import com.github.yutaplug.fixes.voicechannelmenu.VoiceChannelSheet
 import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
 import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
@@ -290,7 +297,9 @@ class Fixes : Plugin() {
         LinkParenthesesFix(),
         SpoilerCornersFix(),
         SentSpoilersFix(),
+        SpoilerTapsFix(),
         GroupIconsFix(),
+        FileNamesFix(),
         ChannelFlashFix(),
         NsfwFlashFix(),
         DmListTopFix(),
@@ -381,6 +390,7 @@ class Fixes : Plugin() {
         SilentLeaveFix(),
         ProfileActivitiesFix(),
         StatusLineFix(),
+        StatusBubbleFix(),
         TimeMention(),
         AltText(),
         ForumTagsFix(),
@@ -424,6 +434,7 @@ class Fixes : Plugin() {
         SkinTonesFix(),
         MediaGroupsFix(),
         CallTimeFix(),
+        VoiceActivitiesFix(),
         ProfileStylesFix(),
         EnhancedRoleColorsFix(),
         MemberSinceFix(),
@@ -509,6 +520,7 @@ class Fixes : Plugin() {
         HideCallButtonsFix(),
         HideCallLogsFix(),
         HideModActionsFix(),
+        HideMutedMentionsFix(),
         HideNoteFix(),
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
@@ -520,6 +532,7 @@ class Fixes : Plugin() {
     private val modern: List<Fix> = listOf(
         ModernListFix(),
         ModernChatBoxFix(),
+        TypingLineFix(),
         ModernMessageMenuFix(),
         ModernChannelMenuFix(),
         ProfileBarFix(),
@@ -533,13 +546,13 @@ class Fixes : Plugin() {
         ChannelMenuFix(),
         ThreadMenuFix(),
         ChannelSpacingFix(),
-        ChannelThreadIconsFix(),
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
         CompactMessagesFix(),
         FolderLineFix(),
         ServerIconShapeFix(),
         SpacedChannelNamesFix(),
+        ThreadsButtonFix(),
         UncappedTimestampsFix(),
         EmptyTextGapFix(),
         ForwardLookFix(),
@@ -610,7 +623,8 @@ class Fixes : Plugin() {
             turnOffOnce("GifPickerCache", GIF_CACHE_TURNED_OFF)
             oldAudioLayoutMerged()
             copyMediaMerged()
-            threadIconsSplitOff()
+            ChannelThreadIcons.mergeOldSwitch(settings)
+            typingLineSplitOff()
             UnreadMessagesFix.mergeOldSwitches(settings)
         }
         ImageLoadLog.patch(patcher)
@@ -1218,13 +1232,11 @@ class Fixes : Plugin() {
         settings.remove("enabled_AudioPlayerOldLayout")
     }
 
-    /**
-     * "No threads icon on channels" was a part of Newer icons before: whoever had that on when updating keeps it, once.
-     */
-    private fun threadIconsSplitOff() {
-        if (settings.getBool(THREAD_ICONS_SPLIT, false)) return
-        if (fixes.any { it is NewIconsFix && isFixEnabled(it) }) settings.setBool("enabled_${ChannelThreadIconsFix.ID}", true)
-        settings.setBool(THREAD_ICONS_SPLIT, true)
+    /** Modern typing line was a part of Modern chat box before: whoever had that on when updating keeps it, once. */
+    private fun typingLineSplitOff() {
+        if (settings.getBool(TYPING_LINE_SPLIT, false)) return
+        if (fixes.any { it is ModernChatBoxFix && isFixEnabled(it) }) settings.setBool("enabled_${TypingLineFix.ID}", true)
+        settings.setBool(TYPING_LINE_SPLIT, true)
     }
 
     private fun enabledKey(fix: Fix) = "enabled_${fix.id}"
@@ -1250,8 +1262,8 @@ class Fixes : Plugin() {
         /** Set once the GIF and sticker cache was turned off for everyone (it became optional). */
         const val GIF_CACHE_TURNED_OFF = "gifCacheTurnedOff"
 
-        /** Set once "No threads icon on channels" was turned on for those who had it as a part of Newer icons. */
-        const val THREAD_ICONS_SPLIT = "channelThreadIconsSplit"
+        /** Set once Modern typing line was turned on for those who had it as a part of Modern chat box. */
+        const val TYPING_LINE_SPLIT = "modernTypingLineSplit"
 
         /** Plugins the user chose not to disable when asked at startup (comma-separated). */
         const val KEPT_PLUGINS = "replaceKeptPlugins"

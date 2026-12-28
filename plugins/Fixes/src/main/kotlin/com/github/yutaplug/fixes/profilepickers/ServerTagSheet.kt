@@ -4,7 +4,6 @@ import android.graphics.Color
 import android.util.TypedValue
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.RadioButton
 import android.widget.TextView
@@ -12,8 +11,6 @@ import androidx.core.content.ContextCompat
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.discord.models.guild.Guild
-import com.discord.utilities.icon.IconUtils
-import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.google.android.material.radiobutton.MaterialRadioButton
 import org.json.JSONObject
@@ -95,16 +92,7 @@ internal class ServerTagSheet : PickerSheet() {
             // Lined up with the title, where the pictures of the others are.
             name.setPaddingRelative(0, name.paddingTop, name.paddingEnd, name.paddingBottom)
         } else {
-            val letters = row.findViewById<TextView>(Utils.getResId("item_text", "id"))
-            val icon = row.findViewById<SimpleDraweeView>(Utils.getResId("item_icon", "id"))
-            if (server.icon != null) {
-                letters.visibility = View.GONE
-                (icon.parent as? ViewGroup)?.background = null
-                IconUtils.setIcon(icon, server)
-            } else {
-                icon.visibility = View.GONE
-                letters.text = server.shortName
-            }
+            PickerViews.showServer(row.findViewById(Utils.getResId("item_avatar_wrap", "id")), server)
             val chip = PickerViews.Chip(context).apply { show(tag) }
             val place = LinearLayout.LayoutParams(PickerViews.WRAP, PickerViews.WRAP)
             place.marginEnd = ThemeUi.dp(context, 8)

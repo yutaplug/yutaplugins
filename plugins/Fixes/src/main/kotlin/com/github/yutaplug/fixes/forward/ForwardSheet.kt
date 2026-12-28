@@ -61,6 +61,8 @@ internal class ForwardSheet(
 
     override fun onViewCreated(view: View, bundle: Bundle?) {
         super.onViewCreated(view, bundle)
+        // Opens all the way up, and one swipe down closes it.
+        setBottomSheetCollapsedStateDisabled()
         val context = requireContext()
         addView(
             TextView(context, null, 0, R.i.UiKit_Settings_Item_Header).apply {
@@ -122,6 +124,15 @@ internal class ForwardSheet(
         all = targets()
         showList()
         updateButton()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // As tall as the screen, also when a search leaves only a few rows. The view is in its dialog only from here on.
+        val sheet = view?.parent as? View ?: return
+        val params = sheet.layoutParams ?: return
+        params.height = ViewGroup.LayoutParams.MATCH_PARENT
+        sheet.layoutParams = params
     }
 
     /** [name]'s view in [layout], taken out of it. */
@@ -249,7 +260,8 @@ internal class ForwardSheet(
         val check = row.findViewById<MaterialCheckBox>(Utils.getResId("user_selected_checkbox", "id"))
 
         avatar?.let {
-            MGImages.setRoundingParams(it, 0f, true, null, null, null)
+            // The row's layout makes it round. MGImages.setRoundingParams would undo that: its circle only paints over the
+            // corners, in a color it has to be given.
             if (target.icon != null) MGImages.setImage(it, target.icon) else it.setImageURI(null as String?)
         }
         name?.text = SpannableStringBuilder(target.title).apply {

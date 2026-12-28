@@ -56,6 +56,28 @@ class GifMediaTest {
     }
 
     @Test
+    fun showsFavoritesAtTileSize() {
+        val tiny = "https://media.tenor.com/5XGmCH0FGOcAAAAM/anime-baka.gif"
+        assertEquals(tiny, GifMedia.tileVersion("https://media.tenor.com/5XGmCH0FGOcAAAAC/anime-baka.gif", 498, 280))
+        assertEquals(tiny, GifMedia.tileVersion(tiny, 498, 280))
+        assertEquals("https://media.giphy.com/media/abc123/200w.gif", GifMedia.tileVersion("https://media.giphy.com/media/abc123/giphy.gif", 0, 0))
+        assertEquals(
+            "https://media.discordapp.net/attachments/1/2/cat.gif?ex=1&is=2&hm=3&width=240&height=120",
+            GifMedia.tileVersion("https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1&is=2&hm=3&", 800, 400),
+        )
+        val external = "https://images-ext-1.discordapp.net/external/sig/https/example.com/cat"
+        assertEquals("$external.gif?width=240&height=480", GifMedia.tileVersion("$external.gif?width=900&height=900", 0, 0))
+        assertEquals("$external.webp?width=240&height=240&animated=true", GifMedia.tileVersion("$external.webp", 900, 900))
+        val still = GifMedia.tileVersion("$external.mp4", 100, 100)
+        assertEquals("$external.mp4?width=240&height=240&format=webp", still)
+        assertFalse(GifMedia.needsStill(still))
+        // Small enough already, or on a host that has no smaller one.
+        assertEquals("$external.gif", GifMedia.tileVersion("$external.gif", 200, 200))
+        assertEquals("https://example.com/cat.gif?b=1", GifMedia.tileVersion("https://example.com/cat.gif?b=1", 900, 900))
+        assertTrue(GifMedia.needsStill("https://static.klipy.com/ii/a/b.mp4"))
+    }
+
+    @Test
     fun sameGifUnderOtherLinks() {
         val saved = FavoriteGif("https://cdn.discordapp.com/attachments/1/2/cat.gif?ex=1&is=2&hm=3", "x", false, 0, 0, 0)
         assertTrue(GifMedia.sameGif(saved.url, saved.src, FavoriteGif("https://media.discordapp.net/attachments/1/2/cat.gif?ex=9", "y", false, 0, 0, 0)))

@@ -16,7 +16,7 @@ import com.google.android.material.bottomsheet.BottomSheetBehavior
 import org.json.JSONObject
 import java.lang.ref.WeakReference
 
-/** What the four sheets share: the title, an Apply button that stays under the list, and saving. */
+/** What the sheets share: the title, an Apply button that stays under the list, and saving. */
 internal abstract class PickerSheet : BottomSheet() {
     /** Whether the sheet's views are there, for answers that come after it was closed. */
     @Volatile protected var open = false
@@ -81,7 +81,15 @@ internal abstract class PickerSheet : BottomSheet() {
     protected abstract fun onSaveFailed()
 
     /** Saves [change] and closes the sheet; when that fails, says why. One at a time. */
-    protected fun save(change: JSONObject, method: String = "PATCH", route: String = "/users/@me") {
+    protected fun save(change: JSONObject, method: String = "PATCH", route: String = "/users/@me") =
+        send { fix, activity, done -> fix.save(activity, method, route, change, done) }
+
+    /** The same for what your profile wears. */
+    protected fun save(profile: WornProfile) = send { fix, activity, done -> fix.saveProfile(activity, profile, done) }
+
+    protected fun save(badges: BadgeList) = send { fix, activity, done -> fix.saveBadges(activity, badges, done) }
+
+    private fun send(request: (ProfilePickersFix, () -> Activity?, (String?) -> Unit) -> Unit) {
         val fix = ProfilePickersFix.active ?: return
         if (saving) return
         saving = true
@@ -90,7 +98,7 @@ internal abstract class PickerSheet : BottomSheet() {
         // Weak: the request outlives a closed sheet, and must not keep its screen.
         val screen = WeakReference<Activity>(requireActivity())
         val sheet = WeakReference(this)
-        fix.save({ screen.get()?.takeIf { !it.isFinishing } }, method, route, change) { error ->
+        request(fix, { screen.get()?.takeIf { !it.isFinishing } }) { error ->
             if (error == null) Utils.showToast("Profile saved")
             val shown = sheet.get()?.takeIf { it.open }
             if (shown == null) {

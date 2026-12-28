@@ -56,7 +56,10 @@ internal class IdentityEditor(private val fix: DisplayNamePronounsFix, private v
         var at = list.indexOfChild(nick) + 1
         if (guildId == null) {
             val name = section("Display Name", NAME_LIMIT, loaded.user.username)
+            name.first.tag = NAME_TAG
             list.addView(name.first, at++)
+            // The display name style goes between the two, and may be there already.
+            if (list.getChildAt(at)?.tag == STYLE_TAG) at++
             displayName = Field(name.second, currentDisplayName()).also { it.input.editText?.setText(it.saved) }
         }
         val words = section("Pronouns", PRONOUNS_LIMIT, "Add your pronouns")
@@ -240,8 +243,12 @@ internal class IdentityEditor(private val fix: DisplayNamePronounsFix, private v
             }.show(screen.parentFragmentManager, "FixesProfileDiscard")
     }
 
-    private companion object {
-        const val NAME_LIMIT = 32
-        const val PRONOUNS_LIMIT = 40
+    companion object {
+        /** Tags of the Display Name section, and of the Display Name Style row (from `profilepickers`) that goes under it. */
+        const val NAME_TAG = "FixesDisplayName"
+        const val STYLE_TAG = "FixesDisplayNameStyle"
+
+        private const val NAME_LIMIT = 32
+        private const val PRONOUNS_LIMIT = 40
     }
 }

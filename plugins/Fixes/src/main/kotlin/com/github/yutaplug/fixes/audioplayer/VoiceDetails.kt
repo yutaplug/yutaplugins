@@ -125,9 +125,10 @@ internal class VoiceDetails(logger: Logger) {
         }
     }
 
-    private companion object {
-        @Volatile var idField: Field? = null
+    companion object {
+        @Volatile private var idField: Field? = null
 
+        /** An attachment's id, for which it has no getter, or 0 when it hasn't been read yet. */
         fun idOf(file: Any): Long = try {
             val field = idField ?: file.javaClass.getDeclaredField("id").apply { isAccessible = true }.also { idField = it }
             field.getLong(file)

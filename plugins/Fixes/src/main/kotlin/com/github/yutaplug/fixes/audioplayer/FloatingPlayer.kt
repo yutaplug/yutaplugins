@@ -46,7 +46,8 @@ internal class FloatingPlayer(private val actions: Actions) {
     private var offsetX = 0f
     private var offsetY = 0f
 
-    fun show(screen: Activity, title: CharSequence, place: CharSequence, playing: Boolean, fraction: Float) {
+    /** With [scroll], a title that's too long moves along instead of being cut off. */
+    fun show(screen: Activity, title: CharSequence, place: CharSequence, playing: Boolean, fraction: Float, scroll: Boolean) {
         val content = screen.findViewById<ViewGroup>(android.R.id.content) ?: return
         var view = card?.get()
         if (view == null || view.context !== screen || view.parent !== content) {
@@ -65,10 +66,14 @@ internal class FloatingPlayer(private val actions: Actions) {
         }
         view.visibility = View.VISIBLE
         view.update(title, place, playing, fraction)
+        view.scrollTitle(scroll)
     }
 
     fun hide() {
-        card?.get()?.visibility = View.GONE
+        val view = card?.get() ?: return
+        view.visibility = View.GONE
+        // Nothing to move while it's out of sight.
+        view.scrollTitle(false)
     }
 
     /** Takes it off its screen for good. */
@@ -172,6 +177,16 @@ internal class FloatingPlayer(private val actions: Actions) {
                 (icon.parent?.parent as? View)?.contentDescription = if (playing) "Pause" else "Play"
             }
             ring.fraction = fraction
+        }
+
+        /** Android moves the text of a selected view with this ellipsize, over and over, when it doesn't fit. */
+        fun scrollTitle(on: Boolean) {
+            if (title.isSelected == on) return
+            title.isSingleLine = on
+            title.maxLines = 1
+            title.marqueeRepeatLimit = -1
+            title.ellipsize = if (on) TextUtils.TruncateAt.MARQUEE else TextUtils.TruncateAt.END
+            title.isSelected = on
         }
 
         /** Moves the card with the finger; a tap opens the message; let go mostly off the side, it closes. */

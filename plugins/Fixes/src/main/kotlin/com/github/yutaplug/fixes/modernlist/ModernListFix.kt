@@ -17,7 +17,6 @@ import com.discord.api.guild.GuildFeature
 import com.discord.models.guild.Guild
 import com.discord.stores.StoreStream
 import com.discord.utilities.font.FontUtils
-import com.discord.utilities.premium.GuildBoostUtils
 import com.discord.widgets.channels.list.WidgetChannelListModel
 import com.discord.widgets.channels.list.WidgetChannelsList
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
@@ -39,6 +38,7 @@ import com.github.yutaplug.fixes.onboarding.PickRow
 import com.google.android.material.appbar.AppBarLayout
 import com.google.android.material.appbar.CollapsingToolbarLayout
 import de.robv.android.xposed.XC_MethodHook
+import java.util.Collections
 import java.util.WeakHashMap
 
 /**
@@ -68,12 +68,25 @@ internal class ModernListFix :
             "takes less space. Other servers stay the same.",
         false,
     )
+    private val compactOption = FixOption(
+        "modernListCompact",
+        "Compact",
+        "A thinner boost bar, and smaller gaps around it, the server's name, the buttons and the Browse Channels and " +
+            "Events rows.",
+        false,
+    )
     private val membersOption = FixOption("modernListMembers", "Member count", "How many members the server has, under its name.", true)
     private val onlineOption = FixOption(
         "modernListOnline",
         "Online count",
         "How many members are online, under the server's name. Updated every few minutes. With the member count on " +
             "too, it takes the place of the word Community or Discoverable.",
+        false,
+    )
+    private val onlineLastOption = FixOption(
+        "modernListOnlineLast",
+        "Online count after members",
+        "The online count comes after the member count instead of before it. For when both are on.",
         false,
     )
     private val searchOption = FixOption("modernListSearch", "Search button", "Searches the server's messages.", true)
@@ -127,8 +140,10 @@ internal class ModernListFix :
         get() = listOf(
             pinOption,
             bannerOption,
+            compactOption,
             membersOption,
             onlineOption,
+            onlineLastOption,
             kindOption,
             iconOption,
             sheetOption,
@@ -173,8 +188,12 @@ internal class ModernListFix :
         patcher.patch(
             WidgetChannelsListAdapter::class.java.getDeclaredMethod("onCreateViewHolder", ViewGroup::class.java, Integer.TYPE),
             Hook { call ->
-                if (call.args[1] != ChannelListParts.LINE_TYPE) return@Hook
-                (call.result as? RecyclerView.ViewHolder)?.itemView?.let { alignLine(it) }
+                val row = call.result as? RecyclerView.ViewHolder ?: return@Hook
+                if (call.args[1] == ChannelListParts.LINE_TYPE) {
+                    alignLine(row.itemView)
+                } else if (row is WidgetChannelsListAdapter.ItemGuildScheduledEvents) {
+                    padRow(row.itemView)
+                }
             },
         )
         val configure = WidgetChannelsList::class.java.getDeclaredMethod("configureUI", WidgetChannelListModel::class.java)
@@ -307,19 +326,7 @@ internal class ModernListFix :
     private fun boostsOf(guild: Guild, endsWithLine: Boolean): BoostItem? {
         val details = ServerDetailsLoader.get(guild.id, id) { if (current === this) ChannelListParts.refreshList() }
         if (details == null || !details.showsBoostGoal) return null
-        // Servers with Discord's newer boosting have no levels, and what their goal is isn't known.
-        val hasLevels = "TIERLESS_BOOSTING" !in details.features && guild.premiumTier < 3
-        val goal = if (hasLevels) {
-            GuildBoostUtils.INSTANCE.getBoostsRequiredForTier(
-                guild.id,
-                guild.premiumTier + 1,
-                StoreStream.getExperiments(),
-                StoreStream.getGuilds(),
-            )
-        } else {
-            0
-        }
-        return BoostItem(guild.id, guild.premiumSubscriptionCount, goal, endsWithLine)
+        return BoostItem(guild.id, guild.premiumSubscriptionCount, BoostGoal.of(details.features), endsWithLine)
     }
 
     private fun summaryOf(guild: Guild, canInvite: Boolean): ServerSummary {
@@ -337,6 +344,7 @@ internal class ModernListFix :
         val about = ArrayList<String>(2)
         if (onlineNow > 0) about.add(String.format("%,d Online", onlineNow))
         if (members > 0) about.add(if (members == 1) "1 Member" else String.format("%,d Members", members))
+        if (about.size == 2 && isOptionOn(onlineLastOption)) Collections.reverse(about)
         // There's only room for two.
         if (kind != null && about.size < 2 && isOptionOn(kindOption)) about.add(kind.label)
         return ServerSummary(
@@ -405,7 +413,7 @@ internal class ModernListFix :
             val params = banner.layoutParams as ViewGroup.MarginLayoutParams
             // The room above the buttons. Here and not in the header, so it scrolls away with the banner: under the name
             // alone it was a gap.
-            val room = if (onBanner) ThemeUi.dp(banner.context, ServerHeader.TOP_DP) else 0
+            val room = if (onBanner) ThemeUi.dp(banner.context, spacing().underBanner) else 0
             if (params.bottomMargin != room) {
                 params.bottomMargin = room
                 banner.layoutParams = params
@@ -472,12 +480,12 @@ internal class ModernListFix :
     /**
      * The line under the Events or Channels & Roles row: as wide as the header's, and halfway between that row's text and
      * the first channel's (12dp each side: the row above ends in 8dp of padding and a 4dp margin, the channel below
-     * starts with 8dp of padding).
+     * starts with 8dp of padding). With Compact on, it's 9dp above and 10dp below.
      */
     private fun alignLine(line: View) {
         val params = line.layoutParams as? ViewGroup.MarginLayoutParams ?: return
         val side = ThemeUi.dp(line.context, 16)
-        params.setMargins(side, 0, side, ThemeUi.dp(line.context, 4))
+        params.setMargins(side, 0, side, ThemeUi.dp(line.context, spacing().underLine))
         line.layoutParams = params
     }
 
@@ -523,6 +531,20 @@ internal class ModernListFix :
         private var rowPatched = false
 
         fun hasNewIcons(): Boolean = current?.plugin?.hasNewIcons() ?: true
+
+        /** Changing Compact restarts the fix, which makes the header and every row again. */
+        fun spacing(): ListSpacing {
+            val fix = current ?: return ListSpacing.NORMAL
+            return if (fix.isOptionOn(fix.compactOption)) ListSpacing.COMPACT else ListSpacing.NORMAL
+        }
+
+        /** Makes a Browse Channels or Events row less high with Compact on. For rows just made. */
+        fun padRow(row: View) {
+            val spacing = spacing()
+            if (spacing == ListSpacing.NORMAL) return
+            val padding = ThemeUi.dp(row.context, spacing.rowPadding)
+            row.setPadding(row.paddingLeft, padding, row.paddingRight, padding)
+        }
 
         /** One of Fixes' own icons, in [color], or in its own colors without one. */
         fun icon(name: String, color: Int?): Drawable? = PickRow.ownIcon(current?.resources, name, color)

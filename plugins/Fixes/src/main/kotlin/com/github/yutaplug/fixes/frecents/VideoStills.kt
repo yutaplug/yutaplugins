@@ -26,7 +26,8 @@ import java.util.concurrent.Executors
 internal object VideoStills {
     private val logger by lazy { Logger("Fixes/Frecents") }
 
-    private const val MAX_FILES = 200
+    /** About 20 KB each. More favorite videos than this are read again on each start, so it's a lot. */
+    private const val MAX_FILES = 1000
     private const val MAX_SIDE = 320
     private const val FOLDER = "fixes-gif-stills"
     private const val MAX_DOWNLOAD = 20 * 1024 * 1024
@@ -93,6 +94,9 @@ internal object VideoStills {
         }
         return null
     }
+
+    /** Whether [video] couldn't be read this session. */
+    fun hasFailed(video: String): Boolean = synchronized(this) { video in failed }
 
     private fun make(media: String, dir: File, file: File): Boolean {
         val frame = (if (isAvif(media)) avifFrame(media) else videoFrame(media)) ?: return false

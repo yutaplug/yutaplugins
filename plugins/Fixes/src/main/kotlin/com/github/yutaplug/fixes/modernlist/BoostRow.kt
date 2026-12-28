@@ -14,13 +14,11 @@ import com.github.yutaplug.fixes.ThemeUi
 internal data class BoostItem(
     val guildId: Long,
     val boosts: Int,
-    /** The boosts the next level needs, or 0 when there's none or it isn't known. */
+    /** The boosts that fill the bar ([BoostGoal]). */
     val goal: Int,
     /** Whether a line closes the row; not when the next row is one. */
     val endsWithLine: Boolean,
 ) : ChannelListItem {
-    val percent get() = if (goal > 0) Math.min(100, boosts * 100 / goal) else 0
-
     override fun getKey(): String = "fixes_boost_bar"
 
     override fun getType(): Int = TYPE
@@ -45,21 +43,22 @@ internal class BoostRow(adapter: WidgetChannelsListAdapter) :
         root.orientation = LinearLayout.VERTICAL
         root.gravity = Gravity.NO_GRAVITY
         root.background = null
-        root.setPadding(side, ThemeUi.dp(root.context, 8), side, ThemeUi.dp(root.context, 4))
+        val spacing = ModernListFix.spacing()
+        root.setPadding(side, ThemeUi.dp(root.context, spacing.aboveBoostBar), side, ThemeUi.dp(root.context, spacing.underLine))
         (root.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
             it.topMargin = 0
             root.layoutParams = it
         }
         bar.setOnClickListener { WidgetGuildBoost.create(it.context, guildId) }
-        root.addView(bar, full(30))
-        root.addView(line, full(1).apply { topMargin = ThemeUi.dp(root.context, 12) })
+        root.addView(bar, full(spacing.boostBar))
+        root.addView(line, full(1).apply { topMargin = ThemeUi.dp(root.context, spacing.aboveLine) })
     }
 
     override fun onConfigure(position: Int, item: ChannelListItem) {
         super.onConfigure(position, item)
         if (item !is BoostItem) return
         guildId = item.guildId
-        bar.show(item.boosts, item.goal, item.percent)
+        bar.show(item.boosts, item.goal)
         line.visibility = if (item.endsWithLine) View.VISIBLE else View.GONE
     }
 

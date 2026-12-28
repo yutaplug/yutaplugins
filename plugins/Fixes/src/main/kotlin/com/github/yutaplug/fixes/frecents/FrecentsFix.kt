@@ -28,14 +28,18 @@ import com.discord.widgets.chat.input.gifpicker.GifPickerViewModel
 import com.discord.widgets.chat.input.gifpicker.GifViewHolder
 import com.discord.widgets.chat.input.gifpicker.WidgetGifCategory
 import com.discord.widgets.media.WidgetMedia
+import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.copytoast.CopiedMessage
+import com.github.yutaplug.fixes.gifpicker.GifPickerImages
 import com.lytefast.flexinput.viewmodel.FlexInputState
 import de.robv.android.xposed.XC_MethodHook
 import rx.Observable
 import rx.functions.Func2
+import rx.subjects.BehaviorSubject
 import java.util.WeakHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Favorites and recents from newer Discord, synced with your account ([FrecencyStore]) instead of kept on the phone:
@@ -485,7 +489,7 @@ internal class FrecentsFix :
             PreHook { call ->
                 if (call.args[0] != FAVORITES) return@PreHook
                 call.result = Observable.j(
-                    FrecencyStore.changes,
+                    Observable.j(FrecencyStore.changes, pictures, Func2<Long?, Long?, Long?> { change, _ -> change }),
                     GifSearch.query,
                     Func2<Long?, String?, List<ModelGif>> { _, wanted ->
                         val out = ArrayList<ModelGif>()
@@ -493,7 +497,7 @@ internal class FrecentsFix :
                             if (!GifSearch.matches(gif, wanted ?: "")) continue
                             val width = if (gif.width > 0) gif.width else DEFAULT_SIZE
                             val height = if (gif.height > 0) gif.height else DEFAULT_SIZE
-                            out.add(ModelGif(shownPreview(gif), AttachmentLinks.current(gif.url, stillReady), width, height))
+                            out.add(ModelGif(shownPreview(gif), AttachmentLinks.current(gif.url, pictureReady), width, height))
                         }
                         out
                     },
@@ -516,6 +520,11 @@ internal class FrecentsFix :
                 val tile = (call.thisObject as GifViewHolder.Gif).itemView
                 tile.setTag(key, item.gif)
                 tile.setOnLongClickListener(holdForMenu)
+                // A video whose still isn't made yet: Fresco would download all of it and then fail to draw it.
+                val shown = item.gif.gifImageUrl ?: return@Hook
+                if (GifMedia.needsStill(shown) && !VideoStills.hasFailed(shown)) {
+                    tile.findViewById<SimpleDraweeView>(GifPickerImages.gifImageId)?.controller = null
+                }
             },
         )
         // The category's screen gets a search box under its title. The box starts empty, so the query does too.
@@ -607,12 +616,31 @@ internal class FrecentsFix :
      */
     private fun shownPreview(gif: FavoriteGif): String {
         // A favorite that's a Discord attachment has a signed link that expires: it's refreshed first.
-        val preview = AttachmentLinks.current(GifMedia.previewOf(gif), stillReady)
-        if (GifMedia.isPicture(preview)) return preview
-        return VideoStills.stillOf(preview, stillReady) ?: preview
+        val fresh = AttachmentLinks.current(GifMedia.previewOf(gif), pictureReady)
+        val preview = GifMedia.tileVersion(fresh, gif.width, gif.height)
+        if (GifMedia.isPicture(preview) || preview.endsWith("&format=webp")) return preview
+        return VideoStills.stillOf(preview, pictureReady) ?: preview
     }
 
-    private val stillReady: () -> Unit = { FrecencyStore.refresh() }
+    /** Ticks when stills or fresh links came for favorites, for the open Favorites category to combine with. */
+    private val pictures: BehaviorSubject<Long> = BehaviorSubject.l0(0L)
+    private val picturesQueued = AtomicBoolean()
+
+    /**
+     * Shows new pictures in the GIF picker only, together once a second: each one used to redraw the emoji and sticker
+     * pickers too, and with many favorite videos they come one after another.
+     */
+    private val pictureReady: () -> Unit = {
+        if (picturesQueued.compareAndSet(false, true)) Utils.mainThread.postDelayed({ showPictures() }, PICTURES_DELAY_MS)
+    }
+
+    private fun showPictures() {
+        picturesQueued.set(false)
+        if (!started) return
+        // The category's list is built on the thread that ticks.
+        Utils.threadPool.execute { synchronized(pictures) { pictures.onNext((pictures.n0() ?: 0L) + 1) } }
+        for ((picker, state) in openGifPickers()) redraw(picker, state)
+    }
 
     private fun redraw(picker: GifPickerViewModel, state: GifPickerViewModel.StoreState) {
         try {
@@ -628,5 +656,6 @@ internal class FrecentsFix :
         /** The Favorites category's name: a zero-width space keeps it apart from a real search for "Favorites". */
         const val FAVORITES = "Favorites​"
         const val DEFAULT_SIZE = 200
+        const val PICTURES_DELAY_MS = 1000L
     }
 }

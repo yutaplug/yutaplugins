@@ -26,13 +26,11 @@ import b.k.a.a.f as ColorPicked
  * web app offers, and colors of your own can be mixed with Discord's color picker. Only opened with Nitro ([StyleNitro]).
  */
 internal class NameStyleSheet : PickerSheet() {
-    private var draft: NameStyle? = null
-    private var saved: NameStyle? = null
+    private var draft = PLAIN
+    private var saved = PLAIN
     private var preview: TextView? = null
     private val fonts = ArrayList<Pair<Int, PickerViews.Tile>>()
-
-    /** By effect, with null for no style at all. */
-    private val effects = ArrayList<Pair<Int?, PickerViews.Tile>>()
+    private val effects = ArrayList<Pair<Int, PickerViews.Tile>>()
     private val swatches = ArrayList<Pair<List<Int>, PickerViews.Tile>>()
     private var colors: LinearLayout? = null
 
@@ -49,37 +47,29 @@ internal class NameStyleSheet : PickerSheet() {
         // A color picker Android made again has lost its listener, and would crash on a pick.
         (parentFragmentManager.findFragmentByTag(PICKER) as? DialogFragment)?.dismissAllowingStateLoss()
         val context = requireContext()
-        saved = worn.style
+        saved = worn.style ?: PLAIN
         draft = saved
         addTitle("Change Display Name Style", centered = true)
         preview = PickerViews.line(context, StoreStream.getUsers().me?.let { PickerViews.displayName(it) } ?: "").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 26f)
-            gravity = Gravity.CENTER
             val side = ThemeUi.dp(context, 16)
             // Room for the glow and shadow of some effects.
             setPadding(side, side, side, side)
-            layoutParams = LinearLayout.LayoutParams(PickerViews.MATCH, PickerViews.WRAP)
+            layoutParams = asWideAsText()
             this@NameStyleSheet.addView(this)
         }
 
         addView(PickerViews.header(context, "Font"))
         for ((id, label) in FONTS) fonts.add(Pair(id, sample(context, label, NameStyle(id, NameLook.SOLID, emptyList()).look())))
         for ((id, tile) in fonts) {
-            tile.setOnClickListener { change((draft ?: NameStyle(DEFAULT_FONT, NameLook.SOLID, emptyList())).copy(font = id)) }
+            tile.setOnClickListener { change(draft.copy(font = id)) }
         }
         addView(PickerViews.grid(context, fonts.map { it.second }, 3, 72))
 
         addView(PickerViews.header(context, "Effect"))
-        effects.add(Pair(null, PickerViews.Tile(context, PickerViews.line(context, "None"))))
         for ((id, label) in EFFECTS) effects.add(Pair(id, sample(context, label, NameStyle(DEFAULT_FONT, id, firstColors(id)).look())))
         for ((id, tile) in effects) {
-            tile.setOnClickListener {
-                val now = draft
-                when {
-                    id == null -> change(null)
-                    now?.effect != id -> change(NameStyle(now?.font ?: DEFAULT_FONT, id, firstColors(id)))
-                }
-            }
+            tile.setOnClickListener { if (draft.effect != id) change(NameStyle(draft.font, id, firstColors(id))) }
         }
         addView(PickerViews.grid(context, effects.map { it.second }, 3, 72))
 
@@ -91,6 +81,12 @@ internal class NameStyleSheet : PickerSheet() {
 
     override fun onSaveFailed() = show()
 
+    /**
+     * In the middle, and no wider than the text: a gradient starts where the view does, so text centered in a wider one
+     * was past most of it, and only had its last color.
+     */
+    private fun asWideAsText() = LinearLayout.LayoutParams(PickerViews.WRAP, PickerViews.WRAP).apply { gravity = Gravity.CENTER_HORIZONTAL }
+
     /** A tile with a word in a style, and what it's called. */
     private fun sample(context: Context, label: String, look: NameLook?): PickerViews.Tile {
         val column = LinearLayout(context).apply {
@@ -99,10 +95,12 @@ internal class NameStyleSheet : PickerSheet() {
         }
         val word = PickerViews.line(context, "Sample").apply {
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-            gravity = Gravity.CENTER
+            // Room for Neon's glow.
+            val side = ThemeUi.dp(context, 6)
+            setPadding(side, 0, side, 0)
         }
         NamePainter.paint(word, look)
-        column.addView(word, LinearLayout.LayoutParams(PickerViews.MATCH, PickerViews.WRAP))
+        column.addView(word, asWideAsText())
         val name = TextView(context, null, 0, R.i.UiKit_TextView_Subtext_SingleLine).apply {
             text = label
             gravity = Gravity.CENTER
@@ -111,19 +109,19 @@ internal class NameStyleSheet : PickerSheet() {
         return PickerViews.Tile(context, column, PickerViews.Tile.filled())
     }
 
-    private fun change(style: NameStyle?) {
+    private fun change(style: NameStyle) {
         val before = draft
         draft = style
-        if (style?.effect != before?.effect || style?.colors != before?.colors) drawColors()
+        if (style.effect != before.effect || style.colors != before.colors) drawColors()
         show()
     }
 
     private fun show() {
         val now = draft
-        preview?.let { NamePainter.paint(it, now?.look()) }
-        for ((id, tile) in fonts) tile.picked = id == (now?.font ?: DEFAULT_FONT)
-        for ((id, tile) in effects) tile.picked = id == now?.effect
-        for ((list, tile) in swatches) tile.picked = list == now?.colors
+        preview?.let { NamePainter.paint(it, now.look()) }
+        for ((id, tile) in fonts) tile.picked = id == now.font
+        for ((id, tile) in effects) tile.picked = id == now.effect
+        for ((list, tile) in swatches) tile.picked = list == now.colors
         canApply(now != saved)
     }
 
@@ -135,11 +133,11 @@ internal class NameStyleSheet : PickerSheet() {
         val context = list.context
         list.removeAllViews()
         swatches.clear()
-        val now = draft ?: return
+        val now = draft
         list.addView(PickerViews.header(context, "Colors"))
         if (now.effect == NameLook.SOLID) swatches.add(Pair(emptyList(), swatch(context, listOf(textColor(context)))))
         for (preset in presets(now.effect)) swatches.add(Pair(preset, swatch(context, preset)))
-        for ((preset, tile) in swatches) tile.setOnClickListener { draft?.let { change(it.copy(colors = preset)) } }
+        for ((preset, tile) in swatches) tile.setOnClickListener { change(draft.copy(colors = preset)) }
         list.addView(PickerViews.grid(context, swatches.map { it.second }, 6, 44))
 
         val shown = if (now.colors.isEmpty()) listOf(textColor(context)) else now.colors
@@ -176,13 +174,13 @@ internal class NameStyleSheet : PickerSheet() {
 
     private fun pickColor(index: Int) {
         val context = requireContext()
-        val now = draft ?: return
+        val now = draft
         val start = if (index < now.colors.size) now.colors[index] else textColor(context)
         val picker = ColorPickerUtils.INSTANCE.buildColorPickerDialog(context, Utils.getResId("cpv_default_title", "string"), OPAQUE or start)
         picker.requireArguments().putBoolean("allowReset", false)
         picker.k = object : ColorPicked {
             override fun onColorSelected(dialogId: Int, color: Int) {
-                val style = draft ?: return
+                val style = draft
                 val list = ArrayList(style.colors)
                 if (index < list.size) list[index] = color and 0xFFFFFF else list.add(color and 0xFFFFFF)
                 change(style.copy(colors = list))
@@ -203,6 +201,9 @@ internal class NameStyleSheet : PickerSheet() {
         const val PICKER = "FixesNameStyleColor"
         const val OPAQUE = -0x1000000
         const val DEFAULT_FONT = 11
+
+        /** Looks like no style, and is saved as none. Newer Discord has no "None" either. */
+        val PLAIN = NameStyle(DEFAULT_FONT, NameLook.SOLID, emptyList())
 
         /** Discord's fonts and their names, in its order. */
         val FONTS = listOf(
@@ -263,9 +264,12 @@ internal class NameStyleSheet : PickerSheet() {
         /** The colors an effect starts with. A solid name starts in the theme's text color, which is saved as none. */
         fun firstColors(effect: Int): List<Int> = if (effect == NameLook.SOLID) emptyList() else presets(effect)[0]
 
-        fun body(style: NameStyle?): JSONObject = JSONObject()
-            .put("display_name_font_id", style?.font ?: JSONObject.NULL)
-            .put("display_name_effect_id", style?.effect ?: JSONObject.NULL)
-            .put("display_name_colors", style?.let { JSONArray(it.colors) } ?: JSONObject.NULL)
+        fun body(style: NameStyle): JSONObject {
+            val worn = style.takeIf { it != PLAIN }
+            return JSONObject()
+                .put("display_name_font_id", worn?.font ?: JSONObject.NULL)
+                .put("display_name_effect_id", worn?.effect ?: JSONObject.NULL)
+                .put("display_name_colors", worn?.let { JSONArray(it.colors) } ?: JSONObject.NULL)
+        }
     }
 }

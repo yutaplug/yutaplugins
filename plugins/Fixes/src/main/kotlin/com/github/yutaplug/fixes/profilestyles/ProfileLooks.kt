@@ -69,6 +69,13 @@ internal object ProfileLooks {
         Utils.mainThread.post { for (listener in listeners) listener(userId) }
     }
 
+    /** Your account's profile has another effect and frame now (0 for none). Only matters once it was opened. */
+    fun wear(userId: Long, effectSku: Long, frameSku: Long) {
+        val before = looks["$userId:0"] ?: return
+        looks["$userId:0"] = ProfileLook(before.themeColors, effectSku, frameSku)
+        Utils.mainThread.post { for (listener in listeners) listener(userId) }
+    }
+
     private fun describe(look: ProfileLook) =
         "colors ${look.themeColors != null}, effect ${look.effectSku != 0L}, frame ${look.frameSku != 0L}"
 

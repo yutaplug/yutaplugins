@@ -34,6 +34,8 @@ internal class ChatBoxCard private constructor(
     private val gallery: View,
     private val gift: View,
     private val expand: View,
+    /** Whether the icons keep Discord's 24dp, closer together, instead of newer Discord's size. */
+    private val bigIcons: Boolean,
 ) {
     private val context = bar.context
 
@@ -88,7 +90,8 @@ internal class ChatBoxCard private constructor(
 
         change(input)
         input.background = null
-        input.setPadding(dp(3), input.paddingTop, 0, input.paddingBottom)
+        val inputEnd = input.paddingRight
+        input.setPadding(dp(if (bigIcons) 2 else 3), input.paddingTop, if (bigIcons) inputEnd else 0, input.paddingBottom)
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f)
         if (dims) hint?.let { text.setHintTextColor(it.withAlpha(Color.alpha(it.defaultColor) * DIM / 0xFF)) }
 
@@ -116,8 +119,12 @@ internal class ChatBoxCard private constructor(
             val place = FrameLayout.LayoutParams(dot.layoutParams as FrameLayout.LayoutParams)
             change(dot)
             dot.layoutParams = place.apply {
-                rightMargin = dp(13)
-                bottomMargin = dp(12)
+                if (bigIcons) {
+                    rightMargin -= dp(4)
+                } else {
+                    rightMargin = dp(13)
+                    bottomMargin = dp(12)
+                }
             }
         }
 
@@ -126,42 +133,38 @@ internal class ChatBoxCard private constructor(
         ChatBoxScroll.keepRight(input)
         left.removeView(gift)
         val emoji = input.findViewById<View>(Utils.getResId("expression_btn_container", "id"))
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
         input.addView(
             gift,
             if (emoji == null) input.childCount else input.indexOfChild(emoji),
-            small(gift, LinearLayout.LayoutParams(0, 0).apply { gravity = Gravity.CENTER_VERTICAL }),
+            small(gift, LinearLayout.LayoutParams(wrap, wrap).apply { gravity = Gravity.CENTER_VERTICAL }),
         )
     }
 
     private var typingLineDone = false
     private var behind: MessagesBehind? = null
 
-    /**
-     * The line over the chat box ("Slowmode is enabled", who's typing) is a band in the channel list's color. In newer
-     * Discord it's on the chat's own, which messages fade out into. With a see-through theme it stays Discord's: that
-     * color wouldn't hide the messages under the text.
-     */
-    private fun dressTypingLine() {
+    /** The line over the chat box ("Slowmode is enabled", who's typing), and its padding on the left and right before. */
+    private var typingLine: View? = null
+    private var typingLeft = 0
+    private var typingRight = 0
+
+    /** Its text goes from one edge of the card to the other. Its background is [TypingLineFix]'s, so not kept here. */
+    private fun fitTypingLine() {
         typingLineDone = true
         val overlay = bar.rootView.findViewById<View>(Utils.getResId("widget_chat_overlay_actions", "id"))
         val line = overlay?.findViewById<View>(Utils.getResId("chat_overlay_typing", "id")) ?: return
-        change(line)
-        // Its text goes from one edge of the card to the other.
+        typingLine = line
+        typingLeft = line.paddingLeft
+        typingRight = line.paddingRight
         line.setPadding(dp(SIDE), line.paddingTop, dp(SIDE), line.paddingBottom)
-        val chat = ThemeUi.color(context, "colorBackgroundPrimary", 0)
-        if (chat ushr 24 != 0xFF) return
-        // The colors are spread evenly: the first fifth fades, which ends where the text starts.
-        line.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(chat and 0xFFFFFF, chat, chat, chat, chat, chat),
-        )
     }
 
     /** After each of Discord's updates, so also as you type: only does something for what changed. */
     fun update() {
         // Its own fragment, so it's only found once the chat box is on the screen with it.
         if (!typingLineDone && bar.isAttachedToWindow) {
-            dressTypingLine()
+            fitTypingLine()
             behind = MessagesBehind.make(bar)
         }
         // Discord swaps its buttons on the left for an arrow once you type, and only brings them back when you tap it or
@@ -186,7 +189,7 @@ internal class ChatBoxCard private constructor(
             dim(button)
             button.layoutParams = params.apply {
                 rightMargin = 0
-                if (button === gallery) leftMargin -= dp(2)
+                if (button === gallery && !bigIcons) leftMargin -= dp(2)
             }
             fitIcon(button)
         }
@@ -209,9 +212,11 @@ internal class ChatBoxCard private constructor(
             change(button)
             flat(button)
             button.layoutParams = small(button, params).apply {
-                rightMargin = dp(8)
-                // Right after the emoji button: over the gap Discord leaves after the text field (8dp).
-                leftMargin = -dp(8)
+                // Right after the emoji button: over the gap Discord leaves after the text field (8dp), and with big icons
+                // over the field's own padding too (4dp).
+                val room = dp(if (bigIcons) 12 else 8)
+                rightMargin = room
+                leftMargin = -room
             }
         }
     }
@@ -233,8 +238,17 @@ internal class ChatBoxCard private constructor(
         button.background = RippleDrawable(ColorStateList.valueOf(ModernColors.pressed(context)), null, square)
     }
 
-    /** The icon and room newer Discord gives the buttons on the right: [button]'s, and in its [params], which it returns. */
+    /**
+     * The icon and room newer Discord gives the buttons on the right: [button]'s, and in its [params], which it returns.
+     * With [bigIcons], the button is only made as wide as its highlight, so those next to each other just touch.
+     */
     private fun <T : ViewGroup.LayoutParams> small(button: View, params: T): T {
+        if (bigIcons) {
+            button.minimumWidth = 0
+            button.setPadding(dp(4), dp(8), dp(4), dp(8))
+            dim(button)
+            return params
+        }
         params.width = dp(WIDTH)
         params.height = dp(HEIGHT)
         val sides = (params.width - dp(ICON)) / 2
@@ -252,6 +266,7 @@ internal class ChatBoxCard private constructor(
      * drawn without the margin its 24dp ones have, so they get smaller by as much. Its icon can be changed at any time.
      */
     private fun fitIcon(button: View) {
+        if (bigIcons) return
         val params = button.layoutParams
         // The + keeps its size, and so does a button that's sized by its icon.
         if (button === gallery || button !is ImageView || params.width <= 0 || params.height <= 0) return
@@ -268,6 +283,7 @@ internal class ChatBoxCard private constructor(
     fun undo() {
         bar.setTag(tagKey, null)
         behind?.undo()
+        typingLine?.let { it.setPadding(typingLeft, it.paddingTop, typingRight, it.paddingBottom) }
         input.removeView(gift)
         left.addView(gift, Math.min(giftPlace, left.childCount))
         for (before in befores) before.undo()
@@ -299,7 +315,7 @@ internal class ChatBoxCard private constructor(
         fun of(bar: View): ChatBoxCard? = if (tagKey == 0) null else bar.getTag(tagKey) as? ChatBoxCard
 
         /** Null when the chat box isn't laid out as expected. */
-        fun make(bar: RelativeLayout): ChatBoxCard? {
+        fun make(bar: RelativeLayout, bigIcons: Boolean): ChatBoxCard? {
             if (tagKey == 0 || bar.layoutParams !is LinearLayout.LayoutParams) return null
             fun <T : View> part(name: String): T? = bar.findViewById(Utils.getResId(name, "id"))
             val left = part<LinearLayout>("left_btns_container") ?: return null
@@ -314,6 +330,7 @@ internal class ChatBoxCard private constructor(
                 part("gallery_btn") ?: return null,
                 gift,
                 part("expand_btn") ?: return null,
+                bigIcons,
             )
             bar.setTag(tagKey, card)
             card.dress()

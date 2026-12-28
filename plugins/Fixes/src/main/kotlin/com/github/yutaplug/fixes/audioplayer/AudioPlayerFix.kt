@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.audioplayer
 import android.app.Activity
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Rect
@@ -21,6 +22,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
+import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.wrappers.ChannelWrapper
@@ -86,6 +88,27 @@ internal class AudioPlayerFix :
         true,
     )
 
+    private val scrollOption = FixOption(
+        "audioPlayerScrollTitle",
+        "Scroll long names in the floating player",
+        "A file name that doesn't fit in the floating player keeps moving along, instead of being cut off.",
+        false,
+    )
+
+    private val shrinkOption = FixOption(
+        "audioPlayerShrinkNames",
+        "Smaller text for long names",
+        "A long file name gets a bit smaller to fit in the player. The old layout always shows the whole name.",
+        false,
+    )
+
+    private val hideDownloadOption = FixOption(
+        "audioPlayerHideDownload",
+        "Hide the download button",
+        "Hold the time on a player to download the file instead. That also shows its whole name and copies its link.",
+        false,
+    )
+
     private val oldLayoutOption = FixOption(
         OLD_LAYOUT_KEY,
         "Old layout",
@@ -97,8 +120,15 @@ internal class AudioPlayerFix :
     /** [oldLayoutOption], read once per start and when it changes rather than on every row bound. */
     @Volatile private var oldLayout = false
 
+    /** [shrinkOption] and [hideDownloadOption], read as [oldLayout] is. */
+    private var shrinkNames = false
+    private var hideDownload = false
 
-    override val fixOptions get() = listOf(showBoth, keepPlaying, floatingOption, oldLayoutOption)
+    /** Discord's own download buttons on the audio cards of the old layout, to hide or give back. */
+    private val cardDownloads = WeakHashMap<View, Boolean>()
+
+    override val fixOptions
+        get() = listOf(showBoth, keepPlaying, floatingOption, scrollOption, shrinkOption, hideDownloadOption, oldLayoutOption)
 
     private val cardId by lazy { Utils.getResId("chat_list_item_attachment_card", "id") }
     private val nameId by lazy { Utils.getResId("chat_list_item_attachment_name", "id") }
@@ -218,7 +248,7 @@ internal class AudioPlayerFix :
 
     override fun start(context: Context) {
         running = true
-        oldLayout = isOptionOn(oldLayoutOption)
+        readLook()
         voice.start(patcher)
         Utils.appActivity?.takeIf { !it.isFinishing }?.let { onScreen[it] = true }
         (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(lifecycle)
@@ -227,7 +257,7 @@ internal class AudioPlayerFix :
             Hook { call ->
                 try {
                     val item = call.thisObject as WidgetChatListAdapterItemAttachment
-                    bind(item.itemView, call.args[1] as AttachmentEntry)
+                    bind(item, call.args[1] as AttachmentEntry)
                 } catch (e: Throwable) {
                     logger.error("Could not show an audio player", e)
                 }
@@ -244,6 +274,8 @@ internal class AudioPlayerFix :
         shownIn = null
         for (view in ArrayList(compactViews.keys)) view.show(false, 0f, "")
         compactViews.clear()
+        for (button in ArrayList(cardDownloads.keys)) button.visibility = View.VISIBLE
+        cardDownloads.clear()
         current = null
         player?.let {
             try {
@@ -267,14 +299,25 @@ internal class AudioPlayerFix :
      * bound again, which swaps out the other layout's view.
      */
     override fun onOptionChanged(option: FixOption) {
-        oldLayout = isOptionOn(oldLayoutOption)
-        for (view in ArrayList(compactViews.keys)) refresh(view)
+        readLook()
+        for (view in ArrayList(compactViews.keys)) {
+            view.setLook(shrinkNames, !hideDownload)
+            refresh(view)
+        }
+        for (button in ArrayList(cardDownloads.keys)) button.visibility = if (hideDownload) View.GONE else View.VISIBLE
         updateFloating()
+    }
+
+    private fun readLook() {
+        oldLayout = isOptionOn(oldLayoutOption)
+        shrinkNames = isOptionOn(shrinkOption)
+        hideDownload = isOptionOn(hideDownloadOption)
     }
 
     // region binding rows
 
-    private fun bind(row: View, entry: AttachmentEntry) {
+    private fun bind(item: WidgetChatListAdapterItemAttachment, entry: AttachmentEntry) {
+        val row = item.itemView
         val file = entry.attachment
         val card = row.findViewById<ViewGroup>(cardId) ?: return
         val newer = !oldLayout
@@ -288,8 +331,15 @@ internal class AudioPlayerFix :
             AttachmentCardSlots.column(card)?.findViewWithTag<View>(if (newer) NEWER_SLOT_TAG else SLOT_TAG)?.let { hide(it) }
             details?.visibility = View.VISIBLE
             roundCard(card, false)
+            if (cardDownloads.size > 0) {
+                card.findViewById<View>(downloadId)?.let { if (cardDownloads.remove(it) != null) it.visibility = View.VISIBLE }
+            }
             return
         }
+        // Discord opens the file's link in the browser, which downloads it. A tap beside the player's own buttons is one
+        // on the message instead. Discord sets its listener again each time the row is bound, also for other files.
+        card.setOnClickListener(null)
+        card.isClickable = false
         details?.visibility = if (newer) View.GONE else View.VISIBLE
         roundCard(card, newer)
         if (newer) {
@@ -299,7 +349,9 @@ internal class AudioPlayerFix :
             if (shape != null && shape.seconds > 0) voiceLengths[key] = (shape.seconds * 1000).toLong()
             view.url = url
             view.key = key
-            view.from = playedFrom(entry, if (shape?.levels != null) "Voice message" else file.a())
+            view.from = playedFrom(entry, if (shape?.levels != null) VOICE_TITLE else file.a())
+            view.track = trackOf(item, entry, url)
+            view.setLook(shrinkNames, !hideDownload)
             view.visibility = View.VISIBLE
             compactViews[view] = true
             view.showFile(
@@ -314,9 +366,32 @@ internal class AudioPlayerFix :
             val bar = AttachmentCardSlots.slot(card, SLOT_TAG) { PlayerBar(card.context) } ?: return
             bar.url = url
             bar.from = playedFrom(entry, file.a())
+            bar.track = trackOf(item, entry, url!!)
             bar.visibility = View.VISIBLE
-            if (keyOf(url!!) == current && player != null) showPlaying(bar) else showIdle(bar)
+            card.findViewById<View>(downloadId)?.let {
+                cardDownloads[it] = true
+                it.visibility = if (hideDownload) View.GONE else View.VISIBLE
+            }
+            if (keyOf(url) == current && player != null) showPlaying(bar) else showIdle(bar)
         }
+    }
+
+    /** What holding the time shows for this file. It downloads through Discord's own quick download. */
+    private fun trackOf(item: WidgetChatListAdapterItemAttachment, entry: AttachmentEntry, url: String): Track {
+        val file = entry.attachment
+        val name = file.a() ?: ""
+        val events = item.adapter.eventHandler
+        return Track(if (voice.of(file)?.levels != null) VOICE_TITLE else name, url) {
+            events.onQuickDownloadClicked(Uri.parse(url), name)
+        }
+    }
+
+    private fun showTrack(view: View, track: Track?) {
+        if (track == null) return
+        var context: Context? = view.context
+        while (context is ContextWrapper && context !is FragmentActivity) context = context.baseContext
+        val screen = context as? FragmentActivity ?: return
+        TrackSheet(track).show(screen.supportFragmentManager, "FixesTrack")
     }
 
     private fun hide(view: View) {
@@ -325,6 +400,7 @@ internal class AudioPlayerFix :
                 compactViews.remove(view)
                 view.url = null
                 view.key = null
+                view.track = null
             }
             is PlayerBar -> {
                 if (shownIn?.get() === view) {
@@ -332,6 +408,7 @@ internal class AudioPlayerFix :
                     shownIn = null
                 }
                 view.url = null
+                view.track = null
             }
         }
         view.visibility = View.GONE
@@ -490,6 +567,8 @@ internal class AudioPlayerFix :
         override fun download(player: CompactPlayer) {
             ((player.parent as? ViewGroup)?.parent as? View)?.findViewById<View>(downloadId)?.performClick()
         }
+
+        override fun details(player: CompactPlayer) = showTrack(player, player.track)
     }
 
     private fun startTicking() {
@@ -573,7 +652,7 @@ internal class AudioPlayerFix :
         }
         val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
         val fraction = if (length > 0) Math.max(0f, Math.min(1f, exo.w().toFloat() / length)) else 0f
-        floating.show(screen, from.title, placeOf(from), exo.j(), fraction)
+        floating.show(screen, from.title, placeOf(from), exo.j(), fraction, isOptionOn(scrollOption))
     }
 
     /** Whether a view of the playing file is on [screen], visible: then the floating player isn't needed. */
@@ -692,6 +771,7 @@ internal class AudioPlayerFix :
     private inner class PlayerBar(context: Context) : LinearLayout(context) {
         var url: String? = null
         var from: PlayedFrom? = null
+        var track: Track? = null
         val controls = PlayerControlView(context, null)
         val idle: View
 
@@ -723,6 +803,19 @@ internal class AudioPlayerFix :
             }
             idle.findViewById<View>(Utils.getResId("exo_play", "id"))?.setOnClickListener(start)
             (idle as? ViewGroup)?.getChildAt(0)?.setOnClickListener(start)
+            val hold = View.OnLongClickListener {
+                showTrack(this, track)
+                true
+            }
+            for (name in arrayOf("exo_position", "exo_duration")) {
+                val id = Utils.getResId(name, "id")
+                controls.findViewById<View>(id)?.setOnLongClickListener(hold)
+                // One that can be held takes taps too, so it plays the file like the rest of the bar.
+                idle.findViewById<View>(id)?.apply {
+                    setOnLongClickListener(hold)
+                    setOnClickListener(start)
+                }
+            }
             stack.addView(idle, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         }
 
@@ -806,6 +899,7 @@ internal class AudioPlayerFix :
         const val FEATURE_TAG = "FixesAudioPlayer"
         const val TICK_MS = 250L
         const val ROUND_DP = 24
+        const val VOICE_TITLE = "Voice message"
 
         /** ExoPlayer's playback states (`Player.STATE_IDLE`, `STATE_ENDED`). */
         const val STATE_IDLE = 1

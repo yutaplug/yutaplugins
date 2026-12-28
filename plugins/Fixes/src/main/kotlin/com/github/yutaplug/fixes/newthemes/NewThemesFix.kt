@@ -391,6 +391,9 @@ internal class NewThemesFix :
         return if (table.key == look.key) look else null
     }
 
+    /** Whether the bottom tabs are in this fix's color, instead of Discord's or a custom theme's. */
+    fun colorsTabs(): Boolean = shown()?.leavesAttr("colorTabsBackground") == false
+
     private fun dressScreen(activity: Activity) {
         val loader = loader ?: return
         try {

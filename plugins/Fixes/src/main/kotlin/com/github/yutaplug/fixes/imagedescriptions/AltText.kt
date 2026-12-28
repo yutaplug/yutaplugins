@@ -38,6 +38,7 @@ import com.google.gson.stream.JsonWriter
 import com.lytefast.flexinput.model.Attachment
 import de.robv.android.xposed.XposedBridge
 import com.github.yutaplug.fixes.GsonFields
+import com.github.yutaplug.fixes.audioplayer.VoiceDetails
 import com.github.yutaplug.fixes.parsedExtras
 import org.json.JSONArray
 import org.json.JSONObject
@@ -66,8 +67,11 @@ internal class AltText :
     ) {
     private val gson = Gson()
 
-    /** Received attachments' descriptions. Equal attachments are the same file, so they share one. */
-    private val descriptions: MutableMap<MessageAttachment, String> = parsedExtras(2000)
+    /**
+     * Received attachments' descriptions, by attachment id. Not by the attachment: it compares by content, and
+     * Original file names can still change its name after its description was read.
+     */
+    private val descriptions: MutableMap<Long, String> = parsedExtras(2000)
 
     /** Descriptions written for files in the chat box, by the file's URI. */
     private val drafts: MutableMap<String, String> = Collections.synchronizedMap(HashMap())
@@ -201,15 +205,16 @@ internal class AltText :
             val file = value as? MessageAttachment ?: return
             if (raw == "null" || !raw.startsWith("\"")) return
             val text = JSONArray("[$raw]").optString(0)
-            if (text.trim().isNotEmpty()) descriptions[file] = text
+            val id = VoiceDetails.idOf(file)
+            if (id != 0L && text.trim().isNotEmpty()) descriptions[id] = text
         }
 
         override fun b(writer: JsonWriter, value: Any) {
             // H() is JsonWriter.value(String) in Discord's renamed Gson.
-            writer.H(descriptions[value as? MessageAttachment ?: return] ?: return)
+            writer.H(descriptions[VoiceDetails.idOf(value)] ?: return)
         }
 
-        override fun c(value: Any) = (value as? MessageAttachment)?.let { descriptions[it] } != null
+        override fun c(value: Any) = descriptions[VoiceDetails.idOf(value)] != null
     }
 
     // endregion
@@ -391,7 +396,7 @@ internal class AltText :
                 val frame = media.parent as? ConstraintLayout ?: return@Hook
                 val preview = media.findViewById<View>(previewId)
                 val file = shown.attachmentEntry.attachment
-                val said = descriptions[file]
+                val said = descriptions[VoiceDetails.idOf(file)]
                 val visible = !shown.isSpoilerHidden && media.visibility == View.VISIBLE
                 if (said == null || !visible || file.e() != MessageAttachmentType.IMAGE) {
                     frame.findViewById<View>(tagId)?.visibility = View.GONE

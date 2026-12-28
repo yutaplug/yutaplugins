@@ -5,8 +5,54 @@ import com.github.yutaplug.fixes.profilestyles.NameLook
 import com.github.yutaplug.fixes.profilestyles.StyleFonts
 import org.json.JSONObject
 
-/** An avatar decoration or a nameplate. [name] is only known once the list of what you own has loaded. */
-internal class LookItem(val sku: Long, val asset: String, val palette: String?, val name: String?)
+/** An avatar decoration, a nameplate, or a profile effect or frame. [name] is only known once the list of what you own has loaded. */
+internal class LookItem(
+    val sku: Long,
+    /** The path of its picture. For a profile effect, the link of its small one; empty for a profile frame. */
+    val asset: String,
+    val palette: String?,
+    val name: String?,
+    /** The whole item as Discord's shop has it, for profile effects and frames, which are drawn from it. */
+    val details: JSONObject? = null,
+)
+
+/**
+ * The effect and frame your profile wears. They're saved together with whatever else the profile's list has: Discord
+ * takes the whole list at once, so what this app doesn't know has to be sent back too.
+ */
+internal class WornProfile private constructor(private val list: List<Entry>) {
+    private class Entry(val type: Int, val item: LookItem)
+
+    fun of(kind: ItemKind): LookItem? = list.firstOrNull { it.type == kind.type }?.item
+
+    /** This, with [item] as its effect or frame, or none for null. */
+    fun with(kind: ItemKind, item: LookItem?): WornProfile {
+        val others = list.filter { it.type != kind.type }
+        return WornProfile(if (item == null) others else others + Entry(kind.type, item))
+    }
+
+    fun skus(): List<Long> = list.map { it.item.sku }
+
+    companion object {
+        const val LIST = "collectibles"
+
+        /** What the web app saves the list as, with `PATCH /users/@me/profile`. */
+        const val SAVE_AS = "collectibles_sku_ids"
+
+        /** From `user_profile` in a profile's response, or the answer to changing it. */
+        fun of(profile: JSONObject): WornProfile {
+            val found = ArrayList<Entry>()
+            val items = profile.optJSONArray(LIST)
+            var i = 0
+            while (items != null && i < items.length()) {
+                val item = items.optJSONObject(i++) ?: continue
+                val sku = item.text("sku_id")?.toLongOrNull() ?: continue
+                found.add(Entry(item.optInt("type", -1), LookItem(sku, "", null, null)))
+            }
+            return WornProfile(found)
+        }
+    }
+}
 
 /** A server's tag; [text] is null for a server without one. */
 internal class ServerTag(val serverId: Long, val text: String?, private val badge: String?) {
@@ -26,14 +72,23 @@ internal data class NameStyle(val font: Int, val effect: Int, val colors: List<I
     }
 }
 
-/** What your account wears now. */
-internal class Worn(val decoration: LookItem?, val nameplate: LookItem?, val style: NameStyle?, val tag: ServerTag?) {
+/** What your account wears now. [profile] is null until Discord said what your profile has. */
+internal class Worn(
+    val decoration: LookItem?,
+    val nameplate: LookItem?,
+    val style: NameStyle?,
+    val tag: ServerTag?,
+    val profile: WornProfile? = null,
+) {
+    fun with(profile: WornProfile) = Worn(decoration, nameplate, style, tag, profile)
+
     /** This, with what [user] (your account in one of Discord's answers) says. What it leaves out stays. */
     fun with(user: JSONObject) = Worn(
         if (user.has(DECORATION)) item(user.optJSONObject(DECORATION)) else decoration,
         if (user.has(COLLECTIBLES)) item(user.optJSONObject(COLLECTIBLES)?.optJSONObject("nameplate")) else nameplate,
         if (user.has(STYLE)) style(user.optJSONObject(STYLE)) else style,
         if (user.has(SERVER)) tag(user.optJSONObject(SERVER)) else tag,
+        profile,
     )
 
     companion object {

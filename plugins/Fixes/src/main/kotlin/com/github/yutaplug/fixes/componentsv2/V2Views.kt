@@ -570,7 +570,11 @@ internal class V2Views(
     private fun attachmentFor(url: String): MessageAttachment? {
         if (!url.startsWith("attachment://")) return null
         val name = url.removePrefix("attachment://")
-        return attachments?.firstOrNull { field<String>(it, "filename") == name }
+        // Original file names changes `filename`; the file's link still ends with the name Discord gave it.
+        return attachments?.firstOrNull {
+            field<String>(it, "filename") == name ||
+                field<String>(it, "url")?.substringBefore('?')?.substringAfterLast('/') == name
+        }
     }
 
     /**

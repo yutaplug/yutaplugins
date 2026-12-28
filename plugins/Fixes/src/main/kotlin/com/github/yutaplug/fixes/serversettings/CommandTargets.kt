@@ -15,6 +15,7 @@ import com.discord.utilities.guilds.RoleUtils
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.onboarding.PickRow
 
@@ -100,7 +101,7 @@ internal class CommandTargets(val guildId: Long) {
         when (type) {
             CommandRules.USER -> {
                 val user = StoreStream.getUsers().users[id] ?: return
-                MGImages.setRoundingParams(icon, 0f, true, null, null, null)
+                RoundPicture.apply(icon)
                 MGImages.setImage(icon, avatarOf(user))
             }
             CommandRules.ROLE -> {

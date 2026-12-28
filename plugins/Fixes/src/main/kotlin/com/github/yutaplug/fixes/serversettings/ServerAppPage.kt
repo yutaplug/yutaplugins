@@ -13,6 +13,7 @@ import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SettingsPage
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.discovery.AppAbout
@@ -43,7 +44,7 @@ internal class ServerAppPage(private val app: ServerApp) : SettingsPage() {
         linearLayout.setPadding(side, ThemeUi.dp(context, 24), side, side)
 
         val icon = SimpleDraweeView(context)
-        MGImages.setRoundingParams(icon, 0f, true, null, null, null)
+        RoundPicture.apply(icon)
         MGImages.setImage(icon, app.iconUrl)
         val size = ThemeUi.dp(context, ICON_DP)
         linearLayout.addView(icon, LinearLayout.LayoutParams(size, size).apply { gravity = Gravity.CENTER_HORIZONTAL })

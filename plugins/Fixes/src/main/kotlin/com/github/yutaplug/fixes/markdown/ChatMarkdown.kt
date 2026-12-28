@@ -11,6 +11,7 @@ import com.discord.utilities.textprocessing.MessageParseState
 import com.discord.utilities.textprocessing.MessageRenderContext
 import com.discord.utilities.textprocessing.Rules
 import com.discord.utilities.textprocessing.node.UrlNode
+import com.github.yutaplug.fixes.newemojis.EmojiText
 import com.github.yutaplug.fixes.serverlinks.ServerLinkRule
 import java.util.regex.Matcher
 import java.util.regex.Pattern
@@ -89,7 +90,9 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
         parser.addRule(LineBreakRule())
         // Bold, italics, underline, strikethrough and plain text.
         parser.addRules(e.a<MessageRenderContext, MessageParseState>(false, false))
-        parser.addRule(discords.createTextReplacementRule())
+        val plainText = discords.createTextReplacementRule<MessageRenderContext, MessageParseState>()
+        plainText.matcher.usePattern(EmojiText.PATTERN)
+        parser.addRule(plainText)
 
         var source = text.toString()
         if (source.indexOf('\r') >= 0) source = source.replace("\r\n", "\n")

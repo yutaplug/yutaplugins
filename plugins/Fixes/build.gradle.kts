@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.50"
+version = "1.2.51"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,39 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.51
+        * New in Essential, Original file names: files keep the name they were sent with, including spaces and characters like Japanese ones
+        * New in Essential, Spoilers in search and pins: tapping a spoiler in search, pins or your mentions reveals it instead of jumping to the message
+        * New in Backports, Games and activities in voice channels: the game people play, and the activity that's running, in the channel list and the voice sheet
+        * New in Backports, Status bubble in settings: your custom status is in a bubble next to your avatar, tap it to set or change it
+        * New in Layout, Always show the threads button: it stays above a chat without active threads too, without a number
+        * New in Layout > Modern layout, Modern typing line: the look of the slowmode and typing text, now separate from Modern chat box
+        * New in Layout > Hide elements, Hide mention badges of muted servers and channels: no red number on what you muted
+        * Voice and video calls: while you share your screen, tap Show All Participants to see the others and watch their streams, without ending yours
+        * Voice and video calls: the voice overlay's menu has buttons to deafen and to share your screen, and shows everyone in the call
+        * Yourself in voice channels: the voice sheet shows your mute, deafen, camera and LIVE icons and your stream's preview
+        * Yourself in voice channels: new option "Grey yourself out" (on)
+        * Profile decorations and server tag: pick your profile effect and frame, and hide or sort your badges (sorting needs Nitro)
+        * Profile decorations and server tag: Prism and Gradient name styles show all their colors while you pick one. For no style, pick Solid with the default color and font
+        * Synced favorites and recents: less lag in the GIF picker's Favorites
+        * Audio player: hold the time to see the file's whole name, download it or copy its link
+        * Audio player: new options to hide the download button, shrink long names and scroll them in the floating player (all off)
+        * Audio player: tapping next to its buttons no longer opens the file in your browser
+        * Modern chat box: new option "Bigger icons" (off) for the icon sizes from before 1.2.49
+        * Floating profile bar: uses the bottom tabs color of your theme (primary_dark_800 in dark ones) with Themes or Themer
+        * Floating profile bar: no dark strip next to and under it anymore, and the old @ icon for mentions when Newer icons is off
+        * Newer icons: No threads icon on channels is now one of its options, on by default, and only works with Newer icons on
+        * Apps and activities: the compass is no longer blurry with Newer icons on
+        * Newer emojis, Markdown: emojis like ❤️‍🩹, ❤️‍🔥 and ✌🏽 no longer fall apart into two when there's text before them
+        * Device status: new options for icons next to names in the member list, DMs, friends list and profiles, with or without the status dot's. Shows consoles and VR headsets too
+        * Hide blocked messages: new option "Hide ignored messages too" (off), and turning the fix on or off changes the open chat right away
+        * Modern channel list: the boost bar counts to the same goal as on newer Discord, and moves in servers without boost levels too
+        * Modern channel list: new option "Compact" (off) for a thinner boost bar and smaller gaps at the top of the list
+        * Modern channel list: new option "Online count after members" (off)
+        * Onboarding and Browse Channels: no Browse Channels row in servers without questions while you see all channels. To get it back, tap the server's name and turn off Show All Channels
+        * Forward messages: the Forward menu opens in full screen
+        * Square icons that should be round are round again in the Forward menu, Message apps, Server discovery, Server settings, a DM's Modern channel menu and Checkpoint cards
+
         # 1.2.50
         * Synced favorites and recents: you can have up to 250 favorite emojis, like on newer Discord, instead of 100
         * Synced favorites and recents: favorites and recents are saved again once you've used more than 100 different emojis. Discord refused the longer list, together with the favorites you changed at the same time. Now the emojis you haven't used for the longest time make room, like on newer Discord

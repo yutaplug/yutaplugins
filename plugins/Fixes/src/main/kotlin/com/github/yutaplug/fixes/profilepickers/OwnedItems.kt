@@ -6,7 +6,7 @@ import com.discord.utilities.time.TimeUtils
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** The two kinds of items [ItemSheet] picks from. [type] is the item's number in Discord's shop. */
+/** The kinds of items [ItemSheet] picks from. [type] is the item's number in Discord's shop. */
 internal enum class ItemKind(
     val type: Int,
     val saveAs: String,
@@ -31,17 +31,46 @@ internal enum class ItemKind(
         "You don't own any nameplates yet.",
         "Couldn't load your nameplates.",
     ),
+    EFFECT(
+        1,
+        WornProfile.SAVE_AS,
+        "Change Profile Effect",
+        "Your profile effects",
+        "You don't own any profile effects yet.",
+        "Couldn't load your profile effects.",
+    ),
+    FRAME(
+        3,
+        WornProfile.SAVE_AS,
+        "Change Profile Frame",
+        "Your profile frames",
+        "You don't own any profile frames yet.",
+        "Couldn't load your profile frames.",
+    ),
     ;
 
-    fun of(worn: Worn): LookItem? = if (this == DECORATION) worn.decoration else worn.nameplate
+    /** Whether it's part of your profile ([WornProfile]), not of your account. */
+    val onProfile get() = this == EFFECT || this == FRAME
+
+    fun of(worn: Worn): LookItem? = when (this) {
+        DECORATION -> worn.decoration
+        NAMEPLATE -> worn.nameplate
+        else -> worn.profile?.of(this)
+    }
 }
 
-/** The avatar decorations and nameplates you own (`GET /users/@me/collectibles-purchases`), and those you wear. */
-internal class OwnedItems private constructor(private val decorations: List<LookItem>, private val nameplates: List<LookItem>) {
-    fun of(kind: ItemKind): List<LookItem> = if (kind == ItemKind.DECORATION) decorations else nameplates
+/** The items you own (`GET /users/@me/collectibles-purchases`), and those you wear. */
+internal class OwnedItems private constructor(private val items: Map<ItemKind, List<LookItem>>) {
+    fun of(kind: ItemKind): List<LookItem> = items[kind] ?: emptyList()
 
-    /** The name of an item you wear. */
-    fun nameOf(kind: ItemKind, item: LookItem): String = of(kind).firstOrNull { it.sku == item.sku }?.name ?: UNKNOWN
+    /** [item], one you wear, with its name and picture when they're known. */
+    fun known(kind: ItemKind, item: LookItem): LookItem = of(kind).firstOrNull { it.sku == item.sku } ?: item
+
+    /** Whether everything in [worn] is in here. */
+    fun hasAll(worn: Worn): Boolean = ItemKind.values().none { kind ->
+        val item = kind.of(worn)
+        item != null && of(kind).none { it.sku == item.sku }
+    }
 
     companion object {
         const val UNKNOWN = "Current one"
@@ -70,7 +99,7 @@ internal class OwnedItems private constructor(private val decorations: List<Look
                 }
                 if (!list.containsKey(item.sku)) list[item.sku] = item
             }
-            return OwnedItems(ArrayList(found.getValue(ItemKind.DECORATION).values), ArrayList(found.getValue(ItemKind.NAMEPLATE).values))
+            return OwnedItems(found.mapValues { ArrayList(it.value.values) })
         }
 
         private fun get(route: String): String = Http.Request.newDiscordRNRequest(route, "GET").use {
@@ -92,7 +121,12 @@ internal class OwnedItems private constructor(private val decorations: List<Look
                 val sku = item.text("sku_id")?.toLongOrNull() ?: continue
                 if (only != null && sku != only) continue
                 val list = found.getValue(kind)
-                if (!list.containsKey(sku)) list[sku] = LookItem(sku, item.text("asset") ?: continue, item.text("palette"), name)
+                if (list.containsKey(sku)) continue
+                list[sku] = when (kind) {
+                    ItemKind.EFFECT -> LookItem(sku, item.text("thumbnailPreviewSrc") ?: "", null, name ?: item.text("title"), item)
+                    ItemKind.FRAME -> LookItem(sku, "", null, name ?: item.text("label"), item)
+                    else -> LookItem(sku, item.text("asset") ?: continue, item.text("palette"), name)
+                }
             }
         }
     }

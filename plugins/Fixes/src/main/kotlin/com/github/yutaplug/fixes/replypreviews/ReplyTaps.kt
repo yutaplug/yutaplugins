@@ -7,8 +7,10 @@ import android.view.ViewGroup
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
+import com.discord.models.domain.ModelUserRelationship
 import com.discord.models.user.CoreUser
 import com.discord.stores.StoreMessageReplies
+import com.discord.stores.StoreStream
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.github.yutaplug.fixes.OpenActivities
 
@@ -30,7 +32,8 @@ internal object ReplyTaps {
         val line = row.findViewById<View>(lineId) ?: return
         if (blocked) {
             val name = nameOf(reply!!)
-            line.setOnClickListener { explain(it.context, name) }
+            val ignored = isOnlyIgnored(reply)
+            line.setOnClickListener { explain(it.context, name, ignored) }
         } else if (line.hasOnClickListeners()) {
             line.setOnClickListener(null)
             // Taps go to the message itself again.
@@ -63,14 +66,24 @@ internal object ReplyTaps {
         return reply.messageEntry?.nickOrUsernames?.get(author.id) ?: author.username
     }
 
+    /** "Hide ignored messages too" (Hide blocked messages) has the chat treat ignored people like blocked ones. */
+    private fun isOnlyIgnored(reply: MessageEntry.ReplyData): Boolean {
+        val message = (reply.messageState as? StoreMessageReplies.MessageState.Loaded)?.message ?: return false
+        val id = CoreUser(message.author ?: return false).id
+        return StoreStream.getUserRelationships().relationships[id] != ModelUserRelationship.TYPE_BLOCKED
+    }
+
     /** Newer Discord's answer to the same tap. */
-    private fun explain(context: Context, name: String?) {
+    private fun explain(context: Context, name: String?, ignored: Boolean) {
         var current: Context? = context
         while (current !is FragmentActivity && current is ContextWrapper) current = current.baseContext
         val activity = current as? FragmentActivity ?: OpenActivities.front() as? FragmentActivity ?: return
         val dialog = ConfirmDialog()
-            .setTitle("Soo... you blocked this person")
-            .setDescription("You'll need to unblock ${name ?: "them"} before you can jump to their message.")
+            .setTitle(if (ignored) "Soo... you ignored this person" else "Soo... you blocked this person")
+            .setDescription(
+                "You'll need to ${if (ignored) "unignore" else "unblock"} ${name ?: "them"} before you can jump to " +
+                    "their message.",
+            )
         dialog.show(activity.supportFragmentManager, "FixesBlockedReply")
         try {
             activity.supportFragmentManager.executePendingTransactions()

@@ -1,5 +1,6 @@
 package com.github.yutaplug.fixes.modernlayout
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -183,10 +184,18 @@ internal class BehindLists(
         into[1] = y
     }
 
-    /** From where to where the side with the lists is, in [view]. False while it has no size. */
+    /**
+     * From where to where the side with the lists is, in [view]. False while it has no size. On a phone it's all of
+     * [view]: next to the lists are only a gap and the chat's edge, which showed next to and under the card.
+     */
     fun edges(view: View, into: IntArray): Boolean {
         val side = side() ?: return false
         if (side.width == 0) return false
+        if (view.width - side.width < ThemeUi.dp(view.context, MIN_CHAT)) {
+            into[0] = 0
+            into[1] = view.width
+            return true
+        }
         place(side, there)
         place(view, here)
         into[0] = there[0] - here[0]
@@ -197,6 +206,9 @@ internal class BehindLists(
     companion object {
         private const val SAMPLE = 8
 
+        /** In dp: with this much of the chat next to the lists, it's in use there, as on tablets. */
+        private const val MIN_CHAT = 160
+
         fun hasLightText(view: View) =
             ColorUtils.calculateLuminance(ModernColors.strong(view.context) or (0xFF shl 24)) > 0.5
     }
@@ -204,7 +216,7 @@ internal class BehindLists(
 
 /**
  * The lists fade out behind the bar, like in newer Discord: nothing of them shows from [solidAt] down, the middle of
- * the card. Only over the side with the lists, as the chat can be next to it.
+ * the card. On wide screens only over the side with the lists, as the chat is next to it.
  */
 internal class ListFade(private val bar: View, private val solidAt: Int) : Drawable() {
     /** What fades out now, if anything. */
@@ -255,8 +267,46 @@ internal class ListFade(private val bar: View, private val solidAt: Int) : Drawa
     override fun getOpacity() = PixelFormat.TRANSLUCENT
 }
 
-/** The card's own look: what the lists are on, a bit lighter, with a nameplate's color over it toward its end. */
-internal class CardBack(private val card: View, private val behind: BehindLists) : Drawable() {
+/**
+ * What the card has over what the lists are on: a bit of light, like in newer Discord, or the color a custom theme gives
+ * Discord's bottom tabs ([tabs], null when it leaves them alone).
+ */
+internal class CardCover(context: Context, private val tabs: Int?) {
+    private val lift = ModernColors.card(context)
+
+    /** [under] is what the lists are on, or null when that's a picture. */
+    fun over(under: Int?): Int {
+        if (tabs == null || tabs ushr 24 == 0) return lift
+        // In the lists' own color the card wouldn't show.
+        return if (under != null && ColorUtils.compositeColors(tabs, under) == under) lift else tabs
+    }
+
+    companion object {
+        /** Discord's own colors for its tabs: `primary_dark_800` in the dark and black themes, `primary_light_130`. */
+        private const val DARK = 0xFF18191C.toInt()
+        private const val LIGHT = 0xFFF2F3F5.toInt()
+
+        /**
+         * The tabs' color, if a custom theme set it. [views] are the ones Discord fills with it, from the lowest: one
+         * over the other, as they looked, since a see-through color adds up.
+         */
+        fun customTabs(vararg views: View): Int? {
+            var color = Color.TRANSPARENT
+            for (view in views) {
+                val back = view.background as? ColorDrawable ?: return null
+                color = ColorUtils.compositeColors(back.color, color)
+            }
+            return if (color == DARK || color == LIGHT) null else color
+        }
+    }
+}
+
+/** The card's own look: what the lists are on under its [cover], with a nameplate's color over it toward its end. */
+internal class CardBack(
+    private val card: View,
+    private val behind: BehindLists,
+    private val cover: CardCover,
+) : Drawable() {
     /** The nameplate's color, or 0 for none. */
     var plate = 0
         set(value) {
@@ -266,12 +316,11 @@ internal class CardBack(private val card: View, private val behind: BehindLists)
         }
 
     private val paint = Paint(Paint.DITHER_FLAG)
-    private val lift = ModernColors.card(card.context)
 
     override fun draw(canvas: Canvas) {
         behind.draw(canvas, card, bounds)
         paint.shader = null
-        paint.color = lift
+        paint.color = cover.over(behind.color())
         canvas.drawRect(bounds, paint)
         if (plate == 0) return
         val rtl = card.layoutDirection == View.LAYOUT_DIRECTION_RTL

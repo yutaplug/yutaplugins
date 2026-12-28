@@ -4,12 +4,18 @@ import android.content.Context
 import com.aliucord.patcher.Hook
 import com.discord.models.domain.Model
 import com.discord.models.domain.emoji.ModelEmojiUnicode
+import com.discord.simpleast.core.parser.Parser
+import com.discord.simpleast.core.parser.Rule
 import com.discord.stores.StoreEmoji
 import com.discord.stores.StoreStream
+import com.discord.utilities.textprocessing.DiscordParser
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import org.json.JSONObject
 import java.io.InputStreamReader
+import java.lang.reflect.Modifier
+import b.a.t.b.b.e as SimpleMarkdownRules
 
 /**
  * Discord 126.21's emoji list (its `data/emojis.json` and an image per emoji) stops at Emoji 13.0, so newer emojis
@@ -82,7 +88,39 @@ internal class NewEmojisFix :
         } catch (e: Throwable) {
             logger.error("Could not add the newer emojis", e)
         }
+        try {
+            keepEmojisWhole()
+        } catch (e: Throwable) {
+            logger.error("Could not fix joined emojis after text", e)
+        }
     }
+
+    /**
+     * Has Discord's own message parsers use [EmojiText], those made from now on and the ones it keeps. After the emojis
+     * are loaded, as the first parser made saves their pattern. Fixes' Markdown does this for its own.
+     */
+    private fun keepEmojisWhole() {
+        patcher.patch(
+            DiscordParser::class.java.declaredMethods.first { it.name == "createParser" },
+            Hook { call -> (call.result as? Parser<*, *, *>)?.let { useEmojiText(it) } },
+        )
+        for (owner in arrayOf(DiscordParser::class.java, WidgetChatListAdapterItemEmbed::class.java)) {
+            for (field in owner.declaredFields) {
+                if (field.type != Parser::class.java || !Modifier.isStatic(field.modifiers)) continue
+                field.isAccessible = true
+                (field.get(null) as? Parser<*, *, *>)?.let { useEmojiText(it) }
+            }
+        }
+    }
+
+    private fun useEmojiText(parser: Parser<*, *, *>) {
+        for (rule in parserRules.get(parser) as List<*>) {
+            val matcher = (rule as Rule<*, *, *>).matcher
+            if (matcher.pattern() === SimpleMarkdownRules.e) matcher.usePattern(EmojiText.PATTERN)
+        }
+    }
+
+    private val parserRules by lazy { Parser::class.java.getDeclaredField("rules").apply { isAccessible = true } }
 
     override fun stop(context: Context) {
         try {

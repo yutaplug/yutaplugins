@@ -36,10 +36,11 @@ import com.github.yutaplug.fixes.channellist.FavoriteList
 import de.robv.android.xposed.XC_MethodHook
 
 /**
- * Newer Discord's onboarding and channel browsing. A community server's channel list gets a Browse Channels row
- * (Channels & Roles when the server has onboarding questions) that opens [ChannelsPage], and hides the channels you
- * don't follow once you've picked some ([FollowedChannels]). A server with onboarding asks its questions when you open
- * it soon after joining ([JoinQuestionsPage]), and when you try to talk before answering them ([ChatGate]).
+ * Newer Discord's onboarding and channel browsing. A community server's channel list gets a Channels & Roles row when
+ * the server has onboarding questions, or a Browse Channels one while Show All Channels is off. It opens
+ * [ChannelsPage]. With Show All Channels off, the list hides the channels you don't follow ([FollowedChannels]). A
+ * server with onboarding asks its questions when you open it soon after joining ([JoinQuestionsPage]), and when you try
+ * to talk before answering them ([ChatGate]).
  *
  * A channel you don't follow still shows while it's open, you're in its call, it mentions you, it's a favorite, or one
  * of its threads is in the list. So do the channels you have no access to that the ShowHiddenChannels plugin adds: they
@@ -49,10 +50,10 @@ internal class OnboardingFix :
     Fix(
         "Onboarding",
         "Onboarding and Browse Channels",
-        "Community servers get a Browse Channels row in their channel list (Channels & Roles when the server has " +
-            "questions), where you pick the channels and categories you want to see and answer the server's " +
-            "questions. Servers also ask their questions when you join. To see every channel again, tap the server's " +
-            "name and turn on Show All Channels. While some are hidden, holding a channel or category can unfollow it too.",
+        "Community servers with questions get a Channels & Roles row in their channel list, where you answer them and " +
+            "pick the channels and categories you want to see. Servers also ask their questions when you join. In other " +
+            "community servers, tap the server's name and turn off Show All Channels to get a Browse Channels row. Turn " +
+            "it on to see every channel again. While some are hidden, holding a channel or category can unfollow it too.",
         // Which servers hide channels only comes when Discord connects.
         requiresRestart = true,
     ) {
@@ -160,7 +161,10 @@ internal class OnboardingFix :
     // region channel list
 
     private fun changed(model: WidgetChannelListModel, guild: Guild): WidgetChannelListModel {
-        val shown = if (followed.hidesOthers(guild.id)) onlyFollowed(model.items, guild.id) else model.items
+        val hides = followed.hidesOthers(guild.id)
+        // As in newer Discord: no row without questions while every channel shows.
+        if (!hides && !ServerChannels.hasQuestions(guild)) return model
+        val shown = if (hides) onlyFollowed(model.items, guild.id) else model.items
         var at = 0
         while (at < shown.size && !isChannelRow(shown[at]) && shown[at] !is ChannelListBottomNavSpaceItem) at++
         // Discord's own line, under its Events row, goes under this row instead.

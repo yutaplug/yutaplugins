@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.profilepickers
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.Drawable
@@ -13,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
@@ -26,9 +28,14 @@ import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.activities.AvatarDecorations
 import com.github.yutaplug.fixes.modernlayout.BarLooks
 import com.github.yutaplug.fixes.modernlayout.PlateView
+import com.github.yutaplug.fixes.onboarding.PickRow
+import com.github.yutaplug.fixes.profilestyles.AssetFiles
+import com.github.yutaplug.fixes.profilestyles.FrameView
+import com.github.yutaplug.fixes.profilestyles.showFrameSku
 import com.github.yutaplug.fixes.updater.UpdaterUi
 import com.google.android.material.card.MaterialCardView
 import com.lytefast.flexinput.R
+import com.discord.models.guild.Guild as Server
 
 /** The parts the User Profile rows and their sheets are made of. */
 internal object PickerViews {
@@ -212,6 +219,99 @@ internal object PickerViews {
             shown = item.asset
             IconUtils.setIcon(picture, "https://cdn.discordapp.com/assets/collectibles/${item.asset}img.png?passthrough=true")
         }
+    }
+
+    /** One of newer Discord's icons, which Fixes has as `new_icon_...`, in the color of the page's arrows. */
+    fun ownIcon(context: Context, name: String): Drawable? = PickRow.ownIcon(
+        ProfilePickersFix.active?.resources,
+        "new_icon_$name",
+        ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY),
+    )
+
+    /** The crossed-out circle newer Discord has for None. */
+    fun noneIcon(context: Context) = ImageView(context).apply { setImageDrawable(ownIcon(context, "deny")) }
+
+    /** What the None tile shows. */
+    fun none(context: Context) = LinearLayout(context).apply {
+        orientation = LinearLayout.VERTICAL
+        gravity = Gravity.CENTER_HORIZONTAL
+        val size = ThemeUi.dp(context, 24)
+        addView(noneIcon(context), LinearLayout.LayoutParams(size, size).apply { bottomMargin = ThemeUi.dp(context, 4) })
+        addView(line(context, "None").apply { setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f) }, LinearLayout.LayoutParams(WRAP, WRAP))
+    }
+
+    /** A profile effect's small still picture. Decoded here: Discord's own decoder would play and keep every frame. */
+    @SuppressLint("ViewConstructor")
+    class EffectPicture(context: Context) : ImageView(context) {
+        private var shown: String? = null
+
+        fun wear(item: LookItem?) {
+            val link = item?.asset?.takeIf { it.isNotEmpty() }
+            if (link == shown) return
+            shown = link
+            setImageDrawable(null)
+            link ?: return
+            Utils.threadPool.execute {
+                // The size the web app asks for.
+                val file = AssetFiles.get("$link?width=100&height=195") ?: return@execute
+                val picture = try {
+                    BitmapFactory.decodeFile(file.path)
+                } catch (_: Throwable) {
+                    null
+                } ?: return@execute
+                Utils.mainThread.post { if (shown == link) setImageBitmap(picture) }
+            }
+        }
+    }
+
+    /** A small empty profile, [width]dp wide and [top]dp under the top of its place, with a frame on its top edge. */
+    @SuppressLint("ViewConstructor")
+    class FramedCard(context: Context, width: Int, top: Int, content: View? = null) : FrameLayout(context) {
+        private val cardWidth = ThemeUi.dp(context, width)
+        private val frame = FrameView(context)
+
+        init {
+            // Frames reach above and next to the profile.
+            clipChildren = false
+            clipToPadding = false
+            setPadding(0, ThemeUi.dp(context, top), 0, ThemeUi.dp(context, 8))
+            val card = FrameLayout(context).apply { background = profileColor(context) }
+            if (content != null) card.addView(content, LayoutParams(WRAP, WRAP, Gravity.CENTER))
+            addView(card, LayoutParams(cardWidth, MATCH, Gravity.CENTER_HORIZONTAL))
+            addView(frame, LayoutParams(cardWidth, WRAP, Gravity.CENTER_HORIZONTAL))
+        }
+
+        fun wear(item: LookItem?) = showFrameSku(item?.sku ?: 0L, frame, item?.details, cardWidth)
+    }
+
+    /** A small empty profile's background. */
+    fun profileColor(context: Context) = GradientDrawable().apply {
+        cornerRadius = ThemeUi.dp(context, 4).toFloat()
+        setColor(ThemeUi.color(context, "colorBackgroundTertiary", Color.BLACK))
+    }
+
+    /** Shows [server]'s icon, or its letters, in [wrap]: the round picture of Discord's server picker rows. */
+    fun showServer(wrap: View, server: Server) {
+        val letters = wrap.findViewById<TextView>(Utils.getResId("item_text", "id"))
+        val icon = wrap.findViewById<SimpleDraweeView>(Utils.getResId("item_icon", "id"))
+        val hasIcon = server.icon != null
+        letters.visibility = if (hasIcon) View.GONE else View.VISIBLE
+        icon.visibility = if (hasIcon) View.VISIBLE else View.GONE
+        if (hasIcon) {
+            wrap.background = null
+            IconUtils.setIcon(icon, server)
+        } else {
+            wrap.background = ContextCompat.getDrawable(wrap.context, Utils.getResId("drawable_circle_black", "drawable"))
+            letters.text = server.shortName
+        }
+    }
+
+    /** A picture for [showServer] on its own, in any size. */
+    fun serverPicture(context: Context): View {
+        val row = LayoutInflater.from(context).inflate(Utils.getResId("widget_guild_selector_item", "layout"), null) as ViewGroup
+        // The icon has a size of its own, and would stay in the corner of a bigger picture.
+        row.findViewById<View>(Utils.getResId("item_icon", "id")).layoutParams = FrameLayout.LayoutParams(MATCH, MATCH)
+        return row.findViewById<View>(Utils.getResId("item_avatar_wrap", "id")).also { row.removeView(it) }
     }
 
     /** A server's tag as it's shown after names. */
