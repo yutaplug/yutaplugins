@@ -43,6 +43,7 @@ import com.github.yutaplug.fixes.emojinames.EmojiNamesFix
 import com.github.yutaplug.fixes.filenames.FileNamesFix
 import com.github.yutaplug.fixes.fontscale.TextSizeFromAppearance
 import com.github.yutaplug.fixes.fakenitro.DecorFix
+import com.github.yutaplug.fixes.fakenitro.FakeColorsFix
 import com.github.yutaplug.fixes.fakenitro.FakeEmojisFix
 import com.github.yutaplug.fixes.fakenitro.FakeStickersFix
 import com.github.yutaplug.fixes.fakenitro.UserBgFix
@@ -477,6 +478,7 @@ class Fixes : Plugin() {
         UserPfpFix(),
         UserBgFix(),
         DecorFix(),
+        FakeColorsFix(),
     )
 
     /** Optional changes. Off until turned on. */

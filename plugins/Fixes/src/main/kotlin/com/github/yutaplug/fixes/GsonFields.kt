@@ -12,67 +12,94 @@ import java.util.WeakHashMap
  * they run for every JSON object the app parses or writes, on every thread, and on Android 7 hooking them corrupted
  * the heap and crashed the app at startup (see CLAUDE.md).
  *
- * Adapters Gson built before the fix started aren't changed (Gson builds each type's adapter the first time it's
- * needed, which for messages, embeds and request bodies is after Fixes starts).
+ * Gson builds each type's adapter once, the first time it's needed, so the adapters are remembered here for fixes that
+ * start later or again. Those it built before any fix with JSON fields started can't be changed.
+ *
+ * Several fixes can change the same adapter (attachments have three). So its fields are always made again from Discord's
+ * own and every running fix's: when each put back what it had found, turning one off dropped the others' fields until
+ * the app restarted.
  */
 internal class GsonFields(
     private val logger: Logger,
-    /** Whether an adapter is the wanted type's, by the JSON names it reads. */
+    /** Whether an adapter is the wanted type's, by the JSON names Discord's own fields read. */
     private val matches: (Set<String>) -> Boolean,
     /** Adds or replaces fields in a copy of a matching adapter's fields. */
     private val change: (MutableMap<String, ReflectiveTypeAdapterFactory.a>) -> Unit,
 ) {
-    /** Changed adapters, with the fields they had before. */
-    private val changed = WeakHashMap<Any, Map<*, *>>()
-
-    @Volatile private var on = false
-
     fun start(patcher: FixPatcher) {
-        on = true
         patcher.patch(
             ReflectiveTypeAdapterFactory.Adapter::class.java.declaredConstructors.single(),
             Hook { call ->
-                try {
-                    install(call.thisObject)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't add JSON fields", e)
+                val adapter = call.thisObject ?: return@Hook
+                synchronized(running) {
+                    // Each running fix's hook gets here; the first one adds every fix's fields.
+                    if (seen.put(adapter, true) == null) setUp(adapter, logger)
                 }
             },
         )
-    }
-
-    /** Puts every changed adapter's own fields back. */
-    fun stop() {
-        on = false
-        synchronized(changed) {
-            for ((adapter, fields) in changed) {
-                try {
-                    BOUND_FIELDS.set(adapter, fields)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't restore JSON fields", e)
-                }
-            }
-            changed.clear()
+        synchronized(running) {
+            if (this !in running) running.add(this)
+            setUpMine()
         }
     }
 
-    private fun install(adapter: Any?) {
-        if (!on || adapter !is ReflectiveTypeAdapterFactory.Adapter<*>) return
-        val fields = BOUND_FIELDS.get(adapter) as? Map<*, *> ?: return
-        @Suppress("UNCHECKED_CAST")
-        if (!matches(fields.keys as Set<String>)) return
-        synchronized(changed) {
-            if (changed.containsKey(adapter)) return
-            @Suppress("UNCHECKED_CAST")
-            val copy = LinkedHashMap(fields as Map<String, ReflectiveTypeAdapterFactory.a>)
-            change(copy)
-            BOUND_FIELDS.set(adapter, copy)
-            changed[adapter] = fields
-            logger.verbose("Added JSON fields to the adapter with ${fields.keys}")
+    /** Takes this fix's fields out again. */
+    fun stop() {
+        synchronized(running) {
+            running.remove(this)
+            setUpMine()
+        }
+    }
+
+    /** Sets up the adapters this fix wants fields in. */
+    private fun setUpMine() {
+        for (adapter in ArrayList(seen.keys)) {
+            if (adapter != null && matches(fieldsOf(adapter)?.keys ?: continue)) setUp(adapter, logger)
         }
     }
 
     companion object {
+        /** The fixes adding fields right now, in the order they started. Also the lock for what's below. */
+        private val running = ArrayList<GsonFields>()
+
+        /** Every adapter made while a fix was running. */
+        private val seen = WeakHashMap<Any, Boolean>()
+
+        /** Changed adapters, with Discord's own fields. */
+        private val originals = WeakHashMap<Any, Map<String, ReflectiveTypeAdapterFactory.a>>()
+
+        /** Discord's own fields of [adapter], without any fix's. */
+        @Suppress("UNCHECKED_CAST")
+        private fun fieldsOf(adapter: Any): Map<String, ReflectiveTypeAdapterFactory.a>? =
+            originals[adapter] ?: BOUND_FIELDS.get(adapter) as? Map<String, ReflectiveTypeAdapterFactory.a>
+
+        /** Gives [adapter] Discord's own fields and those of every running fix that wants some in it. */
+        private fun setUp(adapter: Any, logger: Logger) {
+            try {
+                val own = fieldsOf(adapter) ?: return
+                val copy = LinkedHashMap(own)
+                var changed = false
+                for (fix in running) {
+                    if (!fix.matches(own.keys)) continue
+                    try {
+                        fix.change(copy)
+                        changed = true
+                    } catch (e: Throwable) {
+                        fix.logger.error("Couldn't add JSON fields", e)
+                    }
+                }
+                if (changed) {
+                    originals[adapter] = own
+                    BOUND_FIELDS.set(adapter, copy)
+                    logger.verbose("Added JSON fields to the adapter with ${own.keys}")
+                } else if (originals.remove(adapter) != null) {
+                    BOUND_FIELDS.set(adapter, own)
+                }
+            } catch (e: Throwable) {
+                logger.error("Couldn't set up JSON fields", e)
+            }
+        }
+
         /** An adapter's map of JSON name to field, found by type (R8 may rename it on the device). */
         val BOUND_FIELDS: Field = ReflectiveTypeAdapterFactory.Adapter::class.java.declaredFields
             .single { Map::class.java.isAssignableFrom(it.type) }

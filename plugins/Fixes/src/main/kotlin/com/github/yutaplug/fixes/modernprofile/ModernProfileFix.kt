@@ -43,6 +43,12 @@ internal class ModernProfileFix :
         "Your mutual friends and servers are under the name instead of in Connections. Tap them to see who and which.",
         true,
     )
+    private val mutualLines = FixOption(
+        "modernProfileMutualLines",
+        "Mutual servers below mutual friends",
+        "Each has a line of its own with its pictures, so they don't get cut off next to badges on the right.",
+        false,
+    )
     private val badges = FixOption(
         "modernProfileBadges",
         "Badges under the name",
@@ -83,9 +89,10 @@ internal class ModernProfileFix :
         true,
     )
 
-    override val fixOptions get() = listOf(mutuals, badges, bubble, buttons, notes, tabs)
+    override val fixOptions get() = listOf(mutuals, mutualLines, badges, bubble, buttons, notes, tabs)
 
     override fun blockedReason(option: FixOption): String? {
+        if (option === mutualLines) return if (isOptionOn(mutuals)) null else "Turn on Mutuals under the name first."
         if (option !== tabs || plugin.ownerOf(option)?.let { plugin.isFixActive(it) } == true) return null
         return "Turn on Profile board and wishlist in Backports first, which adds the tabs."
     }
@@ -294,7 +301,7 @@ internal class ModernProfileFix :
         hideDiscordsRows(sheet, root, connections.connectedAccountItems.isEmpty())
         if (friends == null) return
         val names = header.findViewById<LinearLayout>(nameWrapId) ?: return
-        val row = before ?: MutualsRow(header.context).also {
+        val row = before ?: MutualsRow(header.context, isOptionOn(mutualLines)).also {
             it.tag = MUTUALS
             add(names, it, null, 2)
             headers.add(header)

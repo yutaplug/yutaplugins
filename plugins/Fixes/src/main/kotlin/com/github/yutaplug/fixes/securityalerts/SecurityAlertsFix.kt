@@ -25,10 +25,7 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.facebook.drawee.span.DraweeSpanStringBuilder
 import com.github.yutaplug.fixes.Fix
-import java.util.Calendar
-import java.util.TimeZone
 import java.util.WeakHashMap
-import java.util.regex.Pattern
 
 /**
  * A server's security messages, which 126.21 doesn't know (docs.discord.food, message types and AutoMod):
@@ -54,6 +51,7 @@ internal class SecurityAlertsFix :
 
     /** Card views this hid on an alert, to show again when the row is reused for a blocked message. */
     private val hidden = WeakHashMap<View, Boolean>()
+    private val buttons = AlertButtons()
 
     override fun start(context: Context) {
         patcher.patch(
@@ -72,7 +70,9 @@ internal class SecurityAlertsFix :
             Hook { call ->
                 val entry = call.args[1] as? AutoModSystemMessageEmbedEntry ?: return@Hook
                 try {
-                    card((call.thisObject as WidgetChatListAdapterItemAutoModSystemMessageEmbed).itemView, entry.embed)
+                    val item = call.thisObject as WidgetChatListAdapterItemAutoModSystemMessageEmbed
+                    card(item.itemView, entry.embed)
+                    if (isAlert(entry.embed)) actions(item, entry)
                 } catch (e: Throwable) {
                     logger.error("Couldn't show an AutoMod alert", e)
                 }
@@ -83,6 +83,7 @@ internal class SecurityAlertsFix :
     override fun stop(context: Context) {
         for (view in ArrayList(hidden.keys)) view.visibility = View.VISIBLE
         hidden.clear()
+        buttons.stop()
     }
 
     // region system rows
@@ -163,6 +164,7 @@ internal class SecurityAlertsFix :
      */
     private fun card(row: View, embed: MessageEmbed) {
         val alert = isAlert(embed)
+        buttons.putBack(row)
         for (id in cardViews) {
             val view = row.findViewById<View>(id) ?: continue
             if (alert) {
@@ -181,6 +183,17 @@ internal class SecurityAlertsFix :
         row.findViewById<SimpleDraweeSpanTextView>(contentId)?.apply {
             setDraweeSpanStringBuilder(DraweeSpanStringBuilder().also { it.append(details) })
             visibility = if (details.isEmpty()) View.GONE else View.VISIBLE
+        }
+    }
+
+    /** What moderators can do about a raid. The other alerts have no buttons in newer Discord either. */
+    private fun actions(item: WidgetChatListAdapterItemAutoModSystemMessageEmbed, entry: AutoModSystemMessageEmbedEntry) {
+        val guildId = WidgetChatListAdapterItemAutoModSystemMessageEmbed.`access$getAdapter$p`(item).data.guildId
+        val kind = field(entry.embed, "notification_type")
+        when {
+            kind == "mention_raid" || field(entry.embed, "raid_type") == "MENTION_RAID" -> buttons.showMentionRaid(item.itemView, guildId)
+            kind.isEmpty() || kind == "raid" ->
+                buttons.showRaid(item.itemView, guildId, entry.message.id, field(entry.embed, "resolved_reason"))
         }
     }
 
@@ -218,28 +231,9 @@ internal class SecurityAlertsFix :
 
     // endregion
 
-    /**
-     * An ISO 8601 time as the phone shows dates and times, or null. Discord writes these as
-     * "2023-08-15 22:25:33.184657+00:00" (a space, microseconds, an offset) or with a T and Z.
-     */
+    /** An ISO 8601 time as the phone shows dates and times, or null. */
     private fun time(context: Context, value: String): String? {
-        val match = TIME.matcher(value.trim())
-        if (!match.matches()) return null
-        val calendar = Calendar.getInstance(TimeZone.getTimeZone("UTC"))
-        calendar.clear()
-        calendar.set(
-            match.group(1)!!.toInt(), match.group(2)!!.toInt() - 1, match.group(3)!!.toInt(),
-            match.group(4)!!.toInt(), match.group(5)!!.toInt(), match.group(6)!!.toInt(),
-        )
-        var millis = calendar.timeInMillis
-        val zone = match.group(7)
-        if (zone != null && zone != "Z") {
-            val sign = if (zone[0] == '-') -1 else 1
-            val digits = zone.substring(1).replace(":", "")
-            val minutes = digits.substring(0, 2).toInt() * 60 + (if (digits.length >= 4) digits.substring(2, 4).toInt() else 0)
-            millis -= sign * minutes * 60_000L
-        }
-        val date = java.util.Date(millis)
+        val date = java.util.Date(AlertTime.millis(value) ?: return null)
         return android.text.format.DateFormat.getMediumDateFormat(context).format(date) + " " +
             android.text.format.DateFormat.getTimeFormat(context).format(date)
     }
@@ -251,7 +245,5 @@ internal class SecurityAlertsFix :
         const val INCIDENT_DISABLED = 37
         const val INCIDENT_RAID = 38
         const val INCIDENT_FALSE_ALARM = 39
-
-        val TIME: Pattern = Pattern.compile("(\\d{4})-(\\d{2})-(\\d{2})[ T](\\d{2}):(\\d{2}):(\\d{2})(?:\\.\\d+)?(Z|[+-]\\d{2}:?\\d{2})?")
     }
 }

@@ -39,7 +39,8 @@ import b.a.a.i as ConnectionMenu
  *   profile): when the account was made, numbers like Steam games, Reddit karma or followers, and tags like Mod;
  * - a check after the name of a verified one, an arrow on those with a link, and lines between them;
  * - an icon for each connection type newer than 126.21 (Bluesky, TikTok, Roblox, ...), and tapping one opens
- *   Discord's own connection menu (Copy username, and Open in browser with newer Discord's link to the profile).
+ *   Discord's own connection menu (Copy username, and Open in browser with newer Discord's link to the profile);
+ * - Riot Games and Battle.net accounts, which aren't in the profile anymore ([LinkedGameRows]).
  */
 internal class ProfileConnections :
     Fix(
@@ -54,8 +55,11 @@ internal class ProfileConnections :
     /** Each profile response: its connections' details (which 126.21 drops) are taken from its text. */
     private val onProfile = ProfileResponses.Listener { profile, text -> rememberDetails(profile, text) }
 
+    private val linkedGames by lazy { LinkedGameRows(logger) }
+
     override fun start(context: Context) {
         ProfileResponses.listen(patcher.api, onProfile)
+        linkedGames.start(patcher)
         // At the highest priority: it still runs when another plugin replaces how the row is filled.
         patcher.patch(
             UserProfileConnectionsView.ViewHolder::class.java.getDeclaredMethod(
@@ -99,6 +103,7 @@ internal class ProfileConnections :
 
     override fun stop(context: Context) {
         ProfileResponses.forget(onProfile)
+        linkedGames.stop()
         details.clear()
     }
 

@@ -9,6 +9,7 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.InsetDrawable
 import android.text.TextUtils
 import android.util.TypedValue
 import android.view.Gravity
@@ -22,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.aliucord.Utils
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlayout.ModernColors
 
 /**
  * Newer Discord's audio player, in one line: a round play button, then the file's name and size over a thin progress
@@ -39,13 +41,23 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
 
         /** The time was held. */
         fun details(player: CompactPlayer)
+
+        /** The speed button of a voice message was tapped. */
+        fun speed(player: CompactPlayer)
     }
+
+    /** Whether this shows a voice message, with its waveform. */
+    var isVoice = false
+        private set
 
     /** The file this shows, or null while the row holds no audio. */
     var url: String? = null
 
     /** [url] as the fix tells files apart (without the link's signature). */
     var key: String? = null
+
+    /** The attachment's id, or 0 while the row holds no audio. */
+    var fileId = 0L
 
     /** The message [url] is in, for the floating player. */
     var from: PlayedFrom? = null
@@ -128,6 +140,24 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
         setOnClickListener { actions.download(this@CompactPlayer) }
     }
 
+    /** Shows the speed voice messages play at. Always as wide, so the waveform doesn't change with it. */
+    private val speed = TextView(context, null, 0, com.lytefast.flexinput.R.i.UiKit_TextView_Subtext).apply {
+        setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
+        setTextColor(ThemeUi.color(context, "colorHeaderSecondary", Color.LTGRAY))
+        maxLines = 1
+        gravity = Gravity.CENTER
+        val pill = GradientDrawable().apply {
+            cornerRadius = ThemeUi.dp(context, 12).toFloat()
+            setColor(ModernColors.button(context))
+        }
+        // The pill is lower than what can be tapped.
+        val inset = ThemeUi.dp(context, 6)
+        background = InsetDrawable(pill, 0, inset, 0, inset)
+        setPadding(0, 0, 0, 0)
+        visibility = View.GONE
+        setOnClickListener { actions.speed(this@CompactPlayer) }
+    }
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -157,6 +187,7 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
         addView(middle, LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = ThemeUi.dp(context, 12) })
 
         addView(time, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { marginStart = ThemeUi.dp(context, 12) })
+        addView(speed, LayoutParams(ThemeUi.dp(context, 44), ThemeUi.dp(context, 36)).apply { marginStart = ThemeUi.dp(context, 8) })
         val downloadSize = ThemeUi.dp(context, 32)
         addView(download, LayoutParams(downloadSize, downloadSize).apply { marginStart = ThemeUi.dp(context, 4) })
     }
@@ -170,6 +201,7 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
 
     /** A file's name and size, or a voice message's waveform in their place. */
     fun showFile(fileName: CharSequence?, fileSize: CharSequence?, levels: ByteArray?) {
+        isVoice = levels != null
         if (levels != null) {
             fileLines.visibility = View.GONE
             waveform.visibility = View.VISIBLE
@@ -183,6 +215,15 @@ internal class CompactPlayer(context: Context, private val actions: Actions) : L
             size.text = fileSize ?: ""
             size.visibility = if (fileSize.isNullOrEmpty()) View.GONE else View.VISIBLE
         }
+    }
+
+    /** The speed on a voice message's speed button, or null for no button. Other files never have one. */
+    fun showSpeed(text: String?) {
+        val shown = isVoice && text != null
+        speed.visibility = if (shown) View.VISIBLE else View.GONE
+        if (!shown || speed.text?.toString() == text) return
+        speed.text = text
+        speed.contentDescription = "Speed $text"
     }
 
     /** A touch that started near [progress], so it's a seek until it ends, and where [progress] is in this view. */

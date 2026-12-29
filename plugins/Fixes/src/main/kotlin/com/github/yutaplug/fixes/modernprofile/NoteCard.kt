@@ -29,7 +29,7 @@ internal class NoteCard(private val resources: Resources?) {
     fun show(root: View, state: WidgetUserSheetViewModel.ViewState.Loaded): ViewGroup? {
         val box = root.findViewById<TextInputLayout>(boxId) ?: return null
         val card = box.parent as? ViewGroup ?: return null
-        val note = state.userNote ?: ""
+        val note = noteIn(state.userNoteFetchState)
         val row = card.findViewWithTag<TextView>(TAG) ?: run {
             if (box.visibility != View.VISIBLE) return null
             addRow(card)
@@ -37,14 +37,12 @@ internal class NoteCard(private val resources: Resources?) {
         root.findViewById<View>(titleId)?.visibility = View.GONE
         box.visibility = View.GONE
         // Discord leaves the old text in the box when a note was removed, and would save it again.
-        if (state.userNoteFetchState !is StoreUserNotes.UserNoteState.Loading) {
-            val field = box.editText
-            if (field != null && field.text.toString() != note) field.setText(note)
-        }
-        row.text = words(row, note)
-        row.isEnabled = state.userNoteFetchState !is StoreUserNotes.UserNoteState.Loading
+        val field = box.editText
+        if (note != null && field != null && field.text.toString() != note) field.setText(note)
+        row.text = words(row, note ?: "")
         val userId = state.user.id
-        row.setOnClickListener { Utils.openPageWithProxy(it.context, EditNotePage(userId, note)) }
+        row.setOnClickListener { if (note != null) Utils.openPageWithProxy(it.context, EditNotePage(userId, note)) }
+        row.isEnabled = note != null
         return card
     }
 
@@ -89,5 +87,15 @@ internal class NoteCard(private val resources: Resources?) {
     companion object {
         const val TITLE = "Note (only visible to you)"
         private const val TAG = "fixes_modern_note"
+
+        /**
+         * The note, empty when there's none, or null while it isn't known yet. Never from the view state's `userNote`:
+         * that has the note only once, right after it loaded, and null each time the profile is drawn again.
+         */
+        fun noteIn(state: StoreUserNotes.UserNoteState?): String? = when (state) {
+            is StoreUserNotes.UserNoteState.Loaded -> state.note.note ?: ""
+            is StoreUserNotes.UserNoteState.Empty -> ""
+            else -> null
+        }
     }
 }

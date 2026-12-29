@@ -21,11 +21,18 @@ internal class VoiceShape(@Volatile var seconds: Double = 0.0, @Volatile var lev
  * Reads the `duration_secs` and `waveform` of voice message attachments, which 126.21's attachment drops, through
  * [GsonFields]. They're kept by attachment id: the attachment compares by content, and Gson is still filling it in
  * while these fields are read, so it can't be the key. A field read before the `id` waits for it.
+ *
+ * Discord's message cache isn't JSON and has only 126.21's own fields, so at startup voice messages are first shown
+ * without a waveform. Discord doesn't redraw a message that comes again with nothing new in it as far as it can tell,
+ * so [onRead] is called with the id of a file whose waveform was read after it was asked for. From any thread.
  */
-internal class VoiceDetails(logger: Logger) {
+internal class VoiceDetails(logger: Logger, private val onRead: (Long) -> Unit) {
     private val gson = Gson()
 
     private val shapes = parsedExtras<Long, VoiceShape>(400)
+
+    /** Shown files without a waveform, by id. Most are normal audio files, which never get one. */
+    private val missing = parsedExtras<Long, Boolean>(100)
 
     /** Attachments whose voice fields came before their `id`, per thread (Gson reads one object at a time per thread). */
     private val waiting = object : ThreadLocal<IdentityHashMap<Any, VoiceShape>>() {
@@ -46,6 +53,21 @@ internal class VoiceDetails(logger: Logger) {
     fun stop() {
         json.stop()
         shapes.clear()
+        missing.clear()
+    }
+
+    /** [of], for a file that's being shown: [onRead] tells when its waveform comes later. */
+    fun toShow(file: MessageAttachment): VoiceShape? {
+        // First, so a waveform read right now on another thread isn't missed.
+        val id = idOf(file)
+        if (id != 0L) missing[id] = true
+        val shape = of(file)
+        if (shape?.levels != null) missing.remove(id)
+        return shape
+    }
+
+    private fun wasRead(id: Long) {
+        if (id != 0L && missing.remove(id) != null) onRead(id)
     }
 
     /** The voice details of [file], or null when it isn't a voice message (or was read before the fix started). */
@@ -81,6 +103,7 @@ internal class VoiceDetails(logger: Logger) {
                     if (read.seconds > 0) known.seconds = read.seconds
                 }
             }
+            if (read.levels != null) wasRead(id)
         }
 
         override fun b(writer: JsonWriter, value: Any) = own.b(writer, value)
@@ -88,10 +111,7 @@ internal class VoiceDetails(logger: Logger) {
         override fun c(value: Any) = own.c(value)
     }
 
-    /**
-     * `duration_secs` (a number) or `waveform` (base64). Written back as text, which this reads too, so they last in
-     * Discord's message cache.
-     */
+    /** `duration_secs` (a number) or `waveform` (base64). Written back as text, which this reads too. */
     private inner class ShapeField(private val name: String) : ReflectiveTypeAdapterFactory.a(name, true, true) {
         override fun a(reader: JsonReader, value: Any) {
             val raw = gson.d<JsonElement>(reader, JsonElement::class.java)?.toString() ?: return
@@ -100,7 +120,10 @@ internal class VoiceDetails(logger: Logger) {
             try {
                 if (name == "waveform") {
                     val levels = Base64.decode(text, Base64.DEFAULT)
-                    if (levels.isNotEmpty()) shapeFor(value).levels = levels
+                    if (levels.isNotEmpty()) {
+                        shapeFor(value).levels = levels
+                        wasRead(idOf(value))
+                    }
                 } else {
                     val seconds = text.toDouble()
                     if (seconds > 0) shapeFor(value).seconds = seconds

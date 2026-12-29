@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.54"
+version = "1.2.55"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.55
+        * New in Other > Fake Nitro, Fake profile colors: see the colors people hid in their About Me (3y3), and hide your own. Needs Profile effects
+        * Modern profiles: opening a profile no longer deletes your note about that person
+        * Modern profiles: an option shows mutual servers below mutual friends, each with their pictures
+        * Audio player: voice messages no longer sometimes show "voice-message.ogg" instead of their waveform
+        * Audio player: a button on voice messages plays them at 1.5, 2 or 0.75 times the speed. It can be turned off
+        * Profile connections: Riot Games and Battle.net accounts linked in newer Discord show too
+        * Server security alerts: moderators can pause invites and DMs and mark a raid as resolved, right from the alert
+
         # 1.2.54
         * New in Essential, Saving your profile: when Discord asks for a captcha to save your avatar, banner or bio, it's shown instead of the save failing
         * Markdown: a # at the end of a heading is hidden, like in newer Discord

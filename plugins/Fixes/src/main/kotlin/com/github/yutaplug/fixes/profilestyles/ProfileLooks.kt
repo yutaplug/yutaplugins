@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.profilestyles
 import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.github.yutaplug.fixes.fakenitro.HiddenColors
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -32,6 +33,9 @@ internal object ProfileLooks {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ProfileLook>?) = size > 300
         },
     )
+
+    /** Whether colors hidden in a bio count for profiles without real ones. Set by the Fake profile colors fix. */
+    @Volatile var hiddenColors = false
 
     /** Told on the main thread with a user id whose looks just arrived. */
     val listeners = CopyOnWriteArrayList<(Long) -> Unit>()
@@ -86,6 +90,10 @@ internal object ProfileLooks {
         val theme = profile.optJSONArray("theme_colors")?.let { list ->
             if (list.length() < 2 || list.isNull(0) || list.isNull(1)) null
             else intArrayOf(list.optInt(0) or OPAQUE, list.optInt(1) or OPAQUE)
+        } ?: if (hiddenColors && !profile.isNull("bio")) {
+            HiddenColors.read(profile.optString("bio"))?.let { intArrayOf(it[0] or OPAQUE, it[1] or OPAQUE) }
+        } else {
+            null
         }
         var effect = 0L
         var frame = 0L

@@ -34,13 +34,21 @@ internal object MutualTexts {
         StringResourceUtilsKt.getI18nPluralString(context, ThemeUi.resourceId(plural, "plurals"), count, count)
 }
 
-/** "5 Mutual Friends • 3 Mutual Servers" under the name, after the pictures of a few of them. */
+/**
+ * "5 Mutual Friends • 3 Mutual Servers" under the name, after the pictures of a few of them. In two lines, the servers
+ * are below the friends and have pictures too.
+ */
 @SuppressLint("ViewConstructor")
-internal class MutualsRow(context: Context) : LinearLayout(context) {
+internal class MutualsRow(context: Context, twoLines: Boolean) : LinearLayout(context) {
     /** Called with true for the servers. */
     var open: (Boolean) -> Unit = {}
 
     private val pictures = PicturePile(context)
+
+    /** Only when the servers have a line of their own, below the friends'. */
+    private val serverPictures = if (twoLines) PicturePile(context) else null
+
+    private val textEnds = ThemeUi.dp(context, if (twoLines) 4 else 6)
     private val friendsText = text()
     private val dot = text()
     private val serversText = text()
@@ -49,19 +57,35 @@ internal class MutualsRow(context: Context) : LinearLayout(context) {
     private var shownServers: List<UserProfile.GuildReference>? = null
 
     init {
-        orientation = HORIZONTAL
-        gravity = Gravity.CENTER_VERTICAL
-        addView(pictures, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ThemeUi.dp(context, 6) })
-        addView(friendsText)
-        dot.text = "  •  "
-        addView(dot)
-        addView(serversText)
-        friendsText.setOnClickListener { open(false) }
-        serversText.setOnClickListener { open(true) }
-        // The pictures are of whichever comes first.
-        setOnClickListener { open(friendsText.visibility != View.VISIBLE) }
+        if (serverPictures != null) {
+            orientation = VERTICAL
+            addView(line(pictures, friendsText).apply { setOnClickListener { open(false) } })
+            addView(line(serverPictures, serversText).apply { setOnClickListener { open(true) } })
+        } else {
+            orientation = HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(pictures, beforeText())
+            addView(friendsText)
+            dot.text = "  •  "
+            addView(dot)
+            addView(serversText)
+            friendsText.setOnClickListener { open(false) }
+            serversText.setOnClickListener { open(true) }
+            // The pictures are of whichever comes first.
+            setOnClickListener { open(friendsText.visibility != View.VISIBLE) }
+        }
         visibility = View.GONE
     }
+
+    private fun line(pile: PicturePile, text: TextView) = LinearLayout(context).apply {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER_VERTICAL
+        addView(pile, beforeText())
+        addView(text)
+    }
+
+    private fun beforeText() =
+        LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT).apply { marginEnd = ThemeUi.dp(context, 6) }
 
     /** Runs each time the profile is set up, mostly with nothing new. */
     fun show(friends: LongArray, servers: List<UserProfile.GuildReference>) {
@@ -74,7 +98,18 @@ internal class MutualsRow(context: Context) : LinearLayout(context) {
         friendsText.visibility = if (friends.isEmpty()) View.GONE else View.VISIBLE
         serversText.visibility = if (servers.isEmpty()) View.GONE else View.VISIBLE
         dot.visibility = if (friends.isEmpty() || servers.isEmpty()) View.GONE else View.VISIBLE
-        pictures.show(if (friends.isEmpty()) iconsOf(servers) else avatarsOf(friends))
+        if (serverPictures == null) {
+            pictures.show(if (friends.isEmpty()) iconsOf(servers) else avatarsOf(friends))
+            return
+        }
+        val avatars = avatarsOf(friends)
+        val icons = iconsOf(servers)
+        pictures.show(avatars)
+        serverPictures.show(icons)
+        // Both texts start at the same place, also with fewer pictures before one of them.
+        val width = if (avatars.isEmpty() || icons.isEmpty()) 0 else pictures.widthOf(Math.max(avatars.size, icons.size))
+        pictures.minimumWidth = width
+        serverPictures.minimumWidth = width
     }
 
     private fun avatarsOf(friends: LongArray): List<String> {
@@ -105,8 +140,7 @@ internal class MutualsRow(context: Context) : LinearLayout(context) {
         ellipsize = TextUtils.TruncateAt.END
         setTextColor(ThemeUi.color(context, "colorTextNormal", currentTextColor))
         // Room to tap it.
-        val ends = ThemeUi.dp(context, 6)
-        setPadding(0, ends, 0, ends)
+        setPadding(0, textEnds, 0, textEnds)
     }
 }
 
@@ -121,6 +155,8 @@ internal class PicturePile(context: Context) : LinearLayout(context) {
     init {
         orientation = HORIZONTAL
     }
+
+    fun widthOf(pictures: Int) = pictures * size - (pictures - 1) * overlap
 
     fun show(links: List<String>) {
         removeAllViews()

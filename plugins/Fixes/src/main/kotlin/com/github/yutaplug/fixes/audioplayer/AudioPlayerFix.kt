@@ -23,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.RelativeLayout
 import android.widget.TextView
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.wrappers.ChannelWrapper
@@ -109,6 +110,14 @@ internal class AudioPlayerFix :
         false,
     )
 
+    private val speedOption = FixOption(
+        "audioPlayerSpeed",
+        "Speed button on voice messages",
+        "Tap it to play voice messages at 1.5, 2 or 0.75 times the speed. It stays like that until Aliucord restarts. " +
+            "The old layout doesn't have it.",
+        true,
+    )
+
     private val circleOption = FixOption(
         "audioPlayerCircle",
         "Circle on the seek bar",
@@ -132,6 +141,13 @@ internal class AudioPlayerFix :
     private var hideDownload = false
     private var showCircle = false
 
+    /** [speedOption], read as [oldLayout] is. */
+    private var speedButton = false
+    private val speed by lazy { VoiceSpeed(logger) }
+
+    /** Whether [current] is a voice message that was played from a player with the speed button. */
+    private var playingVoice = false
+
     /** Discord's own download buttons on the audio cards of the old layout, to hide or give back. */
     private val cardDownloads = WeakHashMap<View, Boolean>()
 
@@ -143,6 +159,7 @@ internal class AudioPlayerFix :
             scrollOption,
             shrinkOption,
             hideDownloadOption,
+            speedOption,
             circleOption,
             oldLayoutOption,
         )
@@ -152,7 +169,7 @@ internal class AudioPlayerFix :
     private val sizeId by lazy { Utils.getResId("chat_list_item_attachment_description", "id") }
     private val downloadId by lazy { Utils.getResId("chat_list_item_attachment_download", "id") }
 
-    private val voice by lazy { VoiceDetails(logger) }
+    private val voice by lazy { VoiceDetails(logger) { id -> ticker.post { if (running) showAgain(id) } } }
 
     @Volatile private var running = false
 
@@ -301,6 +318,8 @@ internal class AudioPlayerFix :
             }
         }
         player = null
+        playingVoice = false
+        speed.forgetPlayer()
         silentView = null
         positions.clear()
         lengths.clear()
@@ -319,8 +338,10 @@ internal class AudioPlayerFix :
         readLook()
         for (view in ArrayList(compactViews.keys)) {
             view.setLook(shrinkNames, !hideDownload, showCircle)
+            view.showSpeed(speedLabel())
             refresh(view)
         }
+        applySpeed()
         for (button in ArrayList(cardDownloads.keys)) button.visibility = if (hideDownload) View.GONE else View.VISIBLE
         updateFloating()
     }
@@ -330,6 +351,15 @@ internal class AudioPlayerFix :
         shrinkNames = isOptionOn(shrinkOption)
         hideDownload = isOptionOn(hideDownloadOption)
         showCircle = isOptionOn(circleOption)
+        speedButton = isOptionOn(speedOption)
+    }
+
+    /** What the speed button says, or null without one. */
+    private fun speedLabel() = if (speedButton) speed.label else null
+
+    /** Without the button, everything plays at the normal speed. */
+    private fun applySpeed() {
+        player?.let { speed.apply(it, playingVoice && speedButton) }
     }
 
     // region binding rows
@@ -363,10 +393,11 @@ internal class AudioPlayerFix :
         if (newer) {
             val view = AttachmentCardSlots.slot(card, NEWER_SLOT_TAG) { CompactPlayer(card.context, compactActions) } ?: return
             val key = keyOf(url!!)
-            val shape = voice.of(file)
+            val shape = voice.toShow(file)
             if (shape != null && shape.seconds > 0) voiceLengths[key] = (shape.seconds * 1000).toLong()
             view.url = url
             view.key = key
+            view.fileId = VoiceDetails.idOf(file)
             view.from = playedFrom(entry, if (shape?.levels != null) VOICE_TITLE else file.a())
             view.track = trackOf(item, entry, url)
             view.setLook(shrinkNames, !hideDownload, showCircle)
@@ -377,6 +408,7 @@ internal class AudioPlayerFix :
                 card.findViewById<TextView>(sizeId)?.text,
                 shape?.levels,
             )
+            view.showSpeed(speedLabel())
             refresh(view)
             if (key == current && player != null) startTicking()
             if (key == current) updateFloating()
@@ -391,6 +423,18 @@ internal class AudioPlayerFix :
                 it.visibility = if (hideDownload) View.GONE else View.VISIBLE
             }
             if (keyOf(url) == current && player != null) showPlaying(bar) else showIdle(bar)
+        }
+    }
+
+    /** Binds the rows showing the file with this [id] again, now that its waveform is known. */
+    private fun showAgain(id: Long) {
+        for (view in ArrayList(compactViews.keys)) {
+            if (view == null || view.fileId != id) continue
+            var parent: ViewParent? = view.parent
+            while (parent != null && parent !is RecyclerView) parent = parent.parent
+            val list = parent as? RecyclerView ?: continue
+            val at = list.findContainingViewHolder(view)?.adapterPosition ?: continue
+            if (at >= 0) list.adapter?.notifyItemChanged(at)
         }
     }
 
@@ -418,6 +462,7 @@ internal class AudioPlayerFix :
                 compactViews.remove(view)
                 view.url = null
                 view.key = null
+                view.fileId = 0L
                 view.track = null
             }
             is PlayerBar -> {
@@ -446,7 +491,7 @@ internal class AudioPlayerFix :
     // region playback
 
     /** Starts [url] where it was left (or from the start), in place of whatever was playing. */
-    private fun play(url: String, context: Context, from: PlayedFrom?): Boolean {
+    private fun play(url: String, context: Context, from: PlayedFrom?, isVoice: Boolean = false): Boolean {
         if (!running) return false
         // The player and its view outlive the screen they were first made from (the floating player goes with you),
         // so they're made from the app's context: a screen's would keep that screen alive after Discord remade it.
@@ -466,6 +511,8 @@ internal class AudioPlayerFix :
         try {
             appPlayer.a(MediaSource(Uri.parse(url), FEATURE_TAG, MediaType.VIDEO), true, false, positions[key] ?: 0L, view, null)
             appPlayer.d(1f)
+            playingVoice = isVoice
+            applySpeed()
         } catch (e: Throwable) {
             logger.error("Couldn't play $url", e)
             current = null
@@ -547,7 +594,7 @@ internal class AudioPlayerFix :
             val exo = this@AudioPlayerFix.player?.f
             if (player.key != current || exo == null || exo.y() == STATE_IDLE) {
                 val before = current
-                if (!play(url, player.context, player.from)) return
+                if (!play(url, player.context, player.from, player.isVoice)) return
                 // The old layout's bar that had the controls lets go of them.
                 shownIn?.get()?.let { showIdle(it) }
                 // The file that was playing before shows where it was left.
@@ -587,6 +634,12 @@ internal class AudioPlayerFix :
         }
 
         override fun details(player: CompactPlayer) = showTrack(player, player.track)
+
+        override fun speed(player: CompactPlayer) {
+            speed.next()
+            for (view in ArrayList(compactViews.keys)) view.showSpeed(speedLabel())
+            applySpeed()
+        }
     }
 
     private fun startTicking() {

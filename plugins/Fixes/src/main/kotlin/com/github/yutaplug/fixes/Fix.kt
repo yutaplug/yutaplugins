@@ -304,7 +304,8 @@ internal enum class FixGroup(
     ),
     NITRO(
         "Fake Nitro",
-        "Use emojis and stickers that need Nitro, and see the avatars, banners and decorations people set in community databases.",
+        "Use emojis, stickers and profile colors that need Nitro, and see the avatars, banners and decorations people " +
+            "set in community databases.",
     ),
     ;
 
