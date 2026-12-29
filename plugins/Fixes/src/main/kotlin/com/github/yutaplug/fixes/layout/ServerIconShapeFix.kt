@@ -21,6 +21,7 @@ import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import de.robv.android.xposed.XC_MethodHook
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
@@ -417,6 +418,8 @@ internal class ServerIconShapeFix :
      * differently) still gets corners, clipped from the image itself, and is given back unrounded.
      */
     private fun reround(image: SimpleDraweeView, corners: FloatArray) {
+        // Unread DMs with Square avatars on: here they get the servers' corners.
+        AvatarShape.undo(image)
         val hierarchy = image.hierarchy ?: return
         val current: Rounding? = hierarchy.c
         val known = images[image]
@@ -448,6 +451,10 @@ internal class ServerIconShapeFix :
     /**
      * A circle or rounded-square background made a rectangle with [corners]. What it was is kept to give it back:
      * Discord sets some of them only once, from the layout (the small icons in folders, the folder backgrounds).
+     *
+     * Four equal corners are set as one radius, never as a list: a server's icon is clipped to this background's
+     * outline, and before Android 13 a view can't be clipped to the path a list makes. The icon's corners are painted
+     * over in the server list's color too, but a Nitro theme's is see-through, so without the clip they showed.
      */
     private fun square(background: GradientDrawable, corners: FloatArray) {
         val shape = background.mutate() as GradientDrawable
@@ -455,7 +462,13 @@ internal class ServerIconShapeFix :
             backgrounds[shape] = Reshaped(shape.shape, shape.cornerRadius, cornersOf(shape))
         }
         shape.shape = GradientDrawable.RECTANGLE
-        shape.cornerRadii = corners
+        if (allEqual(corners)) shape.cornerRadius = corners[0] else shape.cornerRadii = corners
+    }
+
+    private fun allEqual(corners: FloatArray): Boolean {
+        var i = 1
+        while (i < corners.size) if (corners[i++] != corners[0]) return false
+        return true
     }
 
     /**

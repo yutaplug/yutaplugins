@@ -33,6 +33,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.aliucord.utils.RxUtils.subscribe
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.github.yutaplug.fixes.superreactions.BurstCounts
 import com.github.yutaplug.fixes.superreactions.BurstLook
 import com.github.yutaplug.fixes.superreactions.BurstTally
@@ -287,7 +288,7 @@ internal class ReactionsSheet(
             return null
         }
         val picture = row.findViewById<SimpleDraweeView>(Utils.getResId("manage_reactions_result_user_avatar", "id"))
-        picture?.let { MGImages.setImage(it, serverAvatarUrl(userId) ?: avatarUrl(userId, person)) }
+        picture?.also(AvatarShape::apply)?.let { MGImages.setImage(it, serverAvatarUrl(userId) ?: avatarUrl(userId, person)) }
         val user = userOf(person)
         row.findViewById<TextView>(Utils.getResId("manage_reactions_result_user_name", "id"))?.let { name ->
             name.text = nameOf(userId, person)

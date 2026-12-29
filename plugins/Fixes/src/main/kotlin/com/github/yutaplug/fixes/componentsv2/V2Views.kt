@@ -42,6 +42,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.embedplayer.VideoViewer
 import com.github.yutaplug.fixes.mediadownload.DownloadButton
 import com.github.yutaplug.fixes.mediadownload.MediaKind
+import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -419,7 +420,7 @@ internal class V2Views(
             val id = Utils.getResId(name, "dimen")
             return if (id != 0) res.getDimensionPixelSize(id) else 0
         }
-        return res.displayMetrics.widthPixels - dimen("uikit_guideline_chat") - dimen("chat_cell_horizontal_spacing_padding") - indent
+        return DockedPanels.chatWidth(res) - dimen("uikit_guideline_chat") - dimen("chat_cell_horizontal_spacing_padding") - indent
     }
 
     private fun column() = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }

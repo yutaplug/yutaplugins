@@ -13,6 +13,8 @@ import com.aliucord.widgets.BottomSheet
 import com.discord.stores.StoreStream
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.squareavatars.AvatarPlace
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.lytefast.flexinput.R
 
 /**
@@ -42,7 +44,10 @@ internal class AccountsSheet(private val fix: AccountSwitcherFix, private val lo
     private fun accountRow(context: Context, account: SavedAccount, current: Boolean): View {
         val row = LayoutInflater.from(context).inflate(Utils.getResId("widget_friends_list_adapter_item_friend", "layout"), null)
         fun <T : View> find(name: String): T? = row.findViewById(Utils.getResId(name, "id"))
-        find<SimpleDraweeView>("friends_list_item_avatar")?.let { MGImages.setImage(it, account.avatarUrl) }
+        find<SimpleDraweeView>("friends_list_item_avatar")?.let {
+            AvatarShape.apply(it, AvatarPlace.ELSEWHERE)
+            MGImages.setImage(it, account.avatarUrl)
+        }
         find<View>("friends_list_item_status")?.visibility = View.GONE
         find<View>("friends_list_item_buttons_wrap")?.visibility = View.GONE
         find<TextView>("friends_list_item_name")?.text = account.name

@@ -18,6 +18,7 @@ import androidx.core.content.ContextCompat
 import com.aliucord.Utils
 import com.discord.widgets.search.WidgetSearch
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlayout.ThemeBackgrounds
 import com.lytefast.flexinput.R
 
 /** What [ServerHeader] shows. Equal content isn't drawn again. */
@@ -210,7 +211,7 @@ internal class ServerHeader(context: Context) : LinearLayout(context) {
     private fun buttonBackground(): Drawable {
         val shape = GradientDrawable().apply {
             cornerRadius = dp(8).toFloat()
-            setColor(ThemeUi.faint(context))
+            setColor(ThemeBackgrounds.on(context, "colorBackgroundSecondary") ?: ThemeUi.faint(context))
         }
         return RippleDrawable(ColorStateList.valueOf(0x33808080), shape, null)
     }

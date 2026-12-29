@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.recyclerview.widget.RecyclerView
 import com.discord.widgets.settings.WidgetSettings
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
@@ -44,6 +45,22 @@ internal class DiscordCardsFix :
     /** The lists that got room under their last card. */
     private val lists = WeakHashMap<View, Int>()
 
+    /**
+     * A list that got higher or lower has other rows now: a plugin can add its own at any time (DedicatedPluginSettings
+     * does 2 seconds after the screen opened) or show one more. Arranging changes nothing when it's all in place.
+     */
+    private val resized = View.OnLayoutChangeListener { list, _, top, _, bottom, _, oldTop, _, oldBottom ->
+        if (bottom - top != oldBottom - oldTop) {
+            list.post {
+                try {
+                    arrangeList(list as ViewGroup)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't put new settings on cards", e)
+                }
+            }
+        }
+    }
+
     override fun start(context: Context) {
         // Above the highest, so after the hooks that add rows and after Collapsible settings. That one moves the rows on
         // the next frame, so this waits for it too. Also runs each time the screen comes back to the front, so turning
@@ -74,6 +91,7 @@ internal class DiscordCardsFix :
         for ((row, before) in ArrayList(rows.entries)) {
             row ?: continue
             row.background = before.background
+            if (row is RecyclerView) CardList.undo(row)
             labelOf(row)?.compoundDrawablePadding = before.textPadding
             (row.layoutParams as? ViewGroup.MarginLayoutParams)?.let {
                 it.marginStart = 0
@@ -85,6 +103,7 @@ internal class DiscordCardsFix :
         for (divider in ArrayList(dividers.keys)) divider?.alpha = 1f
         dividers.clear()
         for ((list, room) in ArrayList(lists.entries)) {
+            list?.removeOnLayoutChangeListener(resized)
             list?.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, list.paddingBottom - room)
         }
         lists.clear()
@@ -114,6 +133,7 @@ internal class DiscordCardsFix :
             val room = ThemeUi.dp(list.context, SIDE)
             lists[list] = room
             list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, list.paddingBottom + room)
+            list.addOnLayoutChangeListener(resized)
         }
         val card = ArrayList<View>()
         collect(list, card)
@@ -135,6 +155,10 @@ internal class DiscordCardsFix :
                     val holdsRows = view is LinearLayout && view.orientation == LinearLayout.VERTICAL &&
                         (view.id == nitro || !view.hasOnClickListeners())
                     if (holdsRows) collect(view, card) else if (view.visibility == View.VISIBLE) card.add(view)
+                    if (view is RecyclerView) {
+                        val side = ThemeUi.dp(view.context, SIDE)
+                        CardList.dress(view, side, ThemeUi.dp(view.context, SIDE + ICON + SIDE))
+                    }
                 }
                 view is ImageView -> {}
                 else -> {
@@ -149,8 +173,12 @@ internal class DiscordCardsFix :
         }
     }
 
-    /** Text without an icon. A plugin's row without one can be tapped, and a header made foldable has an arrow. */
+    /**
+     * Text without an icon. A plugin's row without one can be tapped, and a header made foldable has an arrow. That can
+     * be where a row has its icon (DedicatedPluginSettings), so text in Discord's header style, all capitals, is one too.
+     */
     private fun isHeader(view: TextView): Boolean {
+        if (view.transformationMethod?.getTransformation("a", view)?.toString() == "A") return true
         val icons = view.compoundDrawablesRelative
         if (icons[0] != null || view.compoundDrawables[0] != null) return false
         return !view.hasOnClickListeners() || icons[2] != null

@@ -20,6 +20,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.images.MGImages
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.copytoast.CopiedMessage
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 
 /**
  * The Copy User Info sheet: Discord's own profile ⋮ menu (`user_actions_dialog`), with its avatar and name at the
@@ -41,7 +42,7 @@ internal class CopyInfoSheet(private val info: ProfileInfo? = null) : BottomShee
         val menu = inflateMenu(context) ?: return
         val header = menu.findViewById<View>(Utils.getResId("user_actions_dialog_avatar", "id"))?.parent as? View
         menu.findViewById<SimpleDraweeView>(Utils.getResId("user_actions_dialog_avatar", "id"))
-            ?.let { MGImages.setImage(it, profile.avatarUrl) }
+            ?.also(AvatarShape::apply)?.let { MGImages.setImage(it, profile.avatarUrl) }
         menu.findViewById<TextView>(Utils.getResId("user_actions_dialog_user_name", "id"))?.text = profile.name
         // Discord's rows are taken out: they become the template for this sheet's own.
         for (name in listOf("user_actions_dialog_block_item", "user_actions_dialog_unblock_item", "user_actions_dialog_remove_friend_item")) {

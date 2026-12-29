@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.56"
+version = "1.2.57"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,23 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.57
+        **Essential:**
+        * New, Tablet layout: on tablets and in big windows, the channel list stays open next to the chat, with your profile below it
+        * Voice and video calls: calls no longer sometimes go silent and then stay stuck on "Authenticating" until a restart
+        * Missing messages: opening a reaction's notification shows the reactions on the message
+        * With the MessageRequests plugin, a server's channel list no longer turns into your DMs for a moment when the app reconnects
+        **Backports:**
+        * New, Newer built-in commands: /ban, /gif, /kick, /leave, /msg, /nick, /schedule, /sticker, /thread, /timeout and /tts
+        * Slash commands: hold a command in the list to copy its ID. Needs Discord's Developer Mode on
+        **Other:**
+        * Device status: choose how thick the rings around avatars are
+        **Layout:**
+        * New, Square avatars: profile pictures are squares, with a corner radius you can choose and a switch for each place. The rings around them follow **(replaces SquareAvatars)**
+        * Discord settings on cards: the plugin list from the DedicatedPluginSettings plugin gets a card of its own, under its header
+        * Square server icons: the icons' corners are rounded properly with Nitro themes too
+        * Cards, the status bubble, Modern channel list's buttons and Modern chat box use a custom theme's own background colors
+
         # 1.2.56
         **Essential:**
         * New, Play embeds: YouTube, Twitch, TikTok, SoundCloud and Spotify embeds, and videos from sites like fxtwitter, play in the chat **(replaces PlayEmbeds, PlayableEmbeds and Fluff)**

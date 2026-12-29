@@ -34,6 +34,8 @@ import com.aliucord.Logger
 import com.aliucord.Utils
 import com.discord.stores.StoreStream
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarPlace
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.lytefast.flexinput.R
 import org.json.JSONObject
 import java.lang.ref.WeakReference
@@ -348,11 +350,12 @@ internal object ActivityWindow : ActivityHost, Application.ActivityLifecycleCall
             // the ring (in the bar's color, keeping overlapping avatars apart) as a circle behind it.
             avatar.outlineProvider = OvalOutline
             avatar.clipToOutline = true
+            AvatarShape.apply(avatar, AvatarPlace.CALLS)
             val holder = FrameLayout(context).apply {
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    setColor(ring)
-                }
+                val circle = GradientDrawable()
+                circle.shape = GradientDrawable.OVAL
+                circle.setColor(ring)
+                background = AvatarShape.follow(circle, AvatarPlace.CALLS)
                 val border = ThemeUi.dp(context, 2)
                 setPadding(border, border, border, border)
                 addView(avatar, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))

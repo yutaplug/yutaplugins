@@ -14,6 +14,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.channellist.FavoriteChannelsFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
+import com.github.yutaplug.fixes.tabletlayout.UserArea
 import java.lang.ref.WeakReference
 
 /**
@@ -103,6 +104,8 @@ internal class ProfileBarFix :
                     val tabs = call.thisObject as TabsHostBottomNavigationView
                     var bar = ProfileBar.of(tabs)
                     if (bar == null) {
+                        // The tablet layout's own, from before this was turned on.
+                        UserArea.of(tabs)?.undo()
                         // Newer icons and New themes may start after this fix, so they're only asked about here.
                         val look = ProfileBar.Look(
                             isOptionOn(small),

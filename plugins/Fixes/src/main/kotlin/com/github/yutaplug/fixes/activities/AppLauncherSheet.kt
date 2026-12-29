@@ -33,6 +33,7 @@ import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.frecents.FrecencyStore
 import com.github.yutaplug.fixes.messageapps.AppTarget
 import com.github.yutaplug.fixes.slashcommands.BotLooks
+import com.github.yutaplug.fixes.slashcommands.CommandIds
 import com.github.yutaplug.fixes.slashcommands.CommandIndex
 import com.github.yutaplug.fixes.slashcommands.CommandModels
 import com.github.yutaplug.fixes.updater.UpdaterUi
@@ -299,7 +300,9 @@ internal class AppLauncherSheet(private val channelId: Long = 0L) : BottomSheet(
         if (recentsExpanded) {
             val group = group(context)
             for ((item, command) in found) {
-                group.addView(row(context, "/${command.name}", item.name, item.asDirectoryApp.iconUrl, false) { pick(item, command) })
+                val row = row(context, "/${command.name}", item.name, item.asDirectoryApp.iconUrl, false) { pick(item, command) }
+                CommandIds.copyOnHold(row, command)
+                group.addView(row)
             }
             list.addView(group)
             return
@@ -307,7 +310,9 @@ internal class AppLauncherSheet(private val channelId: Long = 0L) : BottomSheet(
         list.addView(
             strip(context) { strip ->
                 for ((item, command) in found.take(RECENTS_IN_STRIP)) {
-                    strip.addView(chip(context, command.name, item.name, item.asDirectoryApp.iconUrl) { pick(item, command) })
+                    val chip = chip(context, command.name, item.name, item.asDirectoryApp.iconUrl) { pick(item, command) }
+                    CommandIds.copyOnHold(chip, command)
+                    strip.addView(chip)
                 }
             },
         )
@@ -329,7 +334,9 @@ internal class AppLauncherSheet(private val channelId: Long = 0L) : BottomSheet(
                 list.addView(sectionTitle(context, "Commands"))
                 val group = group(context)
                 for ((item, command) in commands) {
-                    group.addView(row(context, "/${command.name}", item.name, item.asDirectoryApp.iconUrl, false) { pick(item, command) })
+                    val row = row(context, "/${command.name}", item.name, item.asDirectoryApp.iconUrl, false) { pick(item, command) }
+                    CommandIds.copyOnHold(row, command)
+                    group.addView(row)
                 }
                 list.addView(group)
                 shown += commands.size
@@ -397,7 +404,9 @@ internal class AppLauncherSheet(private val channelId: Long = 0L) : BottomSheet(
             list.addView(sectionTitle(context, "Commands"))
             val group = group(context)
             for (command in commands) {
-                group.addView(row(context, "/${command.name}", command.description, null, false) { pick(item!!, command) })
+                val row = row(context, "/${command.name}", command.description, null, false) { pick(item!!, command) }
+                CommandIds.copyOnHold(row, command)
+                group.addView(row)
             }
             list.addView(group)
         }

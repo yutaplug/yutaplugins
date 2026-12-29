@@ -40,6 +40,7 @@ import com.github.yutaplug.fixes.ProtoMessage
 import com.github.yutaplug.fixes.RestartBar
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.channellist.ChannelListParts
+import com.github.yutaplug.fixes.modernlayout.ThemeBackgrounds
 import de.robv.android.xposed.XC_MethodHook
 import java.lang.ref.WeakReference
 
@@ -86,6 +87,7 @@ internal class NewThemesFix :
     override fun start(context: Context) {
         running = true
         active = this
+        ThemeBackgrounds.isCustom = ::isCustom
         // Before the table is made: on Android 10 and older the first one stays until the app restarts.
         custom = CustomTheme.read(logger)
         plugin.themeSchedule.prepare()
@@ -282,6 +284,7 @@ internal class NewThemesFix :
         active = null
         plugin.themeSchedule.takeOver(legacyName(if (classic()) null else picked()))
         ChatBoxLook.color = null
+        ThemeBackgrounds.isCustom = null
         loader?.let {
             if (it.swaps) {
                 (Utils.appContext.applicationContext as Application).unregisterActivityLifecycleCallbacks(screenWatch)
@@ -389,6 +392,13 @@ internal class NewThemesFix :
         val table = loader ?: return null
         val look = look() ?: return null
         return if (table.key == look.key) look else null
+    }
+
+    /** Whether the theme attribute [name] has a custom theme's color, or null when this fix colors nothing. */
+    private fun isCustom(name: String): Boolean? {
+        shown()?.let { return it.leavesAttr(name) }
+        // Android 10 and older: until the app restarts, screens can still have the loaded look's colors.
+        return if (loader?.key != null) false else null
     }
 
     /** Whether the bottom tabs are in this fix's color, instead of Discord's or a custom theme's. */

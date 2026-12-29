@@ -19,6 +19,8 @@ import com.discord.utilities.resources.StringResourceUtilsKt
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarPlace
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.lytefast.flexinput.R
 
 /** Discord's own texts for how many friends and servers you have in common. */
@@ -163,7 +165,7 @@ internal class PicturePile(context: Context) : LinearLayout(context) {
         visibility = if (links.isEmpty()) View.GONE else View.VISIBLE
         for (link in links) {
             val picture = SimpleDraweeView(context)
-            RoundPicture.apply(picture)
+            if (AvatarShape.isAvatar(link)) AvatarShape.applyOrRound(picture, AvatarPlace.PROFILES) else RoundPicture.apply(picture)
             MGImages.setImage(picture, link)
             addView(picture, LayoutParams(size, size).apply { if (childCount > 0) marginStart = -overlap })
         }
@@ -172,10 +174,15 @@ internal class PicturePile(context: Context) : LinearLayout(context) {
     override fun drawChild(canvas: Canvas, child: View, drawingTime: Long): Boolean {
         val next = getChildAt(indexOfChild(child) + 1) ?: return super.drawChild(canvas, child, drawingTime)
         hole.reset()
-        hole.addCircle(
-            (next.left + next.right) / 2f,
-            (next.top + next.bottom) / 2f,
-            size / 2f + ring,
+        val corner = if (AvatarShape.isOn(next)) AvatarShape.corner ?: 0.5f else 0.5f
+        val radius = if (corner == 0f) 0f else size * corner + ring
+        hole.addRoundRect(
+            (next.left - ring).toFloat(),
+            (next.top - ring).toFloat(),
+            (next.right + ring).toFloat(),
+            (next.bottom + ring).toFloat(),
+            radius,
+            radius,
             Path.Direction.CW,
         )
         val saved = canvas.save()

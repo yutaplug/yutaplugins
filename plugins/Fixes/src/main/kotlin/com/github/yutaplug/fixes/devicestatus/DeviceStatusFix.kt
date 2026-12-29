@@ -27,6 +27,7 @@ import com.discord.widgets.friends.WidgetFriendsListAdapter
 import com.discord.widgets.user.profile.UserProfileHeaderView
 import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
@@ -93,6 +94,23 @@ internal class DeviceStatusFix :
             ringMembers, ringDms, ringFriends, ringChat, ringProfiles, ringSettings, ringTab,
         )
 
+    private val ringThickness = FixChoice(
+        "statusRingThickness",
+        "Ring thickness",
+        "How thick the rings around avatars are.",
+        listOf("Thin" to "0.5", "Normal" to "1", "Thick" to "1.5", "Very thick" to "2"),
+        "1",
+    )
+
+    override val fixChoices get() = listOf(ringThickness)
+
+    /** The rings on screen are only drawn again. */
+    override fun onChoiceChanged(choice: FixChoice) = readThickness()
+
+    private fun readThickness() {
+        rings.thickness = choiceOf(ringThickness).toFloatOrNull() ?: 1f
+    }
+
     private val memberAvatarId by lazy { Utils.getResId("channel_members_list_item_avatar", "id") }
     private val dmAvatarId by lazy { Utils.getResId("channels_list_item_private_avatar", "id") }
     private val friendAvatarId by lazy { Utils.getResId("friends_list_item_avatar", "id") }
@@ -124,6 +142,7 @@ internal class DeviceStatusFix :
     override fun start(context: Context) {
         icons = DeviceIcons(resources)
         consoles.start(patcher)
+        readThickness()
         if (isOptionOn(onDot)) {
             patcher.patch(
                 StatusView::class.java.getDeclaredMethod("setPresence", Presence::class.java),

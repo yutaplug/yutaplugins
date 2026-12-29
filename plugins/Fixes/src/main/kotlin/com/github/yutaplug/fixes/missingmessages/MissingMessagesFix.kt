@@ -20,14 +20,19 @@ import com.github.yutaplug.fixes.Fix
  * notification, until a jump to one of the messages loads them.
  *
  * Here Discord is told itself, each time a connection opens while there's no session to go on with.
+ *
+ * [OldCopies] is for messages that are there, but as they were in an earlier session.
  */
 internal class MissingMessagesFix :
     Fix(
         "MissingMessages",
         "Missing messages",
         "Messages sent while the app was in the background are no longer missing from a channel when you open it, like " +
-            "from their notification. It happened after closing the app before it had finished connecting.",
+            "from their notification. A message you open from a reaction's notification or a link also shows its " +
+            "newest reactions and edits, instead of an old copy.",
     ) {
+    private val oldCopies by lazy { OldCopies(logger) }
+
     private val connectedField by lazy { field(GatewaySocket::class.java, "connected") }
     private val stateField by lazy { field(GatewaySocket::class.java, "connectionState") }
     private val hadSessionField by lazy { field(StoreMessagesLoader::class.java, "hasConnected") }
@@ -52,17 +57,25 @@ internal class MissingMessagesFix :
     }
 
     /** At startup, Discord makes the socket on the stores' thread, in work queued before plugins start. */
-    override fun start(context: Context) = onStoreThread {
+    override fun start(context: Context) {
+        oldCopies.start(patcher)
+        onStoreThread { listen() }
+    }
+
+    private fun listen() {
         val current = field(StoreGatewayConnection::class.java, "socket").get(StoreStream.getGatewaySocket()) as GatewaySocket
         socket = current
         current.listeners.add(listener)
         if (stateField.getInt(current) >= IDENTIFYING) openedBefore = true
     }
 
-    override fun stop(context: Context) = onStoreThread {
-        socket?.listeners?.remove(listener)
-        socket = null
-        openedBefore = false
+    override fun stop(context: Context) {
+        oldCopies.stop()
+        onStoreThread {
+            socket?.listeners?.remove(listener)
+            socket = null
+            openedBefore = false
+        }
     }
 
     /** What Discord does when it notices: the open channel is loaded again now, the others once they're opened. */

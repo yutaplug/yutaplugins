@@ -518,7 +518,9 @@ internal class ModernListFix :
         params.marginEnd = ThemeUi.dp(context, 4)
         name.layoutParams = params
         // Leaves room for the server list beside it, the arrow, the voice icon and the add button.
-        name.maxWidth = context.resources.displayMetrics.widthPixels - ThemeUi.dp(context, 230)
+        // The two lists are at most 360dp wide together.
+        val lists = Math.min(context.resources.displayMetrics.widthPixels, ThemeUi.dp(context, 360))
+        name.maxWidth = lists - ThemeUi.dp(context, 230)
         name.isAllCaps = false
         name.textSize = 14f
         name.typeface = FontUtils.INSTANCE.getThemedFont(context, semiboldId)

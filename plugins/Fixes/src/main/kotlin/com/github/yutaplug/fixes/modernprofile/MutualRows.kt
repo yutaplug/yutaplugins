@@ -22,6 +22,7 @@ import com.github.yutaplug.fixes.modernlayout.CardPiece
 import com.github.yutaplug.fixes.modernlayout.ModernColors
 import com.github.yutaplug.fixes.modernlayout.ModernShapes
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 
 /** Rows of one of Discord's layouts, all on one card. */
 internal abstract class CardRows<T>(private val layout: String, private val items: List<T>) :
@@ -100,6 +101,7 @@ internal class FriendRows(
 
     override fun fill(row: View, item: User) {
         val avatar = row.part<SimpleDraweeView>("user_profile_adapter_item_friend_avatar")
+        AvatarShape.apply(avatar)
         MGImages.setImage(avatar, IconUtils.getForUser(item, false, ThemeUi.dp(row.context, PICTURE)))
         val name = row.part<TextView>("user_profile_adapter_item_friend_user_name")
         name.text = item.globalName?.takeIf { it.trim().isNotEmpty() } ?: item.username
@@ -137,6 +139,7 @@ internal class ServerRows(servers: List<WidgetUserMutualGuilds.Model.Item>, priv
         val avatar = row.part<SimpleDraweeView>("guild_member_avatar")
         avatar.visibility = if (member == null) View.GONE else View.VISIBLE
         if (member != null) {
+            AvatarShape.apply(avatar)
             MGImages.setImage(avatar, IconUtils.INSTANCE.getForGuildMember(member, ThemeUi.dp(row.context, 16), false))
         }
         row.setOnClickListener { open(guild.id) }

@@ -1,6 +1,5 @@
 package com.github.yutaplug.fixes.devicestatus
 
-import android.content.Context
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.Paint
@@ -13,6 +12,7 @@ import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserPresence
 import com.discord.utilities.presence.PresenceUtils
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
@@ -30,16 +30,24 @@ internal class StatusRings {
     @Volatile
     private var waiting = false
 
+    /** How thick the rings are, compared to normal. */
+    var thickness = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            for (ring in ArrayList(rings.values)) ring.get()?.invalidateSelf()
+        }
+
     fun show(avatar: View, presence: Presence?) {
         val color = colorOf(presence)
         var ring = rings[avatar]?.get()
         if (ring == null) {
             if (color == 0) return
-            ring = Ring(avatar.context)
+            ring = Ring(avatar)
             rings[avatar] = WeakReference(ring)
             avatar.overlay.add(ring)
             avatar.addOnLayoutChangeListener(ring)
-            ring.setBounds(0, 0, avatar.width, avatar.height)
+            ring.fit()
         }
         ring.show(color)
     }
@@ -72,8 +80,9 @@ internal class StatusRings {
         rings.clear()
     }
 
-    private class Ring(context: Context) : Drawable(), View.OnLayoutChangeListener {
-        private val thinnest = ThemeUi.dp(context, 2).toFloat()
+    private inner class Ring(private val avatar: View) : Drawable(), View.OnLayoutChangeListener {
+        /** On small avatars, at normal thickness. */
+        private val thinnest = ThemeUi.dp(avatar.context, 2).toFloat()
         private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
         private var color = 0
 
@@ -83,16 +92,33 @@ internal class StatusRings {
             invalidateSelf()
         }
 
-        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) =
-            setBounds(0, 0, r - l, b - t)
+        /** Around the picture: Aliucord makes room for decorations with padding on the avatar in chat. */
+        fun fit() = setBounds(
+            avatar.paddingLeft,
+            avatar.paddingTop,
+            Math.max(avatar.paddingLeft, avatar.width - avatar.paddingRight),
+            Math.max(avatar.paddingTop, avatar.height - avatar.paddingBottom),
+        )
+
+        override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, ol: Int, ot: Int, or: Int, ob: Int) = fit()
 
         override fun draw(canvas: Canvas) {
             if (color == 0) return
             val size = Math.min(bounds.width(), bounds.height()).toFloat()
             if (size <= 0) return
             paint.color = color
-            paint.strokeWidth = Math.max(thinnest, size * 0.05f)
-            canvas.drawCircle(bounds.exactCenterX(), bounds.exactCenterY(), (size - paint.strokeWidth) / 2, paint)
+            paint.strokeWidth = Math.max(thinnest, size * 0.05f) * thickness
+            val half = (size - paint.strokeWidth) / 2
+            val x = bounds.exactCenterX()
+            val y = bounds.exactCenterY()
+            val corner = if (AvatarShape.isOn(avatar)) AvatarShape.corner else null
+            if (corner == null) {
+                canvas.drawCircle(x, y, half, paint)
+            } else {
+                // Its outer edge has the avatar's corners.
+                val radius = Math.max(0f, size * corner - paint.strokeWidth / 2)
+                canvas.drawRoundRect(x - half, y - half, x + half, y + half, radius, radius, paint)
+            }
         }
 
         override fun setAlpha(alpha: Int) {}

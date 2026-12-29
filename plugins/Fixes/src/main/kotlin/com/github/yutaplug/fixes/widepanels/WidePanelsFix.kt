@@ -15,6 +15,7 @@ import com.discord.widgets.home.WidgetHome
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.OpenActivities
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 import java.util.WeakHashMap
 import kotlin.coroutines.Continuation
 
@@ -151,6 +152,8 @@ internal class WidePanelsFix :
     private fun replaceMove(root: View, up: Boolean): Boolean {
         val bar = SlidingTabs.barIn(root) ?: return false
         val panels = root.findViewById<View>(panelsId) as? OverlappingPanelsLayout
+        // In the tablet layout the bar never moves.
+        if (panels != null && DockedPanels.of(panels) != null) return false
         if (panels == null || SlidingTabs.homeIn(root)?.visibility != View.VISIBLE || !isWide(panels)) {
             if (bar.translationX != 0f) bar.translationX = 0f
             return false

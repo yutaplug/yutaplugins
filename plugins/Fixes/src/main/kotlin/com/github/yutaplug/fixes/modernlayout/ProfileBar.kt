@@ -37,6 +37,7 @@ import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.fakenitro.DecorFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
+import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 import com.lytefast.flexinput.R
 
 /**
@@ -427,7 +428,8 @@ internal class ProfileBar private constructor(
         }
 
         this.selected = selected
-        slide.follow(selected, shown.slides)
+        // In the tablet layout the settings are next to the bar, and the home screen never goes away.
+        slide.follow(selected, shown.slides && !DockedPanels.hasBar(bar))
         setFade()
         settle()
         // The first update comes before the screen is laid out and drawn.
@@ -436,11 +438,12 @@ internal class ProfileBar private constructor(
 
     /** While the settings slide in or out, they're what's right behind the bar. */
     private fun setFade() {
-        fade.over = pages.of(if (slide.isRunning) NavigationTab.SETTINGS else selected) ?: behind
+        val page = if (DockedPanels.hasBar(bar)) null else pages.of(if (slide.isRunning) NavigationTab.SETTINGS else selected)
+        fade.over = page ?: behind
     }
 
     /** After Discord has ended the page of the open tab above the bar, which is [height] tall. */
-    fun reach(tab: Any?, height: Int) = pages.reach(tab, height)
+    fun reach(tab: Any?, height: Int) = if (DockedPanels.hasBar(bar)) pages.undo() else pages.reach(tab, height)
 
     /**
      * The unread mentions in servers, which is what the bell opens. Unread direct messages have their numbers in the

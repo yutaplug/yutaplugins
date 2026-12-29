@@ -20,7 +20,8 @@ import com.github.yutaplug.fixes.ThemeUi
 
 /**
  * The colors of newer Discord's cards. In its dark theme each is a bit lighter than what it's on, so here they're the
- * theme's text color, nearly see-through: that gives the same shades there, and fits every other theme.
+ * theme's text color, nearly see-through: that gives the same shades there, and fits every other theme. Cards and the
+ * chat box get a custom theme's own backgrounds instead ([ThemeBackgrounds]).
  */
 internal object ModernColors {
     private const val CARD = 0x0B
@@ -34,9 +35,13 @@ internal object ModernColors {
 
     private fun faint(context: Context, alpha: Int) = (strong(context) and 0xFFFFFF) or (alpha shl 24)
 
-    fun card(context: Context) = faint(context, CARD)
+    /** A card on a page or sheet: with a custom theme, one of its own backgrounds. */
+    fun card(context: Context) = ThemeBackgrounds.onPage(context) ?: lift(context)
 
-    fun chatBox(context: Context) = faint(context, CHAT_BOX)
+    /** The same shade without a custom theme's background. */
+    fun lift(context: Context) = faint(context, CARD)
+
+    fun chatBox(context: Context) = ThemeBackgrounds.on(context, "colorBackgroundPrimary") ?: faint(context, CHAT_BOX)
 
     fun button(context: Context) = faint(context, BUTTON)
 

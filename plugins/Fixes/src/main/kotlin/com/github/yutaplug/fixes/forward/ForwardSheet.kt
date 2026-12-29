@@ -29,6 +29,8 @@ import com.discord.utilities.permissions.PermissionUtils
 import com.discord.views.CheckedSetting
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarPlace
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.checkbox.MaterialCheckBox
 import com.google.android.material.textfield.TextInputLayout
@@ -262,6 +264,7 @@ internal class ForwardSheet(
         avatar?.let {
             // The row's layout makes it round. MGImages.setRoundingParams would undo that: its circle only paints over the
             // corners, in a color it has to be given.
+            if (target.icon != null && AvatarShape.isAvatar(target.icon)) AvatarShape.apply(it, AvatarPlace.ELSEWHERE)
             if (target.icon != null) MGImages.setImage(it, target.icon) else it.setImageURI(null as String?)
         }
         name?.text = SpannableStringBuilder(target.title).apply {

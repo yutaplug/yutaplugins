@@ -9,8 +9,8 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.Guideline
 import com.aliucord.Utils
 import com.discord.utilities.images.MGImages
-import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.github.yutaplug.fixes.messagemenu.MenuRows
 
 /** The top of a channel's or a thread's menu, smaller and without a line. [icon] and [title] are its views' ids. */
@@ -49,7 +49,7 @@ internal class MenuHeader(list: LinearLayout, rows: MenuRows, icon: String, titl
         if (inServer) {
             MGImages.setRoundingParams(icon, ThemeUi.dp(context, 14).toFloat(), false, null, null, null)
         } else {
-            RoundPicture.apply(icon)
+            AvatarShape.applyOrRound(icon)
         }
     }
 

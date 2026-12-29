@@ -16,6 +16,7 @@ import com.discord.utilities.channel.ChannelSelector
 import com.discord.widgets.home.WidgetHome
 import com.discord.widgets.home.WidgetHomeViewModel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 
 /**
  * A post opened from its forum (or a thread from the thread browser) is opened as a "peek" of its parent: it slides
@@ -96,7 +97,9 @@ internal class ForumPostSwipe :
                 val home = homeField.get(call.thisObject) as? WidgetHome ?: return@PreHook
                 val panels = home.view?.let { findPanels(it) } ?: return@PreHook
                 // Skipped (its result is never used).
-                if (panels.selectedPanel != OverlappingPanelsLayout.Panel.CENTER) call.result = null
+                if (panels.selectedPanel != OverlappingPanelsLayout.Panel.CENTER || DockedPanels.of(panels) != null) {
+                    call.result = null
+                }
             },
         )
     }

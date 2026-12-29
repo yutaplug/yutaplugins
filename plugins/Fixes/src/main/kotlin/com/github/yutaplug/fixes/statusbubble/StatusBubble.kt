@@ -26,6 +26,7 @@ import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.facebook.drawee.span.DraweeSpanStringBuilder
 import com.github.yutaplug.fixes.Fixes
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlayout.ThemeBackgrounds
 import com.github.yutaplug.fixes.onboarding.PickRow
 
 /**
@@ -166,9 +167,10 @@ internal class StatusBubble private constructor(context: Context, behind: String
             val density = context.resources.displayMetrics.density
             val rtl = context.resources.configuration.layoutDirection == View.LAYOUT_DIRECTION_RTL
             val faint = ThemeUi.faint(context)
-            // The header's color, a little lighter. Never see-through: half of the bubble is on the banner.
+            // A custom theme's background, or the header's color, a little lighter. Never see-through: half of the
+            // bubble is on the banner.
             val under = ThemeUi.color(context, behind, 0xFF202225.toInt()) or (0xFF shl 24)
-            val fill = ColorUtils.compositeColors(faint, under)
+            val fill = ThemeBackgrounds.on(context, behind) ?: ColorUtils.compositeColors(faint, under)
             return RippleDrawable(
                 ColorStateList.valueOf(0x33808080),
                 BubbleShape(density, rtl, fill, ColorUtils.compositeColors(faint, fill)),

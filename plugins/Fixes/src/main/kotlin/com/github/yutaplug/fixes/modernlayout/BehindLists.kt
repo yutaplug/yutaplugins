@@ -272,7 +272,7 @@ internal class ListFade(private val bar: View, private val solidAt: Int) : Drawa
  * Discord's bottom tabs ([tabs], null when it leaves them alone).
  */
 internal class CardCover(context: Context, private val tabs: Int?) {
-    private val lift = ModernColors.card(context)
+    private val lift = ModernColors.lift(context)
 
     /** [under] is what the lists are on, or null when that's a picture. */
     fun over(under: Int?): Int {

@@ -47,7 +47,8 @@ internal class SlashCommandsFix :
         "SlashCommandsFix",
         "Slash commands",
         "Brings back bot slash commands: type / to see and use the commands of the server's bots, of a bot in its " +
-            "DM, and of apps added to your account or to a group DM, like newer Discord.",
+            "DM, and of apps added to your account or to a group DM, like newer Discord. With Developer Mode on, hold a " +
+            "command to copy its ID.",
     ) {
     override val alsoReplaces get() = listOf("SlashCommandsFixBeta", "ForceSlashCommandsFixNOW")
 
@@ -60,6 +61,7 @@ internal class SlashCommandsFix :
         patchReconnect()
         BotDmSearch(patcher).start()
         ImageOptions(patcher).start()
+        CommandIds.patch(patcher)
         // An app's picture in the command picker: its bot's avatar in this server, like newer Discord, when it has one.
         // Runs once per picker header or row drawn.
         patcher.patch(

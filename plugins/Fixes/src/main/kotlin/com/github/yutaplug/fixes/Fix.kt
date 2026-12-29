@@ -139,7 +139,7 @@ internal abstract class Fix(
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
             "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor", "Glance", "ReactionNotifier",
-            "FixBluetoothAudioQuality", "FriendCodes", "QuickMessageActions", "PlayEmbeds",
+            "FixBluetoothAudioQuality", "FriendCodes", "QuickMessageActions", "PlayEmbeds", "SquareAvatars",
         )
     }
 

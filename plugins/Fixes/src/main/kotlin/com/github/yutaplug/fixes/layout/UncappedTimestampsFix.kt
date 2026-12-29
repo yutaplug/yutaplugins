@@ -12,6 +12,7 @@ import com.aliucord.Utils
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 import de.robv.android.xposed.XC_MethodHook
 import java.util.WeakHashMap
 
@@ -99,10 +100,10 @@ internal class UncappedTimestampsFix :
 
     private fun availableWidth(header: View, row: View): Int {
         if (header.width > 0) return header.width
-        // Not laid out yet. Messages are as wide as the window.
+        // Not laid out yet. Messages are as wide as the window, or the chat in the tablet layout.
         val margins = header.layoutParams as ViewGroup.MarginLayoutParams
         val resources = row.resources
-        return resources.displayMetrics.widthPixels - row.paddingLeft - row.paddingRight -
+        return DockedPanels.chatWidth(resources) - row.paddingLeft - row.paddingRight -
             resources.getDimensionPixelSize(guidelineId) - margins.marginStart - margins.marginEnd
     }
 

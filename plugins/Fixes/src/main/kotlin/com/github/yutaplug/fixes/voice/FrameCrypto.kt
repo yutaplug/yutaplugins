@@ -2,16 +2,22 @@ package com.github.yutaplug.fixes.voice
 
 import android.os.SystemClock
 import org.bouncycastle.crypto.InvalidCipherTextException
+import org.bouncycastle.crypto.digests.SHA256Digest
 import org.bouncycastle.crypto.engines.AESEngine
+import org.bouncycastle.crypto.macs.HMac
 import org.bouncycastle.crypto.modes.GCMBlockCipher
 import org.bouncycastle.crypto.params.AEADParameters
 import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.mls.crypto.MlsCipherSuite
-import org.bouncycastle.mls.crypto.Secret
 
 /**
  * DAVE per-sender media key ratchet: the MLS hash ratchet (RFC 9420 section 9.1) seeded with the sender's exported
  * base secret. The key for a generation is DeriveTreeSecret(secret, "key", generation, 16).
+ *
+ * It derives the keys itself, never with [SUITE]: the media threads ask for them while they hold a [FrameEncryptor] or
+ * [FrameDecryptor], and the gateway thread waits for those while it holds [SUITE] (it hands them new ratchets). When
+ * keys changed just as a frame came, each waited for the other, and every later call hung on "Authenticating" until a
+ * restart.
  */
 internal class KeyRatchet(private val baseSecret: ByteArray) {
     private val keys = HashMap<Int, ByteArray>()
@@ -25,29 +31,51 @@ internal class KeyRatchet(private val baseSecret: ByteArray) {
     fun key(generation: Int): ByteArray? {
         keys[generation]?.let { return it }
         if (generation < nextGeneration || generation > nextGeneration + MAX_GENERATION_GAP) return null
-        withSuite {
-            while (nextGeneration <= generation) {
-                val secret = Secret(nextSecret)
-                keys[nextGeneration] = secret.deriveTreeSecret(SUITE, "key", nextGeneration, KEY_BYTES).value()
-                nextSecret = secret.deriveTreeSecret(SUITE, "secret", nextGeneration, 32).value()
-                nextGeneration++
-            }
+        while (nextGeneration <= generation) {
+            val secret = nextSecret
+            keys[nextGeneration] = derive(secret, "key", nextGeneration, KEY_BYTES)
+            nextSecret = derive(secret, "secret", nextGeneration, SECRET_BYTES)
+            nextGeneration++
         }
         return keys[generation]
+    }
+
+    /**
+     * DeriveTreeSecret (RFC 9420 section 9): HKDF-Expand with SHA-256 over the length, "MLS 1.0 " + [label] and the
+     * generation. [length] is at most one SHA-256 hash, so it takes a single HMAC. The label and the generation are
+     * shorter than 64 bytes, so each one's length fits in one byte.
+     */
+    private fun derive(secret: ByteArray, label: String, generation: Int, length: Int): ByteArray {
+        val name = "MLS 1.0 $label".toByteArray()
+        val info = ByteArray(2 + 1 + name.size + 1 + 4 + 1)
+        Bytes.putU16(info, 0, length)
+        info[2] = name.size.toByte()
+        System.arraycopy(name, 0, info, 3, name.size)
+        val context = 3 + name.size
+        info[context] = 4
+        Bytes.putU32(info, context + 1, generation.toLong())
+        info[context + 5] = 1 // HKDF's first block
+        val hmac = HMac(SHA256Digest())
+        hmac.init(KeyParameter(secret))
+        hmac.update(info, 0, info.size)
+        val hash = ByteArray(SECRET_BYTES)
+        hmac.doFinal(hash, 0)
+        return if (length == SECRET_BYTES) hash else hash.copyOf(length)
     }
 
     companion object {
         const val KEY_BYTES = 16
         const val MAX_GENERATION_GAP = 250
+        private const val SECRET_BYTES = 32
         val SUITE: MlsCipherSuite = MlsCipherSuite.getSuite(MlsCipherSuite.MLS_128_DHKEMP256_AES128GCM_SHA256_P256)
 
         /**
          * Runs [block] holding the lock on [SUITE]. bcmls hands out one shared instance per cipher suite, and its key
-         * derivation keeps a single SHA-256/HMAC state (its AEAD a single cipher). Audio and video threads derive
-         * frame keys while each voice connection's gateway thread (calls, streams) processes MLS messages; used at
-         * the same time they corrupted each other: wrong keys (frames failing to decrypt) or a crash, like
-         * "welcome failed: ArrayIndexOutOfBoundsException: length=16; index=16" (SHA-256's 16-word block).
-         * Every use of the suite goes through here.
+         * derivation keeps a single SHA-256/HMAC state (its AEAD a single cipher). Each voice connection's gateway
+         * thread (calls, streams) processes MLS messages with it; used at the same time they corrupted each other:
+         * wrong keys (frames failing to decrypt) or a crash, like "welcome failed: ArrayIndexOutOfBoundsException:
+         * length=16; index=16" (SHA-256's 16-word block). Every use of the suite goes through here, and never on a
+         * media thread, which would wait for the gateway thread while it waits for them.
          */
         inline fun <T> withSuite(block: () -> T): T = synchronized(SUITE) { block() }
     }
@@ -61,7 +89,11 @@ internal object DaveFrame {
     /** The 32 bit truncated nonce goes, little-endian, in the last 4 bytes of the 12 byte AES-GCM nonce. */
     fun expandNonce(nonce: Long): ByteArray {
         val out = ByteArray(12)
-        for (i in 0 until 4) out[8 + i] = (nonce ushr (8 * i)).toByte()
+        var i = 0
+        while (i < 4) {
+            out[8 + i] = (nonce ushr (8 * i)).toByte()
+            i++
+        }
         return out
     }
 

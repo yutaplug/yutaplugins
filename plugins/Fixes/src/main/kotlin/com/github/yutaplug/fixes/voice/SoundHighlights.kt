@@ -13,6 +13,8 @@ import com.aliucord.utils.DimenUtils
 import com.discord.stores.StoreVoiceParticipants
 import com.discord.views.VoiceUserView
 import com.github.yutaplug.fixes.FixPatcher
+import com.github.yutaplug.fixes.squareavatars.AvatarPlace
+import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
@@ -114,7 +116,7 @@ internal class SoundHighlights(private val patcher: FixPatcher, private val logg
     private fun paint(view: VoiceUserView) {
         val voiceUser = voiceUserField.get(view) as StoreVoiceParticipants.VoiceUser? ?: return
         if (isPlaying(voiceUser.user.id, users)) {
-            view.background = ring()
+            view.background = AvatarShape.follow(ring(), AvatarPlace.CALLS)
             synchronized(ringed) { ringed.add(view) }
         } else if (synchronized(ringed) { ringed.remove(view) }) {
             // Forget the state Discord last applied, so it applies the current one again.

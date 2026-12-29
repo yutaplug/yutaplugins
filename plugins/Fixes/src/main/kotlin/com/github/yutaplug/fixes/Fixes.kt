@@ -16,6 +16,7 @@ import com.github.yutaplug.fixes.anyemoji.AnyEmojiFavoritesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
+import com.github.yutaplug.fixes.builtincommands.BuiltInCommandsFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
 import com.github.yutaplug.fixes.changelogs.ChangelogColorsFix
 import com.github.yutaplug.fixes.changelogs.ChangelogScreen
@@ -25,6 +26,7 @@ import com.github.yutaplug.fixes.componentsv2.ComponentsV2Fix
 import com.github.yutaplug.fixes.customstatus.StatusEmojiFix
 import com.github.yutaplug.fixes.dmheader.DmHeaderFix
 import com.github.yutaplug.fixes.dmlist.DmListTopFix
+import com.github.yutaplug.fixes.dmlist.MessageRequestsList
 import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.copytoast.CopyToastFix
@@ -116,8 +118,10 @@ import com.github.yutaplug.fixes.spoilercorners.SpoilerBlurFix
 import com.github.yutaplug.fixes.spoilercorners.SpoilerCornersFix
 import com.github.yutaplug.fixes.activitycards.ActivityCardsFix
 import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
+import com.github.yutaplug.fixes.squareavatars.SquareAvatarsFix
 import com.github.yutaplug.fixes.statusbubble.StatusBubbleFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
+import com.github.yutaplug.fixes.tabletlayout.TabletLayoutFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.largergroups.LargerGroupsFix
@@ -310,6 +314,7 @@ class Fixes : Plugin() {
         EmojiMenuFix(),
         NavigationBarFix(),
         ReactionWidthFix(),
+        TabletLayoutFix(),
         WidePanelsFix(),
         StatusEmojiFix(),
         VoiceFix(),
@@ -409,6 +414,7 @@ class Fixes : Plugin() {
         ModernMarkdown(),
         DiscordLinkMentions(),
         SlashCommandsFix(),
+        BuiltInCommandsFix(),
         ComponentsV2Fix(),
         FormsFix(),
         GameMentionsFix(),
@@ -594,6 +600,7 @@ class Fixes : Plugin() {
         CompactMessagesFix(),
         FolderLineFix(),
         ServerIconShapeFix(),
+        SquareAvatarsFix(),
         SpacedChannelNamesFix(),
         ThreadsButtonFix(),
         UncappedTimestampsFix(),
@@ -682,6 +689,7 @@ class Fixes : Plugin() {
         ImageLoadLog.patch(patcher)
         HomeScreenLog.start(patcher)
         GuildListDrag.patch(patcher)
+        MessageRequestsList.patch(patcher)
         ChangelogScreen.patch(patcher)
         for (fix in fixes) if (fix is MenuFix) fix.watchRows(patcher)
         RestartBar.patch(patcher)
