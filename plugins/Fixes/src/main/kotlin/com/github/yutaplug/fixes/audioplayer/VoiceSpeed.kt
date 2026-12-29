@@ -11,7 +11,8 @@ internal class VoiceSpeed(private val logger: Logger) {
     private var step = NORMAL
 
     /** What the player was last set to. It keeps its speed from one file to the next. */
-    private var applied = 1f
+    var applied = 1f
+        private set
 
     val label get() = LABELS[step]
 

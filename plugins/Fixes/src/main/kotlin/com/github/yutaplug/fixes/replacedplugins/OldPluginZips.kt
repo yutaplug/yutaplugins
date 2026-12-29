@@ -35,6 +35,7 @@ internal object OldPluginZips {
         "68460864ae54b4f28dd5457093c3c6cdbc527bab" to "MessageReminders",
         "910693230615d0f8315cbdbcca1c467ba3768fcb" to "Logcat",
         "8d00e011561b80977649a9a2fb25ea10cf7d7ad3" to "HideCallButtons",
+        "86862af84c935d25106f0530dd0082c12d85c273" to "PlayEmbeds",
     )
 
     /** The zip of the plugin called [name], or null when it isn't offered anywhere. Blocking; throws when offline. */

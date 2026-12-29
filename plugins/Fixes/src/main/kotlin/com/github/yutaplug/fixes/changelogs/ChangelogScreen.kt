@@ -2,6 +2,7 @@ package com.github.yutaplug.fixes.changelogs
 
 import android.content.Context
 import android.content.Intent
+import android.text.Spannable
 import android.util.TypedValue
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,7 @@ import androidx.core.widget.NestedScrollView
 import com.aliucord.Logger
 import com.aliucord.Utils
 import com.aliucord.api.PatcherAPI
+import com.aliucord.patcher.Hook
 import com.aliucord.utils.ChangelogUtils
 import com.discord.utilities.view.text.LinkifiedTextView
 import com.discord.widgets.changelog.ChangeLogParser
@@ -83,6 +85,20 @@ internal object ChangelogScreen {
                 }
             },
         )
+        for (method in ChangeLogParser::class.java.declaredMethods) {
+            if (method.name != "parse") continue
+            patcher.patch(
+                method,
+                Hook { call ->
+                    val text = call.result as? Spannable ?: return@Hook
+                    try {
+                        ChangelogVersions.enlarge(text)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't make a changelog's versions bigger", e)
+                    }
+                },
+            )
+        }
     }
 
     /**

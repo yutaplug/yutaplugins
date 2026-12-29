@@ -33,7 +33,6 @@ Fixes replaces many standalone plugins, and offers to disable or uninstall the o
 | LocalBadges | Adds badges to any profile, only visible to you. |
 | LocalMute | Stops you from typing in channels you choose. |
 | MessageLatency | Marks messages that took a while to send. |
-| PlayEmbeds | Plays video and audio links in Discord's own player. *Moving into Fixes.* |
 | QuickReactions | Choose the emojis in the message menu's quick reactions. |
 | ReplaceText | Replaces text in messages and embeds, with plain text or regex rules. |
 | Shop | Browse the Discord Shop from User Settings. |

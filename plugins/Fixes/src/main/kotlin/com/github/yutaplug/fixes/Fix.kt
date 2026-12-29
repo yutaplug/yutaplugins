@@ -64,6 +64,12 @@ internal abstract class Fix(
     var group: FixGroup? = null
         internal set
 
+    /** A second group whose page lists it too, with the same switch. */
+    var alsoInGroup: FixGroup? = null
+        internal set
+
+    fun isListedIn(which: FixGroup) = group == which || alsoInGroup == which
+
     /**
      * While true, it's not shown in the settings or logs, and is always as [enabledByDefault], whatever was saved:
      * there's no switch to change it back with.
@@ -133,7 +139,7 @@ internal abstract class Fix(
             "Onboarding", "CloneChannels", "UncappedTimestamps", "AutoShowSpoilers", "AlwaysAnimate", "NewIcons",
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
             "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor", "Glance", "ReactionNotifier",
-            "FixBluetoothAudioQuality", "FriendCodes", "QuickMessageActions",
+            "FixBluetoothAudioQuality", "FriendCodes", "QuickMessageActions", "PlayEmbeds",
         )
     }
 
@@ -258,6 +264,8 @@ internal class FixOption(
     val default: Boolean,
     val sharedFix: String? = null,
     val onlyValue: Boolean = false,
+    /** Shown above it on the options page, when a new part of the options starts with it. */
+    val header: String? = null,
 )
 
 /**
@@ -270,6 +278,8 @@ internal class FixChoice(
     val description: String,
     val choices: List<Pair<String, String>>,
     val default: String,
+    /** Like [FixOption.header]. */
+    val header: String? = null,
 ) {
     fun labelOf(value: String): String = choices.firstOrNull { it.second == value }?.first ?: value
 }
@@ -302,6 +312,7 @@ internal enum class FixGroup(
         "Gives parts of the app the look they have in newer Discord.",
         "This is experimental: some things may look wrong or change in later updates.",
     ),
+    CARDS("Cards", "Puts settings, menus and other parts of the app on rounded cards. Some of these are in Modern layout too."),
     NITRO(
         "Fake Nitro",
         "Use emojis, stickers and profile colors that need Nitro, and see the avatars, banners and decorations people " +

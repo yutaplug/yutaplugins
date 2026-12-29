@@ -39,6 +39,7 @@ import com.github.yutaplug.fixes.AttachmentCardSlots
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.OpenActivities
+import com.github.yutaplug.fixes.PlayTurns
 import com.github.yutaplug.fixes.ThemeUi
 import com.google.android.exoplayer2.ui.DefaultTimeBar
 import com.google.android.exoplayer2.ui.PlayerControlView
@@ -78,6 +79,14 @@ internal class AudioPlayerFix :
         "audioPlayerBackground",
         "Keep playing in the background",
         "Audio goes on when you leave the app. Off, it pauses, like newer Discord.",
+        false,
+    )
+
+    private val controlsOption = FixOption(
+        "audioPlayerNotification",
+        "Controls in a notification",
+        "While audio plays, a notification lets you pause it and go back or forward, with a seek bar on Android 10 and " +
+            "later. Headphone buttons work too.",
         false,
     )
 
@@ -155,6 +164,7 @@ internal class AudioPlayerFix :
         get() = listOf(
             showBoth,
             keepPlaying,
+            controlsOption,
             floatingOption,
             scrollOption,
             shrinkOption,
@@ -243,6 +253,25 @@ internal class AudioPlayerFix :
         }
     })
 
+    /** [current] as the notification shows it, and whether the notification was swiped away while it was paused. */
+    private var controlled: MediaControls.Track? = null
+    private var controlsClosed = false
+
+    private val controls: MediaControls by lazy {
+        MediaControls(logger, object : MediaControls.Actions {
+            override fun setPlaying(on: Boolean) = resume(on)
+
+            override fun seekTo(position: Long) = moveTo { position }
+
+            override fun skip(by: Long) = moveTo { it + by }
+
+            override fun dismissed() {
+                controlsClosed = true
+                pause()
+            }
+        })
+    }
+
     /** Discord's corner radius for file cards, kept to give back to a reused row that isn't audio anymore. */
     private var cardRadius = -1f
 
@@ -282,6 +311,8 @@ internal class AudioPlayerFix :
 
     override fun start(context: Context) {
         running = true
+        if (isOptionOn(controlsOption)) controls.clean()
+        PlayTurns.join(this) { pause() }
         readLook()
         voice.start(patcher)
         Utils.appActivity?.takeIf { !it.isFinishing }?.let { onScreen[it] = true }
@@ -301,6 +332,7 @@ internal class AudioPlayerFix :
 
     override fun stop(context: Context) {
         running = false
+        PlayTurns.leave(this)
         ticker.removeCallbacks(tick)
         (context.applicationContext as? Application)?.unregisterActivityLifecycleCallbacks(lifecycle)
         onScreen.clear()
@@ -326,6 +358,9 @@ internal class AudioPlayerFix :
         voiceLengths.clear()
         voice.stop()
         floating.remove()
+        controls.hide()
+        controlled = null
+        controlsClosed = false
         playing = null
         floatingTookOver = false
     }
@@ -501,11 +536,13 @@ internal class AudioPlayerFix :
             return false
         }
         player = appPlayer
+        PlayTurns.start(this)
         rememberCurrent()
         val view = silentView ?: PlayerView(themedApp(app, context), null).also { silentView = it }
         val key = keyOf(url)
         current = key
         playing = from
+        controlled = null
         floatingClosed = false
         floatingTookOver = false
         try {
@@ -565,6 +602,62 @@ internal class AudioPlayerFix :
         updateFloating()
     }
 
+    /** Plays [current] on, or pauses it, from the notification or headphones. */
+    private fun resume(on: Boolean) {
+        val exo = player?.f ?: return
+        if (!on) {
+            pause()
+            return
+        }
+        if (exo.j()) return
+        exo.u(true)
+        PlayTurns.start(this)
+        startTicking()
+    }
+
+    /** Moves [current] to what [change] makes of its position, from the notification or headphones. */
+    private fun moveTo(change: (Long) -> Long) {
+        val key = current ?: return
+        val exo = player?.f ?: return
+        val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
+        val wanted = Math.max(0L, change(exo.w()))
+        exo.h(exo.C(), if (length > 0) Math.min(wanted, length) else wanted)
+        controls.positionChanged()
+        startTicking()
+    }
+
+    /** Keeps the notification's controls up to date while a file plays or is paused. Runs with each tick, like the floating player. */
+    private fun updateControls() {
+        val key = current
+        val exo = player?.f
+        val from = playing
+        if (!running || key == null || exo == null || from == null || !isOptionOn(controlsOption)) {
+            controls.hide()
+            return
+        }
+        val state = try {
+            exo.y()
+        } catch (_: Throwable) {
+            STATE_IDLE
+        }
+        val on = exo.j()
+        if (on) controlsClosed = false
+        if (state == STATE_IDLE || state == STATE_ENDED || controlsClosed) {
+            controls.hide()
+            return
+        }
+        val track = controlled ?: MediaControls.Track(from.title, placeOf(from), from.channelId, guildOf(from), from.messageId)
+            .also { controlled = it }
+        val length = exo.J().takeIf { it > 0 } ?: lengthOf(key)
+        controls.show(track, on, state == STATE_BUFFERING, exo.w(), length, speed.applied)
+    }
+
+    private fun guildOf(from: PlayedFrom): Long = try {
+        StoreStream.getChannels().getChannel(from.channelId)?.let { ChannelWrapper(it).guildId } ?: 0L
+    } catch (_: Throwable) {
+        0L
+    }
+
     /** `AppMediaPlayerFactory.create(Context)`, obfuscated as `b.a.p.i.a`. */
     private fun createPlayer(context: Context): AppMediaPlayer? = try {
         Class.forName("b.a.p.i").getMethod("a", Context::class.java).invoke(null, context) as? AppMediaPlayer
@@ -608,7 +701,10 @@ internal class AudioPlayerFix :
             }
             // Played again from its message: a floating player closed earlier (its X, or dragged away) may show again,
             // like when another file starts. It still only shows once the message is left while it plays.
-            if (exo != null && exo.j()) floatingClosed = false
+            if (exo != null && exo.j()) {
+                floatingClosed = false
+                PlayTurns.start(this@AudioPlayerFix)
+            }
             startTicking()
         }
 
@@ -692,9 +788,11 @@ internal class AudioPlayerFix :
 
     /**
      * Shows the floating player over the screen in front while a file is playing (or paused) and none of its views is
-     * on screen; hides it otherwise. Runs with each tick while playing, and when anything about that changes.
+     * on screen; hides it otherwise. Runs with each tick while playing, and when anything about that changes, so the
+     * notification is kept up to date from here too.
      */
     private fun updateFloating() {
+        updateControls()
         val key = current
         val exo = player?.f
         val from = playing
@@ -897,7 +995,11 @@ internal class AudioPlayerFix :
                 keepTouch(!done)
                 if (done) seeking = false
             }
-            return super.dispatchTouchEvent(event)
+            val taken = super.dispatchTouchEvent(event)
+            // Discord's controls play and pause on their own, right after this. The floating player and the notification
+            // have to know, and nothing ticks while it's paused.
+            if (event.actionMasked == MotionEvent.ACTION_UP && shownIn?.get() === this) startTicking()
+            return taken
         }
 
         private fun onSeekBar(event: MotionEvent): Boolean {
@@ -972,8 +1074,9 @@ internal class AudioPlayerFix :
         const val ROUND_DP = 24
         const val VOICE_TITLE = "Voice message"
 
-        /** ExoPlayer's playback states (`Player.STATE_IDLE`, `STATE_ENDED`). */
+        /** ExoPlayer's playback states (`Player.STATE_IDLE`, `STATE_BUFFERING`, `STATE_ENDED`). */
         const val STATE_IDLE = 1
+        const val STATE_BUFFERING = 2
         const val STATE_ENDED = 4
 
         val AUDIO_EXTENSIONS = hashSetOf("mp3", "ogg", "oga", "opus", "wav", "m4a", "m4b", "aac", "flac", "mka", "weba", "amr")

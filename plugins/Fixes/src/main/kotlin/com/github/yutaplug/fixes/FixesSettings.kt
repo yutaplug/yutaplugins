@@ -131,8 +131,9 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                     "• The people who use Fixes, whose bug reports, logs and suggestions decide a lot of what gets " +
                     "fixed and added.\n\n" +
                     "All options are written from scratch, also the ones that replace another plugin. No code is " +
-                    "copied from other plugins or mods. The only code from others in Fixes is two open source " +
-                    "libraries: BouncyCastle, for the encryption of calls, and Google's Brotli decoder, for a font.\n\n" +
+                    "copied from other plugins or mods. The only code from others in Fixes is three open source " +
+                    "libraries: BouncyCastle, for the encryption of calls, Google's Media3, for playing embeds, and " +
+                    "Google's Brotli decoder, for a font.\n\n" +
                     "The AI doesn't decide on its own what goes into Fixes: a person picks the features, tries them " +
                     "out and releases the updates.\n\n" +
                     "Mistakes can still happen. If something doesn't work, please report it, with the log from the " +
@@ -662,6 +663,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
      */
     private fun showConflictWarning() {
         warning.removeAllViews()
+        showStartupCrashTip()
         showOffSuggestion()
         if (plugin.conflictWarningHidden) return
         val conflicts = plugin.conflicts()
@@ -686,6 +688,18 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
                 showConflictWarning()
                 // Redrawn, since the replaced plugins' notes under the switches may be gone.
                 if (searching.isNotEmpty() || openTab < Category.values().size) redraw()
+            }
+        }
+    }
+
+    /** A card that points to the patcher's fix for the crash at startup ([StartupCrashTip]). */
+    private fun showStartupCrashTip() {
+        if (plugin.settings.getBool(StartupCrashTip.DISMISSED, false)) return
+        addNotice(StartupCrashTip.MESSAGE, "ic_info_24dp", "brand_500") {
+            val manager = hostActivity()?.supportFragmentManager ?: return@addNotice
+            StartupCrashTip.explain(manager) {
+                plugin.settings.setBool(StartupCrashTip.DISMISSED, true)
+                if (pageOpen) showConflictWarning()
             }
         }
     }
@@ -796,8 +810,10 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         // Collected off the main thread, so with the app context taken now.
         val appContext = requireContext().applicationContext
         val phoneLog = { AppLog.collect(appContext, plugin) }
-        row("Share log", "ic_share_24dp") { LogOutput.share(requireActivity(), "fixes-log", phoneLog) }
-        row("Save log to Downloads", "ic_file_download_white_24dp") { LogOutput.save(requireContext(), "fixes-log", phoneLog) }
+        rows.onCard {
+            row("Share log", "ic_share_24dp") { LogOutput.share(requireActivity(), "fixes-log", phoneLog) }
+            row("Save log to Downloads", "ic_file_download_white_24dp") { LogOutput.save(requireContext(), "fixes-log", phoneLog) }
+        }
     }
 
     /** A row of a tab, a [Fix] or a [FixGroup], with what it's sorted by: [age] (higher is newer), then [name]. */
@@ -836,7 +852,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         if (category == Category.BACKPORTS && shown == SHOW_ALL) subtext("More backports coming soon...")
     }
 
-    private fun addGroup(group: FixGroup) = rows.addGroup(group, plugin.fixes.filter { it.group == group })
+    private fun addGroup(group: FixGroup) = rows.addGroup(group, plugin.fixes.filter { it.isListedIn(group) })
 
     /** [fix]'s rows, made the first time and moved here after that. */
     private fun addFix(fix: Fix) {

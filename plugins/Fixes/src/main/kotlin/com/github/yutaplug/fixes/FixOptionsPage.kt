@@ -61,27 +61,36 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             }
         }
         for (option in fix.fixOptions) {
-            addView(switches.add(option))
-            for (action in fix.fixActions) if (action.under === option) addAction(action)
+            option.header?.let { header(it) }
+            onCard { place ->
+                place.addView(switches.add(option))
+                for (action in fix.fixActions) if (action.under === option) addAction(place, action)
+            }
         }
 
         for (choice in fix.fixChoices) {
-            val value = valueRow(choice.title) { shown -> pick(choice, shown) }
-            value.text = choice.labelOf(fix.choiceOf(choice))
-            values.add(Pair(value) { choice.labelOf(fix.choiceOf(choice)) })
-            subtext(choice.description)
+            choice.header?.let { header(it) }
+            onCard { place ->
+                val value = valueRow(place, choice.title) { shown -> pick(choice, shown) }
+                value.text = choice.labelOf(fix.choiceOf(choice))
+                values.add(Pair(value) { choice.labelOf(fix.choiceOf(choice)) })
+                subtext(place, choice.description)
+            }
         }
 
-        for (action in fix.fixActions) if (action.under == null) addAction(action)
+        for (action in fix.fixActions) if (action.under == null) onCard { addAction(it, action) }
     }
 
-    private fun addAction(action: FixAction) {
-        val value = valueRow(action.title) { action.run(linearLayout.context) }
+    /** Each option is on a card with what belongs to it, while Fixes settings on cards is on. */
+    private fun onCard(fill: (LinearLayout) -> Unit) = plugin.settingsCards.card(linearLayout, fill)
+
+    private fun addAction(place: LinearLayout, action: FixAction) {
+        val value = valueRow(place, action.title) { action.run(linearLayout.context) }
         val shows = action.shows
         value.text = shows?.invoke() ?: ""
         if (shows != null) values.add(Pair(value, shows))
         action.picture?.let { addPicture(value, it) }
-        subtext(action.description)
+        subtext(place, action.description)
     }
 
     /** Puts a picture before the arrow of [value]'s row: the label takes the free space instead of the value. */
@@ -162,13 +171,16 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         }.show(manager, "FixesChoice")
     }
 
-    private fun valueRow(title: String, onClick: (TextView) -> Unit): TextView {
+    private fun valueRow(place: LinearLayout, title: String, onClick: (TextView) -> Unit): TextView {
         val (row, value) = makeValueRow(linearLayout.context, title, onClick)
-        addView(row)
+        place.addView(row)
         return value
     }
 
-    private fun subtext(text: String) = addView(makeSubtext(linearLayout.context, text))
+    private fun header(title: String) =
+        addView(TextView(linearLayout.context, null, 0, R.i.UiKit_Settings_Item_Header).apply { text = title })
+
+    private fun subtext(place: LinearLayout, text: String) = place.addView(makeSubtext(linearLayout.context, text))
 
     companion object {
         /** Discord's switch row for [option], greyed out and off while it does nothing ([Fix.blockedReason]). */

@@ -19,6 +19,7 @@ import com.discord.api.botuikit.SelectItem
 import com.discord.api.message.embed.EmbedType
 import com.discord.embed.RenderableEmbedMedia
 import com.discord.api.message.attachment.MessageAttachment
+import com.discord.api.message.attachment.MessageAttachmentType
 import com.discord.stores.StoreStream
 import com.discord.utilities.color.ColorCompat
 import com.discord.utilities.embed.EmbedResourceUtils
@@ -38,6 +39,7 @@ import com.discord.widgets.chat.list.InlineMediaView
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.media.WidgetMedia
 import com.facebook.drawee.view.SimpleDraweeView
+import com.github.yutaplug.fixes.embedplayer.VideoViewer
 import com.github.yutaplug.fixes.mediadownload.DownloadButton
 import com.github.yutaplug.fixes.mediadownload.MediaKind
 import org.json.JSONArray
@@ -535,7 +537,16 @@ internal class V2Views(
     private fun openMedia(context: Context, media: JSONObject) {
         val url = urlOf(media) ?: return
         try {
-            val existing = attachmentFor(media.optString("url"))
+            val raw = media.optString("url")
+            val existing = attachmentFor(raw)
+            // Discord tells an attachment's kind by its link, and showed a picture for videos whose link has no `.mp4`.
+            if (isVideo(media, url) && existing?.e() != MessageAttachmentType.VIDEO) {
+                val width = media.optInt("width").takeIf { it > 0 }
+                val height = media.optInt("height").takeIf { it > 0 }
+                val title = url.substringBefore('?').substringAfterLast('/')
+                VideoViewer.open(context, title, if (raw.startsWith("http")) raw else url, url, videoFrame(url), width, height)
+                return
+            }
             val attachment = existing ?: run {
                 var name = url.substringBefore('?').substringAfterLast('/')
                 if (!name.contains('.')) name += if (media.optString("content_type").startsWith("video")) ".mp4" else ".png"

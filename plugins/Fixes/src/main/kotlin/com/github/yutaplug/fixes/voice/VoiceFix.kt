@@ -78,6 +78,13 @@ internal class VoiceFix :
                 val manager = ChannelListParts.activityOf(context)?.supportFragmentManager
                 if (manager != null) VoiceChangerSheet.show(manager, settings, resources) { refreshOptionsPage() }
             },
+            FixAction(
+                "Voice overlay buttons",
+                "Which buttons the voice overlay's menu has.",
+                shows = { OverlayButton.summary(settings) },
+            ) { context ->
+                Utils.openPageWithProxy(context, OverlayButtonsPage(this) { refreshOptionsPage() })
+            },
         )
 
     // The options are read each time they're used: restarting would drop a call for nothing.
@@ -185,7 +192,7 @@ internal class VoiceFix :
         soundboard = Soundboard(patcher, logger, resources, settings).also { it.start() }
         screenShare = ScreenShareQuality(patcher, logger, settings, resources).also { it.start() }
         watching = WatchWhileSharing(patcher, logger).also { it.start() }
-        OverlayMenu(patcher, logger).start()
+        OverlayMenu(patcher, logger, settings).start()
         CameraQuestion(patcher, settings).start()
         val camera = WholeCamera(patcher, settings).also { it.start() }
         wholeCamera = camera

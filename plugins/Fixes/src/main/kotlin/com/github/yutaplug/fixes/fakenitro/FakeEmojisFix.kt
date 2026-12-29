@@ -117,6 +117,10 @@ internal class FakeEmojisFix :
     private val sheetListener by lazy {
         WidgetEmojiPickerSheet::class.java.getDeclaredField("emojiPickerListenerDelegate").apply { isAccessible = true }
     }
+
+    /** Whether [sheet] was opened from the chat box, not to react or for a status. */
+    fun isForChat(sheet: WidgetEmojiPickerSheet): Boolean = sheetListener.get(sheet)?.javaClass?.name == CHAT_BOX_LISTENER
+
     private val handleState by lazy {
         EmojiPickerViewModel::class.java.declaredMethods.first { it.name == "handleStoreState" }.apply { isAccessible = true }
     }
@@ -202,7 +206,7 @@ internal class FakeEmojisFix :
         patcher.patch(
             WidgetEmojiPickerSheet::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
             PreHook { call ->
-                val forChat = sheetListener.get(call.thisObject)?.javaClass?.name == CHAT_BOX_LISTENER
+                val forChat = isForChat(call.thisObject as WidgetEmojiPickerSheet)
                 if (forChat == sheetIsForChat) return@PreHook
                 sheetIsForChat = forChat
                 for (entry in ArrayList(sheetStates.entries)) {
@@ -305,9 +309,8 @@ internal class FakeEmojisFix :
         val nitro = Sending.hasNitro()
         val server = Sending.serverOf(channelId)
         val mayUseOthers = Sending.mayUseOtherEmojis(server, channelId)
-        val pixels = choiceOf(size).toIntOrNull() ?: MediaLinks.EMOJI_SIZE
-        return MediaLinks.emojisToLinks(text, pixels, isOptionOn(invisible), isOptionOn(plain)) { id, animated ->
-            val emoji = find(id)
+        return asLinks(text) { id, animated ->
+            val emoji = Sending.emoji(id)
             when {
                 // Another server's, pasted: only Nitro might be able to send it.
                 emoji == null -> !nitro
@@ -319,9 +322,10 @@ internal class FakeEmojisFix :
         }
     }
 
-    private fun find(id: Long): ModelEmojiCustom? {
-        for (server in StoreEmoji.`access$getCustomEmojiStore$p`(StoreStream.getEmojis()).allGuildEmoji.values) server[id]?.let { return it }
-        return null
+    /** [text] with the emojis [check] picks as links, the way this fix's options say. Works while it's off too. */
+    fun asLinks(text: String, check: MediaLinks.EmojiCheck): String {
+        val pixels = choiceOf(size).toIntOrNull() ?: MediaLinks.EMOJI_SIZE
+        return MediaLinks.emojisToLinks(text, pixels, isOptionOn(invisible), isOptionOn(plain), check)
     }
 
     // endregion

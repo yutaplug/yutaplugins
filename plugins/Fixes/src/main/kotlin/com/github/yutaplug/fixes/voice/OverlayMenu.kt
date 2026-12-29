@@ -11,6 +11,7 @@ import android.widget.ImageView
 import android.widget.LinearLayout
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.aliucord.api.SettingsAPI
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.android.billingclient.api.ProxyBillingActivity
@@ -31,7 +32,7 @@ import com.github.yutaplug.fixes.ThemeUi
  * Billing's see-through screen is borrowed for it ([askToShare]), in a task of its own: closing that leads back to
  * the game.
  */
-internal class OverlayMenu(private val patcher: FixPatcher, private val logger: Logger) {
+internal class OverlayMenu(private val patcher: FixPatcher, private val logger: Logger, private val settings: SettingsAPI) {
     private val permissions = VideoPermissionsManager()
 
     fun start() {
@@ -102,6 +103,7 @@ internal class OverlayMenu(private val patcher: FixPatcher, private val logger: 
                 askToShare(menu.context.applicationContext)
             }
         }
+        OverlayButton.apply(row, settings)
     }
 
     private fun text(view: View, name: String) = view.context.getString(ThemeUi.resourceId(name, "string"))
@@ -202,10 +204,11 @@ internal class OverlayMenu(private val patcher: FixPatcher, private val logger: 
 
     // endregion
 
-    private companion object {
+    companion object {
+        /** The tags of the two buttons made here. */
         const val DEAFEN = "fixesDeafen"
         const val SHARE = "fixesShare"
-        const val EXTRA = "com.github.yutaplug.fixes.SHARE_SCREEN"
-        const val REQUEST = 4200
+        private const val EXTRA = "com.github.yutaplug.fixes.SHARE_SCREEN"
+        private const val REQUEST = 4200
     }
 }

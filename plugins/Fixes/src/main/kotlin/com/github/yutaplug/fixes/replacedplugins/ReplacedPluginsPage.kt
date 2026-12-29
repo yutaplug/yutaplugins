@@ -88,7 +88,7 @@ internal class ReplacedPluginsPage(private val plugin: Fixes, private val change
                 "replaces it is turned off. Plugins that aren't installed are downloaded again, in the last version " +
                 "there is. The ones that were merged into Fixes no longer get updates.",
         )
-        allRow = rows.row("Turn all of these on", "ic_history_white_24dp") { askAll() }
+        allRow = rows.row("Turn all of these on", "ic_history_white_24dp") { askAll() }.also { plugin.settingsCards.dress(it, list) }
         section("Installed", installed)
         section("Uninstalled by Fixes", removed)
         if (offered.isEmpty()) rows.subtext("You have none of them installed.")
@@ -117,6 +117,7 @@ internal class ReplacedPluginsPage(private val plugin: Fixes, private val change
             header("Not installed")
             addSome(entries, 0)
         }
+        plugin.settingsCards.dress(row, list)
     }
 
     private fun addSome(entries: List<ReplacedPlugins.Entry>, from: Int) {
@@ -138,6 +139,7 @@ internal class ReplacedPluginsPage(private val plugin: Fixes, private val change
         row.isChecked = replaced.isOn(entry)
         row.setOnCheckedListener { on -> if (!syncing) toggle(entry, on) }
         switches.add(entry to row)
+        plugin.settingsCards.dress(row, list)
         list.addView(row)
     }
 

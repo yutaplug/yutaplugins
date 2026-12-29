@@ -25,6 +25,8 @@ foreach ($line in ($manifest.changelog -split "\r?\n")) {
         if ([version]$Matches[1] -le [version]$manifest.version) { break }
         [void]$changes.Add("## $($Matches[1])")
     } elseif ($line) {
+        # The website shows changes as plain text, so theirs lose the bold marks. It skips the headings ("**Backports:**").
+        if ($line.StartsWith('* ')) { $line = $line.Replace('**', '') }
         # An invisible character after @, so GitHub doesn't notify whoever has that name. The website removes it.
         [void]$changes.Add($line.Replace('@', '@' + [char]0x2060))
     }

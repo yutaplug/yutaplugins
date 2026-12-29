@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.55"
+version = "1.2.56"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,28 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.56
+        **Essential:**
+        * New, Play embeds: YouTube, Twitch, TikTok, SoundCloud and Spotify embeds, and videos from sites like fxtwitter, play in the chat **(replaces PlayEmbeds, PlayableEmbeds and Fluff)**
+        * Voice and video calls: choose which buttons the voice overlay's menu has
+        **Backports:**
+        * New, ™, © and ® as text: they stay small text in messages instead of turning into emojis
+        * New, Profile privacy: choose in Privacy & Safety who can see your full profile, and if friends are told when you update it
+        * New, Newer server settings: a server's settings are in newer Discord's groups, with a page to set up AutoMod rules. It's in Modern layout too. More backported settings pages are coming soon
+        * Audio player: an option shows controls in a notification while audio plays, with a seek bar on Android 10 and later
+        * Bot message layouts: videos in link previews like OGInstagram's play in full screen instead of showing a picture
+        **Other:**
+        * New, Favorite any emoji: add emojis from servers you're not in to your favorites. They're sent as a link to their picture
+        * Device status: new options for a ring in the status's color around avatars, in lists, chat, profiles, User Settings and the bottom bar
+        **Layout:**
+        * Newer activity cards: the progress bar can't be dragged anymore
+        * New in Cards, Fixes settings on cards: each option in Fixes' settings is on a rounded card of its own **(replaces Cards)**
+        * New in Cards, Discord settings on cards: each section of User Settings is on a rounded card **(replaces Cards)**
+        * New, Changelog colors: Fixes' changelog shows its groups and the plugins a new option replaces in color
+        **Fixes:**
+        * Changelogs are grouped by the settings' tabs, say which plugins a new option replaces, and have bigger version numbers
+        * A tip in the settings shows how to fix Aliucord crashing several times when you open it
+
         # 1.2.55
         * New in Other > Fake Nitro, Fake profile colors: see the colors people hid in their About Me (3y3), and hide your own. Needs Profile effects
         * Modern profiles: opening a profile no longer deletes your note about that person
@@ -1018,6 +1040,19 @@ dependencies {
     bundled(brotli)
     testImplementation(brotli)
 
+    // AndroidX Media3's player (Apache 2.0), for Play embeds (embedplayer/): Discord's ExoPlayer has no HLS and can't
+    // join separate video and audio. 1.7 is the last version checked to run on Android 5. Only the parts listed, as
+    // their other dependencies are annotations, or classes Discord has.
+    for (part in listOf("common", "container", "database", "datasource", "decoder", "exoplayer", "exoplayer-hls", "extractor")) {
+        val library = "androidx.media3:media3-$part:1.7.1@aar"
+        compileOnly(library)
+        bundled(library)
+    }
+    for (library in listOf("com.google.guava:guava:33.3.1-android@jar", "com.google.guava:failureaccess:1.0.2@jar")) {
+        compileOnly(library)
+        bundled(library)
+    }
+
     // Unit tests (JUnit 4), e.g. the Notifications fix's settings protobuf.
     testImplementation("junit:junit:4.13.2")
     // Android's org.json is only stubs in unit tests.
@@ -1033,7 +1068,15 @@ val bcJar by tasks.registering(Jar::class) {
     // locals only: the lambda must not capture the script (configuration cache)
     val archives = project.serviceOf<ArchiveOperations>()
     val jars = bundled.elements
-    from(jars.map { files -> files.map { archives.zipTree(it.asFile) } }) {
+    from(
+        jars.map { files ->
+            files.map { file ->
+                val archive = archives.zipTree(file.asFile)
+                // An Android library keeps its classes in a jar of its own.
+                if (file.asFile.extension == "aar") archives.zipTree(archive.matching { include("classes.jar") }.singleFile) else archive
+            }
+        },
+    ) {
         exclude("META-INF/**", "**/module-info.class", "org/bouncycastle/mls/TreeKEM/LifeTime.class")
     }
     duplicatesStrategy = DuplicatesStrategy.EXCLUDE
@@ -1094,9 +1137,29 @@ val shrinkBundle by tasks.registering(JavaExec::class) {
     )
 }
 
+// Android's classes for compileDex, without two exception types of its DRM code. Exceptions Media3 catches are based on
+// them since Android 16, and compileDex makes stand-ins for such newer types, which Aliucord's Gradle plugin has no place
+// for ("global synthetic for 'API stubbing' without a global-synthetics consumer"). Unknown types it leaves alone.
+val dexAndroidJar by tasks.registering(Jar::class) {
+    val archives = project.serviceOf<ArchiveOperations>()
+    val androidJar = File(android.sdkDirectory, "platforms/${android.compileSdkVersion}/android.jar")
+    from(archives.zipTree(androidJar)) {
+        include("**/*.class")
+        exclude("android/media/MediaDrmThrowable.class", "android/media/MediaDrmResetException.class")
+    }
+    destinationDirectory.set(layout.buildDirectory.dir("intermediates/bundle"))
+    archiveFileName.set("android.jar")
+}
+
 afterEvaluate {
     tasks.named("compileDex") {
-        dependsOn(shrinkBundle)
+        dependsOn(shrinkBundle, dexAndroidJar)
         (this as com.aliucord.gradle.task.CompileDexTask).input.setFrom(bundleDir)
+        // The task has no setting for it.
+        val jar = dexAndroidJar.get().archiveFile.get().asFile
+        inputs.file(jar)
+        com.aliucord.gradle.task.CompileDexTask::class.java.getDeclaredField("bootClasspath")
+            .apply { isAccessible = true }
+            .set(this, listOf(jar.toPath()))
     }
 }

@@ -9,13 +9,19 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.channel.ChannelUtils
 import com.discord.models.presence.Presence
+import com.discord.stores.StoreStream
+import com.discord.stores.StoreUserPresence
 import com.discord.utilities.presence.PresenceUtils
 import com.discord.views.StatusView
+import com.discord.views.user.UserAvatarPresenceView
 import com.discord.widgets.channels.list.WidgetChannelsListAdapter
 import com.discord.widgets.channels.list.items.ChannelListItem
 import com.discord.widgets.channels.list.items.ChannelListItemPrivate
 import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListAdapter
 import com.discord.widgets.channels.memberlist.adapter.ChannelMembersListViewHolderMember
+import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
+import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.friends.FriendsListViewModel
 import com.discord.widgets.friends.WidgetFriendsListAdapter
 import com.discord.widgets.user.profile.UserProfileHeaderView
@@ -38,6 +44,9 @@ import java.util.WeakHashMap
  * the text again. Bots are left out: they're always "in a browser". Chat isn't a place, since its rows don't come
  * with a status, and Discord doesn't send everyone's in big servers.
  *
+ * Around avatars: a ring in their status's color ([StatusRings]), in the places picked for it. In chat it's the status
+ * Discord knows, if any.
+ *
  * The color is a color filter, not a tint: Themes and Themer swap a tint's color (`ColorStateList.getColorForState`)
  * when a theme changes one of Discord's colors with the same value, which they don't do to Discord's own dots.
  */
@@ -46,7 +55,7 @@ internal class DeviceStatusFix :
         "BetterStatusIndicators",
         "Device status",
         "Shows the devices someone is on (phone, computer, browser, console or VR headset) in their status's color. " +
-            "Its options pick where: on the status dot, or next to names.",
+            "Its options pick where: on the status dot, or next to names. Avatars can have a ring in that color too.",
     ) {
     private val onDot = FixOption(
         "deviceStatusDot",
@@ -62,7 +71,40 @@ internal class DeviceStatusFix :
     private fun nameOption(key: String, title: String) =
         FixOption(key, title, "Shows an icon for each device they're on.", false)
 
-    override val fixOptions get() = listOf(onDot, inMembers, inDms, inFriends, onProfiles)
+    private val ringMembers = ringOption("statusRingMembers", "In the member list", "Rings around avatars")
+    private val ringDms = ringOption("statusRingDms", "In DMs")
+    private val ringFriends = ringOption("statusRingFriends", "In the friends list")
+    private val ringChat = FixOption(
+        "statusRingChat",
+        "In chat",
+        "Discord doesn't send everyone's status in big servers, so some people have none there.",
+        false,
+    )
+    private val ringProfiles = ringOption("statusRingProfiles", "On profiles")
+    private val ringSettings = ringOption("statusRingSettings", "In User Settings")
+    private val ringTab = ringOption("statusRingTab", "On your avatar in the bottom bar")
+
+    private fun ringOption(key: String, title: String, header: String? = null) =
+        FixOption(key, title, "Shows a ring in the status's color. Offline people have none.", false, header = header)
+
+    override val fixOptions
+        get() = listOf(
+            onDot, inMembers, inDms, inFriends, onProfiles,
+            ringMembers, ringDms, ringFriends, ringChat, ringProfiles, ringSettings, ringTab,
+        )
+
+    private val memberAvatarId by lazy { Utils.getResId("channel_members_list_item_avatar", "id") }
+    private val dmAvatarId by lazy { Utils.getResId("channels_list_item_private_avatar", "id") }
+    private val friendAvatarId by lazy { Utils.getResId("friends_list_item_avatar", "id") }
+    private val chatAvatarId by lazy { Utils.getResId("chat_list_adapter_item_text_avatar", "id") }
+    private val settingsHeaderId by lazy { Utils.getResId("user_settings_profile_header_view", "id") }
+    private val tabAvatarId by lazy { Utils.getResId("tabs_host_bottom_nav_user_avatar_presence_view", "id") }
+
+    private val largeAvatarId by lazy { Utils.getResId("large_avatar", "id") }
+
+    /** The picture in Discord's avatar with a status. "avatar" is more than one type's name. */
+    private val pictureId by lazy { ThemeUi.resourceId("avatar", "id") }
+    private val rings = StatusRings()
 
     private val memberNameId by lazy { Utils.getResId("channel_members_list_item_name", "id") }
     private val dmNameId by lazy { Utils.getResId("channels_list_item_private_name", "id") }
@@ -88,10 +130,12 @@ internal class DeviceStatusFix :
                 Hook { call -> showOnDot(call.thisObject as StatusView, call.args[0] as Presence?) },
             )
         }
-        if (isOptionOn(inMembers)) patchMembers()
-        if (isOptionOn(inDms)) patchDms()
-        if (isOptionOn(inFriends)) patchFriends()
+        if (isOptionOn(inMembers) || isOptionOn(ringMembers)) patchMembers()
+        if (isOptionOn(inDms) || isOptionOn(ringDms)) patchDms()
+        if (isOptionOn(inFriends) || isOptionOn(ringFriends)) patchFriends()
         if (isOptionOn(onProfiles)) patchProfiles()
+        if (isOptionOn(ringChat)) patchChat()
+        if (isOptionOn(ringProfiles) || isOptionOn(ringSettings) || isOptionOn(ringTab)) patchAvatars()
         redrawLists()
     }
 
@@ -102,12 +146,75 @@ internal class DeviceStatusFix :
         colored.clear()
         for (name in ArrayList(named.keys)) showNextTo(name, 0, 0)
         named.clear()
+        rings.clear()
         redrawLists()
     }
+
+    // region Rings around avatars
+
+    private fun patchChat() {
+        patcher.patch(
+            WidgetChatListAdapterItemMessage::class.java.getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java),
+            Hook { call ->
+                val entry = call.args[1] as? MessageEntry ?: return@Hook
+                // Messages under another of the same person have no avatar.
+                val avatar = (call.thisObject as WidgetChatListAdapterItemMessage).itemView.findViewById<View>(chatAvatarId)
+                    ?: return@Hook
+                rings.showInChat(avatar, entry.message.author?.id ?: 0L)
+            },
+        )
+        // Once for each batch of changes, not for each person's.
+        patcher.patch(
+            StoreUserPresence::class.java.getDeclaredMethod("snapshotData"),
+            Hook { rings.statusesChanged() },
+        )
+    }
+
+    /** Profiles, User Settings and the bottom bar have the same view, filled when a screen opens or a status changes. */
+    private fun patchAvatars() {
+        patcher.patch(
+            UserAvatarPresenceView::class.java.getDeclaredMethod("a", UserAvatarPresenceView.a::class.java),
+            Hook { call -> showAround(call.thisObject as UserAvatarPresenceView, (call.args[0] as UserAvatarPresenceView.a).b) },
+        )
+        Utils.mainThread.post {
+            // Your own are there already.
+            val mine = StatusRings.presenceOf(StoreStream.getUsers().me.id)
+            for (screen in OpenActivities.all()) {
+                val root = screen.window?.peekDecorView() ?: continue
+                for (id in intArrayOf(settingsHeaderId, tabAvatarId)) {
+                    val found = root.findViewById<View>(id) ?: continue
+                    val avatar = found as? UserAvatarPresenceView ?: found.findViewById(largeAvatarId) ?: continue
+                    showAround(avatar, mine)
+                }
+            }
+        }
+    }
+
+    private fun showAround(view: UserAvatarPresenceView, presence: Presence?) {
+        val option = when {
+            view.id == tabAvatarId -> ringTab
+            isInSettings(view) -> ringSettings
+            else -> ringProfiles
+        }
+        if (isOptionOn(option)) rings.show(view.findViewById<View>(pictureId) ?: return, presence)
+    }
+
+    private fun isInSettings(view: View): Boolean {
+        var parent = view.parent as? View
+        while (parent != null) {
+            if (parent is UserProfileHeaderView) return parent.id == settingsHeaderId
+            parent = parent.parent as? View
+        }
+        return false
+    }
+
+    // endregion
 
     // region Next to names
 
     private fun patchMembers() {
+        val ring = isOptionOn(ringMembers)
+        val names = isOptionOn(inMembers)
         patcher.patch(
             ChannelMembersListViewHolderMember::class.java.getDeclaredMethod(
                 "bind",
@@ -117,6 +224,8 @@ internal class DeviceStatusFix :
             Hook { call ->
                 val item = call.args[0] as ChannelMembersListAdapter.Item.Member
                 val row = (call.thisObject as ChannelMembersListViewHolderMember).itemView
+                if (ring) row.findViewById<View>(memberAvatarId)?.let { rings.show(it, item.presence) }
+                if (!names) return@Hook
                 val name = row.findViewById<View>(memberNameId)?.findViewById<TextView>(usernameTextId) ?: return@Hook
                 showInList(name, if (item.isBot) null else item.presence)
             },
@@ -124,6 +233,8 @@ internal class DeviceStatusFix :
     }
 
     private fun patchDms() {
+        val ring = isOptionOn(ringDms)
+        val names = isOptionOn(inDms)
         patcher.patch(
             WidgetChannelsListAdapter.ItemChannelPrivate::class.java.getDeclaredMethod(
                 "onConfigure",
@@ -133,6 +244,8 @@ internal class DeviceStatusFix :
             Hook { call ->
                 val item = call.args[1] as? ChannelListItemPrivate ?: return@Hook
                 val row = (call.thisObject as WidgetChannelsListAdapter.ItemChannelPrivate).itemView
+                if (ring) row.findViewById<View>(dmAvatarId)?.let { rings.show(it, item.presence) }
+                if (!names) return@Hook
                 val name = row.findViewById<TextView>(dmNameId) ?: return@Hook
                 // A group has no presence.
                 val presence = item.presence
@@ -142,6 +255,8 @@ internal class DeviceStatusFix :
     }
 
     private fun patchFriends() {
+        val ring = isOptionOn(ringFriends)
+        val names = isOptionOn(inFriends)
         patcher.patch(
             WidgetFriendsListAdapter.ItemUser::class.java.getDeclaredMethod(
                 "onConfigure",
@@ -151,6 +266,8 @@ internal class DeviceStatusFix :
             Hook { call ->
                 val item = call.args[1] as? FriendsListViewModel.Item.Friend ?: return@Hook
                 val row = (call.thisObject as WidgetFriendsListAdapter.ItemUser).itemView
+                if (ring) row.findViewById<View>(friendAvatarId)?.let { rings.show(it, item.presence) }
+                if (!names) return@Hook
                 val name = row.findViewById<TextView>(friendNameId) ?: return@Hook
                 showInList(name, item.presence)
             },
@@ -231,11 +348,13 @@ internal class DeviceStatusFix :
         Utils.mainThread.post {
             val channels = Utils.getResId("channels_list", "id")
             val friends = Utils.getResId("friends_list_recycler", "id")
+            val chat = Utils.getResId("chat_list_recycler", "id")
             val members = Utils.getResId("widget_connected_list", "id")
             for (screen in OpenActivities.all()) {
                 val root = screen.window?.peekDecorView() ?: continue
                 root.findViewById<RecyclerView>(channels)?.adapter?.notifyDataSetChanged()
                 root.findViewById<RecyclerView>(friends)?.adapter?.notifyDataSetChanged()
+                if (isOptionOn(ringChat)) root.findViewById<RecyclerView>(chat)?.adapter?.notifyDataSetChanged()
                 (root.findViewById<ViewGroup>(members)?.getChildAt(0) as? RecyclerView)?.adapter?.notifyDataSetChanged()
             }
         }

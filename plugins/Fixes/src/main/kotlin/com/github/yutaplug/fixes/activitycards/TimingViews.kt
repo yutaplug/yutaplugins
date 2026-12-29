@@ -170,10 +170,15 @@ internal class ProgressRow(context: Context) : TimingView(context) {
         private const val STEPS = 1000
 
         /** Gives the bar and times in [card], a copy of Discord's Spotify card, newer Discord's color and size. */
+        @SuppressLint("ClickableViewAccessibility")
         fun restyle(card: View) {
             val brand = ThemeUi.color(card.context, "color_brand", Color.rgb(88, 101, 242))
-            card.findViewById<SeekBar>(ThemeUi.resourceId("rich_presence_seekbar", "id"))
-                ?.progressTintList = ColorStateList.valueOf(brand)
+            card.findViewById<SeekBar>(ThemeUi.resourceId("rich_presence_seekbar", "id"))?.let {
+                it.progressTintList = ColorStateList.valueOf(brand)
+                // It only shows the time: Discord's could be dragged. Turned off, it would be gray.
+                it.setOnTouchListener { _, _ -> true }
+                it.isFocusable = false
+            }
             for (name in arrayOf("rich_presence_music_elapsed", "rich_presence_music_duration")) {
                 card.findViewById<TextView>(ThemeUi.resourceId(name, "id"))?.textSize = 12f
             }

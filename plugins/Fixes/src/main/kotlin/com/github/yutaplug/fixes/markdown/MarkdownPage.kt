@@ -37,22 +37,36 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
         linearLayout.setPadding(0, 0, 0, ThemeUi.dp(ctx, 16))
         linearLayout.setBackgroundColor(ThemeUi.color(ctx, "colorBackgroundPrimary", Color.DKGRAY))
 
-        sectionTitle("Headings")
-        var index = 0
-        while (index < MarkdownLook.headingColors.size) {
-            sizeRow(MarkdownLook.sizes[index])
-            colorRow(MarkdownLook.headingColors[index])
-            index++
+        section("Headings") {
+            var index = 0
+            while (index < MarkdownLook.headingColors.size) {
+                sizeRow(MarkdownLook.sizes[index])
+                colorRow(MarkdownLook.headingColors[index])
+                index++
+            }
+            sizeRow(MarkdownLook.subtext)
         }
-        sizeRow(MarkdownLook.subtext)
         line()
-        sectionTitle("Lists")
-        colorRow(MarkdownLook.bullets)
-        row("Reset appearance") { askReset() }
-        subtext("Changes show in messages on screen right away.")
+        section("Lists") {
+            colorRow(MarkdownLook.bullets)
+            row("Reset appearance") { askReset() }
+            subtext("Changes show in messages on screen right away.")
+        }
         line()
-        sectionTitle("What this fixes")
-        for ((title, text) in FEATURES) feature(title, text)
+        section("What this fixes") {
+            for ((title, text) in FEATURES) feature(title, text)
+        }
+    }
+
+    /** Where rows go: the page, or a section's card with Fixes settings on cards. */
+    private lateinit var place: LinearLayout
+
+    private fun section(title: String, fill: () -> Unit) {
+        sectionTitle(title)
+        markdown.plugin.settingsCards.card(linearLayout) {
+            place = it
+            fill()
+        }
     }
 
     override fun onDestroyView() {
@@ -100,7 +114,7 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
 
             override fun onStopTrackingTouch(seekBar: SeekBar) = applyChange()
         })
-        linearLayout.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        place.addView(wrap, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         track {
             val scale = size.read(settings)
             bar.progress = Math.round(scale * 100 / STEP) - lowest
@@ -133,7 +147,7 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
         val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
         value.text = ""
         row.setOnClickListener { onClick() }
-        addView(row)
+        place.addView(row)
         return value
     }
 
@@ -145,7 +159,7 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
     }
 
     private fun subtext(text: CharSequence) {
-        linearLayout.addView(
+        place.addView(
             TextView(requireContext(), null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text },
             LinearLayout.LayoutParams(-1, -2),
         )
@@ -162,6 +176,7 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
     }
 
     private fun line() {
+        if (markdown.plugin.settingsCards.started) return
         linearLayout.addView(View(requireContext(), null, 0, R.i.UiKit_Settings_Divider), LinearLayout.LayoutParams(-1, ThemeUi.dp(requireContext(), 1)))
     }
 

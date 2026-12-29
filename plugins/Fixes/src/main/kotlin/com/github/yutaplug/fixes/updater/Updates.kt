@@ -182,7 +182,8 @@ internal object Changelogs {
         val result = ArrayList<String>()
         for (raw in NEWLINE.split(changelog)) {
             val line = raw.trim()
-            if (line.isEmpty() || line.startsWith("#")) continue
+            // Not the version, nor the heading of a group of changes ("**Backports:**").
+            if (line.isEmpty() || line.startsWith("#") || line.startsWith("**") && line.endsWith(":**")) continue
             result.add(line.removePrefix("* ").removePrefix("- ").removePrefix("+ "))
             if (result.size >= max) break
         }

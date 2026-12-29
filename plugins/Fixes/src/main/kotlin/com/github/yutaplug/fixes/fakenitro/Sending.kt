@@ -2,6 +2,8 @@ package com.github.yutaplug.fixes.fakenitro
 
 import com.discord.api.permission.Permission
 import com.discord.api.premium.PremiumTier
+import com.discord.models.domain.emoji.ModelEmojiCustom
+import com.discord.stores.StoreEmoji
 import com.discord.stores.StoreStream
 import com.discord.utilities.permissions.PermissionUtils
 import com.discord.widgets.chat.MessageManager
@@ -28,4 +30,10 @@ internal object Sending {
         server == 0L || PermissionUtils.can(permission, StoreStream.getPermissions().permissionsByChannel[channelId])
 
     fun mayUseOtherEmojis(server: Long, channelId: Long) = may(Permission.USE_EXTERNAL_EMOJIS, server, channelId)
+
+    /** The emoji with this id, or null when it's of a server you're not in. */
+    fun emoji(id: Long): ModelEmojiCustom? {
+        for (server in StoreEmoji.`access$getCustomEmojiStore$p`(StoreStream.getEmojis()).allGuildEmoji.values) server[id]?.let { return it }
+        return null
+    }
 }

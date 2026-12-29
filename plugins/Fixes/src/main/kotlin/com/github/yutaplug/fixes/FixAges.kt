@@ -261,6 +261,8 @@ internal object FixAges {
         listOf("ProfileCaptcha"),
         // 1.2.55
         listOf("FakeProfileColors"),
+        // 1.2.56
+        listOf("PlayEmbeds", "PlainSymbols", "SettingsCards", "AnyEmojiFavorites", "DiscordSettingsCards", "ProfilePrivacy", "ChangelogColors", "NewServerSettings"),
     )
 
     private val places = HashMap<String, Int>().apply {

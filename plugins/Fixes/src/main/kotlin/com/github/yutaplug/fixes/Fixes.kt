@@ -12,10 +12,12 @@ import java.util.Locale
 import com.github.yutaplug.fixes.devicestatus.DeviceStatusFix
 import com.github.yutaplug.fixes.activities.ActivitiesFix
 import com.github.yutaplug.fixes.addfriend.AddFriendFix
+import com.github.yutaplug.fixes.anyemoji.AnyEmojiFavoritesFix
 import com.github.yutaplug.fixes.appactivity.AppActivityFix
 import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
+import com.github.yutaplug.fixes.changelogs.ChangelogColorsFix
 import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.github.yutaplug.fixes.christmas.ChristmasFix
 import com.github.yutaplug.fixes.compactmessages.CompactMessagesFix
@@ -29,6 +31,7 @@ import com.github.yutaplug.fixes.copytoast.CopyToastFix
 import com.github.yutaplug.fixes.galleryorder.GalleryOrderFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
 import com.github.yutaplug.fixes.embedmentions.EmbedMentionsFix
+import com.github.yutaplug.fixes.embedplayer.PlayEmbedsFix
 import com.github.yutaplug.fixes.missingmessages.MissingMessagesFix
 import com.github.yutaplug.fixes.emojimenu.EmojiMenuFix
 import com.github.yutaplug.fixes.navigationbar.NavigationBarFix
@@ -160,6 +163,7 @@ import com.github.yutaplug.fixes.spoilertaps.SpoilerTapsFix
 import com.github.yutaplug.fixes.jumpbutton.JumpButtonFix
 import com.github.yutaplug.fixes.pickertopbar.PickerTopBarFix
 import com.github.yutaplug.fixes.dmpreviews.DmPreviewsFix
+import com.github.yutaplug.fixes.profileprivacy.ProfilePrivacyFix
 import com.github.yutaplug.fixes.reactionpopups.ReactionPopupsFix
 import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
@@ -243,6 +247,8 @@ import com.github.yutaplug.fixes.layout.UncappedTimestampsFix
 import com.github.yutaplug.fixes.layout.CollapsedCategoriesFix
 import com.github.yutaplug.fixes.layout.CollapsibleSettingsFix
 import com.github.yutaplug.fixes.layout.ServerIconShapeFix
+import com.github.yutaplug.fixes.layout.DiscordCardsFix
+import com.github.yutaplug.fixes.layout.SettingsCardsFix
 import com.github.yutaplug.fixes.videozoom.VideoZoomFix
 import com.github.yutaplug.fixes.devices.DevicesFix
 import com.github.yutaplug.fixes.skintones.SkinTonesFix
@@ -266,6 +272,7 @@ import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
 import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
 import com.github.yutaplug.fixes.replykeyboard.ReplyKeyboardFix
+import com.github.yutaplug.fixes.plainsymbols.PlainSymbolsFix
 import com.github.yutaplug.fixes.unreadpins.UnreadPinsFix
 import com.github.yutaplug.fixes.systemnames.SystemNamesFix
 import com.github.yutaplug.fixes.updater.UpdaterFix
@@ -280,12 +287,19 @@ import com.github.yutaplug.fixes.voiceself.VoiceSelfFix
 import com.github.yutaplug.fixes.welcomereplies.WelcomeRepliesFix
 import com.github.yutaplug.fixes.widepanels.WidePanelsFix
 import com.github.yutaplug.fixes.settingssearch.SettingsSearchFix
+import com.github.yutaplug.fixes.newserversettings.NewServerSettingsFix
 
 @AliucordPlugin(requiresRestart = true)
 class Fixes : Plugin() {
     /** These two work together: a scheduled theme is drawn by New themes while that's on. */
     internal val newThemes = NewThemesFix()
     internal val themeSchedule = ThemeScheduleFix()
+
+    /** Asked by the settings' pages. */
+    internal val settingsCards = SettingsCardsFix()
+
+    /** Newer server settings puts its list on cards with this one. */
+    private val discordCards = DiscordCardsFix()
 
     /** Fixes for what's broken in Discord 126.21. On by default. */
     private val essential: List<Fix> = listOf(
@@ -385,6 +399,7 @@ class Fixes : Plugin() {
         OlderMessagesScrollFix(),
         MainProfileFix(),
         MediaCopyLinkFix(),
+        PlayEmbedsFix(),
         ChristmasFix(),
     )
 
@@ -421,6 +436,7 @@ class Fixes : Plugin() {
         TextPreviewFix(),
         AudioPlayerFix(),
         NewEmojisFix(),
+        PlainSymbolsFix(),
         ForwardFix(),
         MessageAppsFix(),
         DeleteAppResponsesFix(),
@@ -469,11 +485,16 @@ class Fixes : Plugin() {
         PickerTopBarFix(),
         DmPreviewsFix(),
         ReactionPopupsFix(),
+        ProfilePrivacyFix(),
+        NewServerSettingsFix(discordCards),
     )
+
+    /** "Favorite any emoji" sends its emojis with this one's options. */
+    private val fakeEmojis = FakeEmojisFix()
 
     /** Nitro features without Nitro: behind one "Fake Nitro" row on the Other tab. */
     private val fakeNitro: List<Fix> = listOf(
-        FakeEmojisFix(),
+        fakeEmojis,
         FakeStickersFix(),
         UserPfpFix(),
         UserBgFix(),
@@ -483,6 +504,7 @@ class Fixes : Plugin() {
 
     /** Optional changes. Off until turned on. */
     private val other: List<Fix> = fakeNitro + listOf(
+        AnyEmojiFavoritesFix(fakeEmojis),
         InstantSend(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
@@ -555,10 +577,14 @@ class Fixes : Plugin() {
         ModernProfileFix(),
     )
 
+    /** Settings on rounded cards: behind one "Cards" row on the Layout tab, with the parts of [modern] that are cards. */
+    private val cards: List<Fix> = listOf(settingsCards, discordCards)
+
     /** How the app looks: hidden buttons and other layouts. Off until turned on. */
-    private val layout: List<Fix> = hiding + modern + listOf(
+    private val layout: List<Fix> = hiding + modern + cards + listOf(
         ReactionsSheetFix(),
         FixesShortcutFix(),
+        ChangelogColorsFix(),
         BiggerMediaPickerFix(),
         ChannelMenuFix(),
         ThreadMenuFix(),
@@ -604,6 +630,15 @@ class Fixes : Plugin() {
         for (fix in layout) fix.category = Category.LAYOUT
         for (fix in hiding) fix.group = FixGroup.HIDE
         for (fix in modern) fix.group = FixGroup.MODERN
+        for (fix in cards) fix.group = FixGroup.CARDS
+        // Modern layout's that are cards too.
+        for (fix in modern) {
+            if (fix is ModernChatBoxFix || fix is ModernMessageMenuFix || fix is ModernChannelMenuFix || fix is ProfileBarFix) {
+                fix.alsoInGroup = FixGroup.CARDS
+            }
+        }
+        // A backport, but it changes how a screen looks too.
+        for (fix in backports) if (fix is NewServerSettingsFix) fix.alsoInGroup = FixGroup.MODERN
         for (fix in fakeNitro) fix.group = FixGroup.NITRO
         settingsTab = SettingsTab(FixesSettings::class.java, SettingsTab.Type.PAGE).withArgs(this)
     }
@@ -1001,14 +1036,16 @@ class Fixes : Plugin() {
     /** Whether any question was answered with "Don't ask again", or with keeping a plugin, for [askAgain]. */
     internal val hasSilencedQuestions: Boolean
         get() = settings.getBool(BACKPORTS_NEVER_ASK, false) || conflictWarningHidden ||
-            dismissedSuggestions().isNotEmpty() || keptPlugins().isNotEmpty()
+            dismissedSuggestions().isNotEmpty() || keptPlugins().isNotEmpty() || settings.getBool(StartupCrashTip.DISMISSED, false)
 
     /**
      * Forgets every "Don't ask again": the settings' cards are back right away, the questions at the next start. The
      * plugins kept in the replacement dialog are forgotten too, since "Don't ask again" there keeps them all.
      */
     internal fun askAgain() {
-        for (key in listOf(BACKPORTS_NEVER_ASK, HIDE_CONFLICT_WARNING, SUGGEST_DISMISSED, KEPT_PLUGINS)) settings.remove(key)
+        for (key in listOf(BACKPORTS_NEVER_ASK, HIDE_CONFLICT_WARNING, SUGGEST_DISMISSED, KEPT_PLUGINS, StartupCrashTip.DISMISSED)) {
+            settings.remove(key)
+        }
     }
 
     /** Applies the replacement dialog's [answer] about [choices]. */

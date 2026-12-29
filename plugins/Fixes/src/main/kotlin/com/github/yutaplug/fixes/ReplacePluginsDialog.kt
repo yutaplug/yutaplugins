@@ -303,16 +303,16 @@ internal object ReplacePluginsDialog {
 
     /**
      * A "Don't ask again" button before Cancel: the dialog layout's own Cancel button, from another copy of it. Also
-     * used by [BackportsDialog].
+     * used by [BackportsDialog] and the settings' cards.
      */
-    fun addNeverButton(dialog: ConfirmDialog, onClick: () -> Unit) {
+    fun addNeverButton(dialog: ConfirmDialog, label: String = "Don't ask again", onClick: () -> Unit) {
         val cancel = dialog.cancelButton
         val buttons = cancel.parent as ViewGroup
         val copy = LayoutInflater.from(cancel.context).inflate(Utils.getResId("leave_guild_dialog", "layout"), buttons, false)
         val never = copy.findViewById<TextView>(Utils.getResId("leave_guild_cancel_btn", "id")) ?: return
         (never.parent as ViewGroup).removeView(never)
         never.id = View.generateViewId()
-        never.text = "Don't ask again"
+        never.text = label
         never.setOnClickListener { onClick() }
         // Three buttons don't fit at their usual size: this one takes what's left on the left (two lines at most),
         // and the text buttons lose some padding, so the main button keeps its one line.

@@ -47,6 +47,13 @@ internal class PickRow(context: Context, titleText: CharSequence, descriptionTex
         }
     }
 
+    /** For a row without an icon: its text and [line] start at the row's own margin. */
+    fun withoutIcon() {
+        icon.visibility = View.GONE
+        val start = ThemeUi.dp(view.context, 16)
+        (line.layoutParams as ViewGroup.MarginLayoutParams).marginStart = start
+    }
+
     private fun <T : View> part(name: String): T = view.findViewById(Utils.getResId(name, "id"))
 
     companion object {

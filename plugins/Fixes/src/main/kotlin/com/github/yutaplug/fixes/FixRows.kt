@@ -36,7 +36,27 @@ internal class FixRows(
 ) {
     private val context: Context get() = target.context
 
-    fun addFix(fix: Fix) {
+    /** Has [fill] add its rows to a card, or straight to the page while Fixes settings on cards is off. */
+    fun onCard(fill: () -> Unit) {
+        val page = target
+        plugin.settingsCards.card(page) { place ->
+            target = place
+            try {
+                fill()
+            } finally {
+                target = page
+            }
+        }
+    }
+
+    /** A line under a row, which a card doesn't need. */
+    private fun divider() {
+        if (!plugin.settingsCards.started) target.addView(Divider(context))
+    }
+
+    fun addFix(fix: Fix) = onCard { makeFix(fix) }
+
+    private fun makeFix(fix: Fix) {
         val replaced = plugin.enabledReplaced(fix)
         val conflicts = plugin.enabledConflicts(fix)
         val subtext = SpannableStringBuilder().apply {
@@ -66,7 +86,7 @@ internal class FixRows(
         if (fix.onlyOptions) {
             fix.addOptionRow(linkRow(fix.title) { Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix)) })
             subtext(subtext)
-            target.addView(Divider(context))
+            divider()
             return
         }
         val switch = Utils.createCheckedSetting(context, CheckedSetting.ViewType.SWITCH, fix.title, subtext)
@@ -82,7 +102,8 @@ internal class FixRows(
                 val confirm = confirmation(fix, replaced, conflicts)
                 if (!checked || confirm == null) {
                     plugin.setFixEnabled(fix, checked, disableConflicts = true)
-                    if (checked && (replaced.isNotEmpty() || conflicts.isNotEmpty())) changed()
+                    // This one changes how the page itself looks.
+                    if (fix === plugin.settingsCards || (checked && (replaced.isNotEmpty() || conflicts.isNotEmpty()))) changed()
                     return@setOnCheckedListener
                 }
                 // Stays off until it's confirmed.
@@ -159,9 +180,11 @@ internal class FixRows(
     fun addGroup(group: FixGroup, fixes: List<Fix>) {
         var on = 0
         for (fix in fixes) if (fix.disabledReason == null && plugin.isFixActive(fix)) on++
-        linkRow(group.title) { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }.text = "$on of ${fixes.size} on"
-        subtext("${group.explanation} Search finds these too.")
-        target.addView(Divider(context))
+        onCard {
+            linkRow(group.title) { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }.text = "$on of ${fixes.size} on"
+            subtext("${group.explanation} Search finds these too.")
+            divider()
+        }
     }
 
     /** A row of Discord's Account settings: [title], a value (returned, to fill in) and an arrow. */
