@@ -79,7 +79,7 @@ internal object PickerColumns {
         setColumns(adapter, Math.max(1, (room / list.resources.getDimension(size)).toInt()))
     }
 
-    /** The number picked in Emoji panel size, or 0 for as many as fit. */
+    /** The number picked in Modern emoji panel, or 0 for as many as fit. */
     @Volatile var emojisPerRow = 0
 
     /** Makes the emojis in [list] again, for a new [emojisPerRow]. */

@@ -104,6 +104,8 @@ import com.github.yutaplug.fixes.layout.HideMutedMentionsFix
 import com.github.yutaplug.fixes.layout.HideNoteFix
 import com.github.yutaplug.fixes.layout.HideOwnerCrownFix
 import com.github.yutaplug.fixes.readonlychatbox.HideReadOnlyChatBoxFix
+import com.github.yutaplug.fixes.emojiorder.UsedEmojisFirstFix
+import com.github.yutaplug.fixes.layout.HideReactionsFix
 import com.github.yutaplug.fixes.layout.HideTopBarItemsFix
 import com.github.yutaplug.fixes.layout.HideWelcomeButtonFix
 import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
@@ -317,7 +319,6 @@ class Fixes : Plugin() {
         EmojiMenuFix(),
         NavigationBarFix(),
         ReactionWidthFix(),
-        TabletLayoutFix(),
         WidePanelsFix(),
         StatusEmojiFix(),
         VoiceFix(),
@@ -432,6 +433,7 @@ class Fixes : Plugin() {
         PostMenuFix(),
         FriendsTabsFix(),
         EmojiSectionsFix(),
+        UsedEmojisFirstFix(),
         NotificationSettings(),
         ReportMenusBackport(),
         RaidReportRow(),
@@ -570,6 +572,7 @@ class Fixes : Plugin() {
         HideNoteFix(),
         HideEditButtonsFix(),
         HideOwnerCrownFix(),
+        HideReactionsFix(),
         HideWelcomeButtonFix(),
         HideTopBarItemsFix(),
         HideChatScrollbarFix(),
@@ -580,6 +583,7 @@ class Fixes : Plugin() {
     private val modern: List<Fix> = listOf(
         ModernListFix(),
         ModernChatBoxFix(),
+        EmojiPanelFix(),
         TypingLineFix(),
         ModernMessageMenuFix(),
         ModernChannelMenuFix(),
@@ -591,8 +595,11 @@ class Fixes : Plugin() {
     /** Settings on rounded cards: behind one "Cards" row on the Layout tab, with the parts of [modern] that are cards. */
     private val cards: List<Fix> = listOf(settingsCards, discordCards)
 
-    /** How the app looks: hidden buttons and other layouts. Off until turned on. */
-    private val layout: List<Fix> = hiding + modern + cards + listOf(
+    /**
+     * How the app looks: hidden buttons and other layouts. Off until turned on. Tablet layout starts first, as it always
+     * did before Floating profile bar, which uses the same row.
+     */
+    private val layout: List<Fix> = listOf<Fix>(TabletLayoutFix()) + hiding + modern + cards + listOf(
         ReactionsSheetFix(),
         FixesShortcutFix(),
         ChangelogColorsFix(),
@@ -603,7 +610,6 @@ class Fixes : Plugin() {
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
         CompactMessagesFix(),
-        EmojiPanelFix(),
         FolderLineFix(),
         ServerIconShapeFix(),
         SquareAvatarsFix(),

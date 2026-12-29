@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.channel.ChannelUtils
+import com.discord.databinding.WidgetHomeBinding
 import com.discord.models.presence.Presence
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserPresence
@@ -24,6 +25,9 @@ import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.friends.FriendsListViewModel
 import com.discord.widgets.friends.WidgetFriendsListAdapter
+import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.home.WidgetHomeHeaderManager
+import com.discord.widgets.home.WidgetHomeModel
 import com.discord.widgets.user.profile.UserProfileHeaderView
 import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.github.yutaplug.fixes.Fix
@@ -66,7 +70,12 @@ internal class DeviceStatusFix :
         true,
     )
     private val inMembers = nameOption("deviceStatusMembers", "Next to names in the member list")
-    private val inDms = nameOption("deviceStatusDms", "Next to names in DMs")
+    private val inDms = FixOption(
+        "deviceStatusDms",
+        "Next to names in DMs",
+        "Shows an icon for each device they're on, in the list and at the top of the chat.",
+        false,
+    )
     private val inFriends = nameOption("deviceStatusFriends", "Next to names in the friends list")
     private val onProfiles = nameOption("deviceStatusProfiles", "Next to names on profiles")
 
@@ -137,6 +146,7 @@ internal class DeviceStatusFix :
     private val friendNameId by lazy { Utils.getResId("friends_list_item_name", "id") }
     private val headerNameId by lazy { Utils.getResId("user_profile_header_primary_name", "id") }
     private val usernameTextId by lazy { Utils.getResId("username_text", "id") }
+    private val titleDotId by lazy { Utils.getResId("toolbar_presence", "id") }
 
     private var icons = DeviceIcons(null)
     private val consoles by lazy { ConsoleStatuses(logger) }
@@ -160,6 +170,7 @@ internal class DeviceStatusFix :
         }
         if (isOptionOn(inMembers) || isOptionOn(ringMembers)) patchMembers()
         if (isOptionOn(inDms) || isOptionOn(ringDms)) patchDms()
+        if (isOptionOn(inDms)) patchDmTitle()
         if (isOptionOn(inFriends) || isOptionOn(ringFriends)) patchFriends()
         if (isOptionOn(onProfiles)) patchProfiles()
         if (isOptionOn(ringChat)) patchChat()
@@ -278,6 +289,33 @@ internal class DeviceStatusFix :
                 // A group has no presence.
                 val presence = item.presence
                 showInList(name, if (presence == null || ChannelUtils.a(item.channel)?.isBot == true) null else presence)
+            },
+        )
+    }
+
+    /** The name at the top of the chat. Runs when another chat opens and when something about it changes. */
+    private fun patchDmTitle() {
+        val dot = isOptionOn(onDot)
+        patcher.patch(
+            WidgetHomeHeaderManager::class.java.getDeclaredMethod(
+                "configure",
+                WidgetHome::class.java,
+                WidgetHomeModel::class.java,
+                WidgetHomeBinding::class.java,
+            ),
+            Hook { call ->
+                val title = (call.args[0] as WidgetHome).actionBarTitleLayout ?: return@Hook
+                val model = call.args[1] as WidgetHomeModel
+                val person = model.channel?.let { ChannelUtils.a(it) }
+                // Every channel has the same title, so elsewhere the icons are taken away.
+                val presence = if (person == null || person.isBot) null else model.dmPresence
+                showInList(title.title, presence)
+                // The dot is one of the same devices then, unless they're streaming. Discord shows it again each time.
+                if (dot && presence != null && named.containsKey(title.title) &&
+                    PresenceUtils.INSTANCE.getStreamingActivity(presence) == null
+                ) {
+                    title.findViewById<View>(titleDotId)?.visibility = View.GONE
+                }
             },
         )
     }

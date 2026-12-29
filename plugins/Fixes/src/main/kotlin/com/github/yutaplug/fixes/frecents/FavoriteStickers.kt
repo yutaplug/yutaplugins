@@ -221,7 +221,8 @@ internal class FavoriteStickers(private val patcher: FixPatcher, private val log
                 val item = items.getOrNull(call.args[1] as Int) ?: return@Hook
                 val favorites = isFavorites(item)
                 // A row can be reused for the other one, so the icon is set for both.
-                (row.getChildAt(0) as? ImageView)?.let { icon ->
+                // Modern emoji panel puts a circle behind it.
+                (row.getChildAt(0) as? ImageView ?: row.getChildAt(1) as? ImageView)?.let { icon ->
                     icon.setImageResource(
                         Utils.getResId(if (favorites) "ic_emoji_picker_category_favorites_star" else "ic_recent_24dp", "drawable"),
                     )

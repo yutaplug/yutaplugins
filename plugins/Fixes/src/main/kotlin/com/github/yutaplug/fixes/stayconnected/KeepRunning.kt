@@ -8,6 +8,8 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.provider.Settings
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import androidx.work.ForegroundInfo
 import androidx.work.impl.foreground.SystemForegroundDispatcher
@@ -93,10 +95,7 @@ internal class KeepRunning(private val logger: Logger, private val onDisconnect:
     @Suppress("DEPRECATION")
     private fun notification(context: Context, minutes: Int?): Notification {
         val builder = if (Build.VERSION.SDK_INT >= 26) {
-            val channel = NotificationChannel(CHANNEL_ID, "Connected in the background", NotificationManager.IMPORTANCE_LOW)
-            channel.description = "Shown while Discord stays connected after you leave it"
-            channel.setShowBadge(false)
-            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+            makeChannel(context)
             Notification.Builder(context, CHANNEL_ID)
         } else {
             Notification.Builder(context).setPriority(Notification.PRIORITY_LOW)
@@ -123,10 +122,35 @@ internal class KeepRunning(private val logger: Logger, private val onDisconnect:
         return builder.build()
     }
 
-    private companion object {
-        const val ACTION_DISCONNECT = "com.github.yutaplug.fixes.DISCONNECT"
-        const val WORK_ID = "fixes-stay-connected"
-        const val CHANNEL_ID = "fixes_stay_connected"
-        const val NOTIFICATION_ID = 0x57A9C0
+    companion object {
+        private const val ACTION_DISCONNECT = "com.github.yutaplug.fixes.DISCONNECT"
+        private const val WORK_ID = "fixes-stay-connected"
+        private const val CHANNEL_ID = "fixes_stay_connected"
+        private const val NOTIFICATION_ID = 0x57A9C0
+
+        /** Leaves it as the user set it in Android's settings when it's there already. */
+        @RequiresApi(26)
+        private fun makeChannel(context: Context) {
+            val channel = NotificationChannel(CHANNEL_ID, "Connected in the background", NotificationManager.IMPORTANCE_LOW)
+            channel.description = "Shown while Discord stays connected after you leave it"
+            channel.setShowBadge(false)
+            (context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager).createNotificationChannel(channel)
+        }
+
+        /**
+         * Android's settings for this notification. Only the user can hide it, there: a service has to have one, and
+         * Android shows it even when the app itself makes its channel a silent or blocked one.
+         */
+        @RequiresApi(26)
+        fun openSettings(context: Context) {
+            // There's nothing to open before the first time it was shown.
+            makeChannel(context)
+            context.startActivity(
+                Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                    .putExtra(Settings.EXTRA_CHANNEL_ID, CHANNEL_ID)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }
     }
 }

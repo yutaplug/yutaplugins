@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.58"
+version = "1.2.59"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,21 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.59
+        **Essential:**
+        * Voice and video calls: swiping down the call screen shows the app behind it instead of black
+        **Backports:**
+        * New, Most used emojis first in suggestions: when you type an emoji's name, the matching ones you use most are at the top
+        **Other:**
+        * Device status: "Next to names in DMs" also shows the devices at the top of the chat
+        * Stay connected in the background: new "Hide the notification" in its options, which opens Android's settings for it
+        **Layout:**
+        * New, Hide reactions: hides the reactions under messages, and the emojis in the message menu if you turn that on in its options **(replaces NoReactions)**
+        * Emoji panel size is now Modern emoji panel, in Modern layout: newer Discord's look, a lower row of servers, and you can drag it up over the chat. To only change the size, turn off "Newer look" in its options
+        * Tablet layout is in Layout now, and only on by default on tablets. On a foldable, turn it on there if you want it
+        * Tablet layout: tapping your picture or name opens your settings, holding it your status, and the icons next to it are easier to see
+        * Tablet layout: the settings icon no longer disappears with the CustomNavBar plugin
+
         # 1.2.58
         **Essential:**
         * Tablet layout: the member list loads, and shows the open channel's name and topic above it

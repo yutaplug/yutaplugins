@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.stayconnected
 
 import android.content.Context
+import android.os.Build
 import com.aliucord.Utils
 import com.aliucord.patcher.PreHook
 import com.aliucord.utils.RxUtils.subscribe
@@ -10,6 +11,7 @@ import com.discord.stores.StoreStream
 import com.discord.utilities.persister.Persister
 import com.discord.widgets.notice.NoticePopupChannel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.unreadchat.HeldReads
 import com.github.yutaplug.fixes.unreadchat.OpenChannel
@@ -45,6 +47,26 @@ internal class StayConnectedFix :
     )
 
     override val fixChoices get() = listOf(howLong)
+
+    /** Before Android 8, a notification has no settings of its own. */
+    override val fixActions
+        get() = if (Build.VERSION.SDK_INT < 26) {
+            emptyList()
+        } else {
+            listOf(
+                FixAction(
+                    "Hide the notification",
+                    "Opens Android's settings for it, where you can turn it off. Discord still stays connected.",
+                ) { context ->
+                    try {
+                        KeepRunning.openSettings(context)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't open the notification's settings", e)
+                        Utils.showToast("Couldn't open Android's settings")
+                    }
+                },
+            )
+        }
 
     /** Read when you leave the app. */
     override fun onChoiceChanged(choice: FixChoice) {}

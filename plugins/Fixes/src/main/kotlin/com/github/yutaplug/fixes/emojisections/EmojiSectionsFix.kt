@@ -24,6 +24,7 @@ import com.discord.widgets.chat.input.emoji.WidgetEmojiAdapter
 import com.discord.widgets.chat.input.expression.WidgetExpressionPickerAdapter
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.emojipanel.PanelLook
 import java.util.WeakHashMap
 
 /**
@@ -249,7 +250,7 @@ internal class EmojiSectionsFix :
         if (shown != null && shown.collapsed == isCollapsed) return
         val name = shown?.name ?: text.toString()
         val color = header.currentTextColor
-        val label = labels.getOrPut("$isCollapsed|$color|$name") { label(header, name, isCollapsed, color) }
+        val label = labels.getOrPut("$isCollapsed|${PanelLook.plainNames}|$color|$name") { label(header, name, isCollapsed, color) }
         header.text = label
     }
 
@@ -265,7 +266,7 @@ internal class EmojiSectionsFix :
             .takeIf { it != 0 }
             ?.let { ContextCompat.getDrawable(header.context, it)?.mutate() }
         val locale = if (Build.VERSION.SDK_INT >= 24) header.textLocale else java.util.Locale.getDefault()
-        val upper = name.uppercase(locale)
+        val upper = if (PanelLook.plainNames) name else name.uppercase(locale)
         if (icon == null) return upper
         // The header's own text color, like channel categories tint their arrow.
         icon.setTint(color)
@@ -277,7 +278,7 @@ internal class EmojiSectionsFix :
     /** Gives a header back as Discord draws it: its name without the chevron, capitalized by Discord. */
     private fun plain(header: TextView) {
         chevronOf(header.text ?: "")?.let { header.text = it.name }
-        header.isAllCaps = true
+        header.isAllCaps = !PanelLook.plainNames
         header.setOnClickListener(null)
         header.isClickable = false
     }

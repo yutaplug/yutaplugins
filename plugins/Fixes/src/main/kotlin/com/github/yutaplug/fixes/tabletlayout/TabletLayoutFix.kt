@@ -43,8 +43,18 @@ internal class TabletLayoutFix :
         "Tablet layout",
         "On tablets held sideways and in big, wide windows, the channel list stays open next to the chat, with your " +
             "profile, friends, mentions and settings below it. The members button shows or hides the member list on the " +
-            "other side.",
+            "other side. On by default on tablets, but not on foldables.",
     ) {
+    /** Only until someone picks. Worked out once, as the settings ask for it often. */
+    override val enabledByDefault by lazy {
+        try {
+            TabletDevice.isTablet(Utils.appContext)
+        } catch (e: Throwable) {
+            logger.error("Couldn't tell whether this is a tablet", e)
+            false
+        }
+    }
+
     private val barId by lazy { Utils.getResId("widget_tabs_host_bottom_navigation_view", "id") }
     private val homeId by lazy { Utils.getResId("widget_tabs_host_home", "id") }
     private val hostId by lazy { Utils.getResId("widget_tabs_host_nav_host", "id") }

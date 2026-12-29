@@ -111,18 +111,48 @@ internal class UserArea private constructor(
 
     /** After each of Discord's updates of the tabs, which set these again. */
     fun update(open: NavigationTab) {
+        keepPlaces()
         row.weightSum = -1f
         home.visibility = View.GONE
         avatar.alpha = 1f
-        // Holding your picture opens Discord's sheet for your status, and the cog your settings.
-        you.setOnClickListener { it.performLongClick() }
+        // Your picture and the cog both open your settings, or go back from them. Holding your picture still opens
+        // Discord's sheet for your status.
         val atSettings = open == NavigationTab.SETTINGS
-        cog.setOnClickListener { select(if (atSettings) NavigationTab.HOME else NavigationTab.SETTINGS) }
+        for (button in arrayOf(you, cog)) {
+            button.setOnClickListener { select(if (atSettings) NavigationTab.HOME else NavigationTab.SETTINGS) }
+        }
         val color = if (atSettings) "colorTabsIconActive" else "colorInteractiveNormal"
         cog.setColorFilter(ColorCompat.getThemedColor(context, ThemeUi.resourceId(color, "attr")))
-        // Discord does the same to the tabs that aren't open.
-        cog.alpha = if (atSettings) 1f else 0.5f
-        for ((view, tab) in others) if (tab == open) view.setOnClickListener { select(NavigationTab.HOME) }
+        for ((view, tab) in others) {
+            // Discord makes the tabs that aren't open see-through, on top of their fainter color. Easy to miss here.
+            (view as? ViewGroup)?.getChildAt(0)?.alpha = 1f
+            if (tab == open) view.setOnClickListener { select(NavigationTab.HOME) }
+        }
+    }
+
+    /**
+     * Ushie's CustomNavBar empties the row on each of Discord's updates and fills it with the tabs picked there, in
+     * their order. That took the cog away and moved your picture. The tabs between those two stay as picked.
+     */
+    private fun keepPlaces() {
+        if (row.getChildAt(0) !== you) {
+            row.removeView(you)
+            row.addView(you, 0)
+        }
+        if (row.getChildAt(row.childCount - 1) !== cog) {
+            row.removeView(cog)
+            row.addView(cog)
+        }
+        // Its own Messages tab, new each time, would share the name's room.
+        var i = 1
+        while (i < row.childCount - 1) {
+            val tab = row.getChildAt(i++)
+            if (tab === home || tab.visibility == View.GONE) continue
+            val params = tab.layoutParams as LinearLayout.LayoutParams
+            if (params.weight == 0f) continue
+            tab.layoutParams = LinearLayout.LayoutParams(dp(BUTTON), ViewGroup.LayoutParams.MATCH_PARENT)
+            tab.setPadding(0, 0, 0, 0)
+        }
     }
 
     private fun select(tab: NavigationTab) = OpenTab.open(tab)

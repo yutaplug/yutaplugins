@@ -1,7 +1,6 @@
 package com.github.yutaplug.fixes.voice
 
 import android.app.Activity
-import android.graphics.Color
 import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
@@ -79,6 +78,9 @@ internal class SwipeDownToClose(
         /** Swipes from here bring Android's status bar back while the call hides it. */
         private val edge = ThemeUi.dp(activity, 24)
 
+        /** The app, which shows above the screen while it's dragged. */
+        private val behind = SeeThroughScreen(activity, screen)
+
         private var state = State.IGNORED
         private var closed = false
         private var speed: VelocityTracker? = null
@@ -137,8 +139,7 @@ internal class SwipeDownToClose(
             state = State.DRAGGING
             startY = event.y
             screen.animate().cancel()
-            // What shows above the screen while it's dragged, instead of the theme's color.
-            (screen.parent as? View)?.setBackgroundColor(Color.BLACK)
+            behind.open()
             // Whatever had the touch until now lets go, or it would count as a tap or a long press on it.
             val cancel = MotionEvent.obtain(event)
             cancel.action = MotionEvent.ACTION_CANCEL
@@ -162,7 +163,8 @@ internal class SwipeDownToClose(
 
         private fun slideBack() {
             state = State.LET_GO
-            screen.animate().translationY(0f).setDuration(SLIDE_MS).start()
+            // Not run when another swipe begins before it's back.
+            screen.animate().translationY(0f).setDuration(SLIDE_MS).withEndAction { behind.close() }.start()
         }
 
         /** Nothing where the swipe started needs it for itself. */
