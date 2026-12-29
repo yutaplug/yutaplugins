@@ -115,8 +115,10 @@ internal class ChatMarkdown(private val settings: SettingsAPI, private val games
     private inner class HeadingRule : ChatBlockRule(HEADING) {
         override fun parse(match: Matcher, parser: ChatParser, state: MessageParseState): ChatSpec {
             val marker = match.group(1)!!
-            val heading = TitleNode(settings, if (marker == "-#") 0 else marker.length, match.group(3) == "\n")
-            for (child in parse(match.group(2)!!, state, Part.LINE)) heading.addChild(child)
+            val subtext = marker == "-#"
+            val heading = TitleNode(settings, if (subtext) 0 else marker.length, match.group(3) == "\n")
+            val text = match.group(2)!!
+            for (child in parse(if (subtext) text else withoutClosingMarks(text), state, Part.LINE)) heading.addChild(child)
             return ChatSpec(heading, state)
         }
     }
@@ -274,6 +276,18 @@ private object AnchoredEmoji {
         made = Made(inUse, anchored)
         return anchored
     }
+}
+
+/**
+ * A heading's text without the `#`s that may close it (`# Title #`), which Discord hides, also without a space before
+ * them. A heading of only `#`s keeps one. Subtext has no closing marks.
+ */
+internal fun withoutClosingMarks(text: String): String {
+    var end = text.length
+    while (end > 1 && text[end - 1] == '#') end--
+    if (end == text.length) return text
+    while (end > 1 && (text[end - 1] == ' ' || text[end - 1] == '\t')) end--
+    return text.substring(0, end)
 }
 
 /** The small rules' patterns, compiled once rather than for each parse. */

@@ -164,6 +164,7 @@ import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
+import com.github.yutaplug.fixes.profilecaptcha.ProfileCaptchaFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
 import com.github.yutaplug.fixes.rolecolors.EnhancedRoleColorsFix
@@ -332,6 +333,7 @@ class Fixes : Plugin() {
         DeleteServerFix(),
         EnableTwoFactorFix(),
         AccountChangesFix(),
+        ProfileCaptchaFix(),
         ServerHoldFix(),
         ServerIconQualityFix(),
         ServerRulesFix(),

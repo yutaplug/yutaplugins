@@ -15,4 +15,15 @@ internal object FileNames {
         val end = if (name.endsWith(extension, ignoreCase = true)) "" else extension
         return start + name + end
     }
+
+    /** What to upload a file called [name] as: only control characters, like line breaks, become _. */
+    fun toSend(name: String): String {
+        val sent = StringBuilder(name)
+        var at = 0
+        while (at < sent.length) {
+            if (Character.isISOControl(sent[at])) sent.setCharAt(at, '_')
+            at++
+        }
+        return sent.toString()
+    }
 }

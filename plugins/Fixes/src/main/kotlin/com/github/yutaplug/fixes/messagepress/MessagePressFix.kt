@@ -38,13 +38,14 @@ import java.util.WeakHashMap
 /**
  * 126.21 draws a message as several rows of the chat list (its name and text, then a row per attachment, embed,
  * sticker, button row and the reactions) and highlights them one by one, if at all. Like newer Discord, this highlights
- * the whole message, in three cases with an option each:
+ * the whole message, in four cases with an option each:
  * - Pressing it ([PRESSES], here): one highlight, drawn by the list behind every row of the message ([Highlight]),
  *   while the touched row's own ripples are held back so nothing plays on top of it. A tap too short to show as pressed
  *   flashes it when it ends, and touching an embed's or attachment's own parts (its title, its image) counts too; links
  *   in text, buttons and reactions keep their own feedback.
  * - Jumping to it, like by tapping a reply ([JUMPS], [JumpHighlight]).
  * - Replying to it, for as long as you are ([REPLYING], [ReplyingHighlight]).
+ * - Being mentioned by it: Discord's own highlight, in the rows it leaves out ([MENTIONS], [MentionedRows]).
  *
  * For presses it only watches the touches the chat list already gets (one [RecyclerView.OnItemTouchListener] per list,
  * which never takes a touch), and does its work on a touch's start and end. Drawing does nothing while nothing is
@@ -55,7 +56,7 @@ internal class MessagePressFix :
         "WholeMessagePress",
         "Highlighting",
         "Highlights all of a message at once, with its images and embeds, instead of only a part of it: when you press it, " +
-            "when you tap a reply to it, and while you're replying to it. Pick which in its options.",
+            "when you tap a reply to it, while you're replying to it, and when it mentions you. Pick which in its options.",
     ) {
     private val lists = WeakHashMap<RecyclerView, Boolean>()
     private val watcher = Watcher()
@@ -64,9 +65,10 @@ internal class MessagePressFix :
     private val highlight = Highlight()
     private var jumps: JumpHighlight? = null
     private var replying: ReplyingHighlight? = null
+    private var mentions: MentionedRows? = null
     private var presses = false
 
-    override val fixOptions get() = listOf(PRESSES, JUMPS, REPLYING)
+    override val fixOptions get() = listOf(PRESSES, JUMPS, REPLYING, MENTIONS)
 
     private val selectableId by lazy { Utils.getResId("chat_list_adapter_item_selectable_background", "id") }
 
@@ -90,7 +92,8 @@ internal class MessagePressFix :
         presses = isOptionOn(PRESSES)
         if (isOptionOn(JUMPS)) jumps = JumpHighlight(patcher).also { it.start() }
         if (isOptionOn(REPLYING)) replying = ReplyingHighlight(patcher).also { it.start() }
-        if (!presses && replying == null) return
+        if (isOptionOn(MENTIONS)) mentions = MentionedRows()
+        if (!presses && replying == null && mentions == null) return
         patcher.patch(
             WidgetChatListAdapterItemMessage::class.java,
             "onConfigure",
@@ -110,6 +113,8 @@ internal class MessagePressFix :
         jumps = null
         replying?.stop()
         replying = null
+        mentions?.stop()
+        mentions = null
         handler.removeCallbacksAndMessages(null)
         watcher.reset()
         for (list in ArrayList(lists.keys)) {
@@ -121,6 +126,7 @@ internal class MessagePressFix :
 
     private fun watch(list: RecyclerView) {
         if (lists.put(list, true) != null) return
+        mentions?.watch(list)
         replying?.watch(list)
         if (!presses) return
         list.addOnItemTouchListener(watcher)
@@ -357,6 +363,12 @@ internal class MessagePressFix :
             "highlightReplying",
             "Message you're replying to",
             "The message you're replying to stays highlighted until you send the reply or cancel it.",
+            true,
+        )
+        val MENTIONS = FixOption(
+            "highlightMentions",
+            "Whole message when you're mentioned",
+            "The yellow highlight of a message that mentions you covers its server invites, stickers and gifts too.",
             true,
         )
 

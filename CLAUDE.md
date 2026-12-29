@@ -223,7 +223,7 @@ Close DMs, Pinned DMs and Pinned and favorite channels share `channellist/Channe
 
 ### Show your own typing
 
-(`owntyping/`, Other, id `OwnTyping`): Discord's server sends your own Typing Start back to you, and `StoreUserTyping.handleTypingStart` drops it. The fix puts you in that store's list instead, so the CustomTypingIndicator plugin, which reads the same list and event, shows your style without knowing about it. It goes by the event and never by the chat box, so it shows whether Silent typing works.
+(`owntyping/`, Other, id `OwnTyping`): Discord's server sends your own Typing Start back to you, and `StoreUserTyping.handleTypingStart` drops it. The fix puts you in that store's list instead, so the CustomTypingIndicator plugin, which reads the same list and event, shows your style without knowing about it. It goes by the event and never by the chat box, so it shows whether Silent typing works. In DMs and group DMs your own typing never showed that way (a user, December 2026), so there it goes by Discord accepting the app's `setUserTyping` request, which Silent typing stops too.
 
 ### Quick actions
 
@@ -453,6 +453,11 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\video-frames.ps1 -
 Don't write repo files from PowerShell 5.1 with `Set-Content`/`Out-File -Encoding utf8`: it adds a UTF-8 byte-order mark at the start of the file. Use the Edit/Write tools, or bash.
 
 WSA's WebView can get into a state where every `WebView` crashes Aliucord: a native SIGSEGV in ART's `Class::SetStatus` while `WebViewFactory.getProviderClass` loads the provider, before any plugin code runs (seen December 2026, `com.google.android.webview` 159; Discord's captcha screen and Fixes' Activities both crashed). Restarting WSA fixed it. When logcat shows that crash, ask the user to restart WSA instead of looking for a cause in the code.
+
+Aliucord sometimes crashes while it opens, often several times in a row until it gets in ([Aliucord/Aliucord#807](https://github.com/Aliucord/Aliucord/issues/807), open since October 2026, without a log). The user has it too and says most users do. It leaves no crash file or stack trace, since Aliucord's crash handler only sees Java exceptions. The cause was found in one user's Fixes logs (Android 8.1, December 2026, 21 crashes, up to 6 in a row); no log from another phone or of the issue's reporter has been seen yet.
+- It's a race in LSPlant, the library under Aliucord's hooks (Aliuhook 1.1.4 ships 6.4-aliucord.4). At startup LSPlant puts its own functions in front of some of Android's runtime (`Class::SetStatus`, `ClassLinker::FixupStaticTrampolines`, `ShouldUseInterpreterEntrypoint`), and only then saves the pointers to the original ones. A thread that loads a class in between calls a null pointer. That's nearly always one of Google's background threads, which start at the same moment.
+- LSPlant fixed it on October 5, 2026 ([e63893a](https://github.com/LSPosed/LSPlant/commit/e63893a481da37a7a51ce0583f13b9d2bedd22df), "Wait for initialization before running internal hooks"). Aliucord's fork doesn't have that yet. It needs a new LSPlant and Aliuhook from Aliucord, and users then have to install Aliucord again with the Manager, which puts these libraries in the APK. No plugin can fix it, Fixes included: it happens before plugins load.
+- To recognize it in a log shared from Fixes, search for `Fatal signal`: signal 11, `fault addr 0x0`, `pc 0`, on a thread like `ScionFrontendApi`, `Measurement Worker`, `firebase-installations` or `ProcessStablePhenotypeFlag` (logcat cuts the names short). When a log shows it on another phone, add its Android version here.
 
 adb comes from the SDK's `platform-tools`. If `adb connect` fails, WSA isn't running or its Developer mode is off: skip the install (see Rules), and don't try other ports or devices. To check the install, `& $adb -s 127.0.0.1:58526 shell ls -l /storage/emulated/0/Aliucord/plugins/` should list the zip with the new timestamp.
 

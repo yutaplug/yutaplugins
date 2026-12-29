@@ -102,6 +102,53 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         else -> true
     }
 
+    /** An info button in the header, left of the changelog button: says how Fixes is made. */
+    private fun addAboutButton() {
+        val menu = headerBar.menu
+        menu.findItem(ABOUT_ITEM)?.let { menu.removeItem(ABOUT_ITEM) }
+        val icon = Utils.getResId("ic_info_24dp", "drawable")
+        if (icon == 0) return
+        val item = menu.add(android.view.Menu.NONE, ABOUT_ITEM, android.view.Menu.NONE, "About")
+        item.setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_ALWAYS)
+        val context = linearLayout.context
+        item.icon = DrawableCompat.getDrawable(context, icon, ThemeUi.color(context, "colorInteractiveNormal", Color.LTGRAY))
+        item.setOnMenuItemClickListener {
+            hostActivity()?.let { showAbout(it.supportFragmentManager) }
+            true
+        }
+    }
+
+    private fun showAbout(manager: androidx.fragment.app.FragmentManager) {
+        val dialog = ConfirmDialog()
+        dialog.setTitle("Made with AI")
+            .setDescription(
+                "The code of Fixes was written with AI, but it relies heavily on work done by people:\n\n" +
+                    "• Discord 126.21's own code, decompiled. It shows how the app works and what has to be changed, " +
+                    "and most of what Fixes adds is built from the app's own layouts, icons and styles.\n\n" +
+                    "• The Discord docs, both the official ones and the unofficial ones at docs.discord.food, where " +
+                    "people write down how Discord's newer features work.\n\n" +
+                    "• Aliucord, the mod that makes plugins possible, and its source code.\n\n" +
+                    "• The people who use Fixes, whose bug reports, logs and suggestions decide a lot of what gets " +
+                    "fixed and added.\n\n" +
+                    "All options are written from scratch, also the ones that replace another plugin. No code is " +
+                    "copied from other plugins or mods. The only code from others in Fixes is two open source " +
+                    "libraries: BouncyCastle, for the encryption of calls, and Google's Brotli decoder, for a font.\n\n" +
+                    "The AI doesn't decide on its own what goes into Fixes: a person picks the features, tries them " +
+                    "out and releases the updates.\n\n" +
+                    "Mistakes can still happen. If something doesn't work, please report it, with the log from the " +
+                    "Logs tab if you can.",
+            )
+        dialog.show(manager, "FixesAbout")
+        try {
+            // Its buttons are there once it's shown. There's nothing to cancel.
+            manager.executePendingTransactions()
+            dialog.cancelButton.visibility = View.GONE
+            ReplacePluginsDialog.makeBodyScroll(dialog)
+        } catch (error: Throwable) {
+            com.aliucord.Logger("Fixes").error("Could not set up the About dialog", error)
+        }
+    }
+
     /**
      * A changelog button in the header, left of the filter button: the history icon of Aliucord's plugin cards,
      * opening the same changelog screen they do (Fixes' changelog, with a GitHub link at the bottom).
@@ -299,6 +346,7 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         pinned = pinnedArea(background)
         val savedFilter = plugin.settings.getInt(FILTER, SHOW_ALL)
         shown = if (!openedForOne && savedFilter >= 0 && savedFilter < FILTER_LABELS.size) savedFilter else SHOW_ALL
+        addAboutButton()
         addChangelogButton()
         addFilterButton()
 
@@ -834,5 +882,6 @@ class FixesSettings(private val plugin: Fixes) : SettingsPage() {
         /** The filter button's menu id; the page's menu has no other items with ids. */
         const val FILTER_ITEM = 0x46495854
         const val CHANGELOG_ITEM = 0x46495855
+        const val ABOUT_ITEM = 0x46495856
     }
 }

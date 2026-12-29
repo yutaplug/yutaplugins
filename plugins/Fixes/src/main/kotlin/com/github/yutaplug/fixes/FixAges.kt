@@ -257,6 +257,8 @@ internal object FixAges {
         listOf("ActivityCards", "QuickMessageActions"),
         // 1.2.53
         listOf("SmallScreenSearch", "ModernProfile", "FollowAnnouncements", "OwnTyping"),
+        // 1.2.54
+        listOf("ProfileCaptcha"),
     )
 
     private val places = HashMap<String, Int>().apply {

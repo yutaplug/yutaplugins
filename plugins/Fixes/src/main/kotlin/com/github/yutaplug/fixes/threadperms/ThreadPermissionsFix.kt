@@ -13,7 +13,8 @@ import com.github.yutaplug.fixes.Fix
  * features (`THREADS_ENABLED`, `NEW_THREAD_PERMISSIONS`) that Discord retired once threads reached everyone. Without
  * them it falls back to the old rules: creating a thread needed Send Messages in the channel, so read-only channels
  * had no Create button even with Create Threads, and sending in a thread used the channel's Send Messages instead of
- * Send Messages in Threads. Every one of those checks is answered "on", as Discord now treats every server.
+ * Send Messages in Threads. Every one of those checks is answered "on", as Discord now treats every server. New forum
+ * posts are in [NewPostPermission].
  */
 internal class ThreadPermissionsFix :
     Fix(
@@ -33,6 +34,7 @@ internal class ThreadPermissionsFix :
         patcher.patch(CreateThreadsFeatureFlag::class.java.getDeclaredMethod("isEnabled", Long::class.javaPrimitiveType), on)
         patcher.patch(CreateThreadsFeatureFlag::class.java.getDeclaredMethod("observeEnabled", Long::class.javaPrimitiveType), watchedOn)
         patcher.patch(ViewThreadsFeatureFlag::class.java.getDeclaredMethod("isEnabled"), on)
+        NewPostPermission.start(patcher)
     }
 
     override fun stop(context: Context) {}

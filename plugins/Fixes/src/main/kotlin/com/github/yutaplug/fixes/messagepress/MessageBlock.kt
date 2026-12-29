@@ -4,6 +4,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.view.View
 import androidx.recyclerview.widget.RecyclerView
+import com.discord.models.message.Message
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
@@ -33,14 +34,19 @@ internal object MessageBlock {
 
     /** Whether [row] is the message's: its own, or one that follows it in the list, which is newest first. */
     private fun isPart(adapter: WidgetChatListAdapter, list: RecyclerView, row: View, message: Long): Boolean {
-        var position = list.getChildAdapterPosition(row)
-        if (position < 0) return false
-        while (position < adapter.itemCount) {
-            val entry = adapter.getItem(position++)
-            if (entry is MessageEntry) return entry.message.id == message
-            if (!follows(entry.type)) return false
+        val position = list.getChildAdapterPosition(row)
+        return position >= 0 && messageAt(adapter, position)?.id == message
+    }
+
+    /** The message the row at [position] belongs to, or null for a row that isn't part of one. */
+    fun messageAt(adapter: WidgetChatListAdapter, position: Int): Message? {
+        var at = position
+        while (at < adapter.itemCount) {
+            val entry = adapter.getItem(at++)
+            if (entry is MessageEntry) return entry.message
+            if (!follows(entry.type)) return null
         }
-        return false
+        return null
     }
 
     /** The kinds of rows that go under a message's first one. */

@@ -29,4 +29,11 @@ class FileNamesTest {
         val once = FileNames.original("_.m4a", "\u51ac \u610f")
         assertEquals(once, FileNames.original(once, "\u51ac \u610f"))
     }
+
+    @Test
+    fun sendsTheNameAsItIs() {
+        assertEquals("09 - \u51ac\u610f \ud83c\udfb5.m4a", FileNames.toSend("09 - \u51ac\u610f \ud83c\udfb5.m4a"))
+        assertEquals("caf\u00e9.png", FileNames.toSend("caf\u00e9.png"))
+        assertEquals("a_b_.png", FileNames.toSend("a\nb\u0000.png"))
+    }
 }

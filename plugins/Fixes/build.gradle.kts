@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.53"
+version = "1.2.54"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,15 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.54
+        * New in Essential, Saving your profile: when Discord asks for a captcha to save your avatar, banner or bio, it's shown instead of the save failing
+        * Markdown: a # at the end of a heading is hidden, like in newer Discord
+        * Show your own typing: works in DMs and group DMs too
+        * Original file names: files you send keep their name too, instead of having ? for characters like Japanese ones
+        * Highlighting: the yellow highlight of a message that mentions you covers its server invites, stickers and gifts too
+        * Creating threads: you can create posts in forums where answering in posts isn't allowed
+        * Settings: an info button at the top says how Fixes is made
+
         # 1.2.53
         * New in Essential, Search button on small screens: Search is above a server's channels on narrow phones too, not in the side menu
         * New in Layout > Modern layout, Modern profiles: mutuals and badges under the name, the custom status in a bubble, and newer Discord's buttons and notes. Each has its own option
