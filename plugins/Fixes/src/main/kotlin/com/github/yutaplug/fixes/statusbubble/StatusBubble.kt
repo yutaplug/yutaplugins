@@ -26,7 +26,8 @@ import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.facebook.drawee.span.DraweeSpanStringBuilder
 import com.github.yutaplug.fixes.Fixes
 import com.github.yutaplug.fixes.ThemeUi
-import com.github.yutaplug.fixes.modernlayout.ThemeBackgrounds
+import com.github.yutaplug.fixes.modernlayout.CardColorsFix
+import com.github.yutaplug.fixes.modernlayout.CardPart
 import com.github.yutaplug.fixes.onboarding.PickRow
 
 /**
@@ -34,7 +35,8 @@ import com.github.yutaplug.fixes.onboarding.PickRow
  * the name. [behind] is the theme color of that header.
  */
 @SuppressLint("ViewConstructor")
-internal class StatusBubble private constructor(context: Context, behind: String) : SimpleDraweeSpanTextView(context, null) {
+internal class StatusBubble private constructor(context: Context, private val behind: String) :
+    SimpleDraweeSpanTextView(context, null) {
     private var hasStatus = false
 
     init {
@@ -52,6 +54,11 @@ internal class StatusBubble private constructor(context: Context, behind: String
         val ends = ThemeUi.dp(context, 9)
         setPaddingRelative(side, ThemeUi.dp(context, BubbleShape.DOTS) + ends, side, ends)
         useFont(Typeface.NORMAL)
+    }
+
+    /** After another color was picked for it. */
+    fun recolor() {
+        background = shape(context, behind)
     }
 
     /** Shows the status in [state], and false when there's none. */
@@ -170,7 +177,7 @@ internal class StatusBubble private constructor(context: Context, behind: String
             // A custom theme's background, or the header's color, a little lighter. Never see-through: half of the
             // bubble is on the banner.
             val under = ThemeUi.color(context, behind, 0xFF202225.toInt()) or (0xFF shl 24)
-            val fill = ThemeBackgrounds.on(context, behind) ?: ColorUtils.compositeColors(faint, under)
+            val fill = CardColorsFix.fill(CardPart.BUBBLE, context, behind) ?: ColorUtils.compositeColors(faint, under)
             return RippleDrawable(
                 ColorStateList.valueOf(0x33808080),
                 BubbleShape(density, rtl, fill, ColorUtils.compositeColors(faint, fill)),

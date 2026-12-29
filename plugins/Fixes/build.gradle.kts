@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.59"
+version = "1.2.60"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,11 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.60
+        **Layout:**
+        * New in Cards, Card colors: choose the color of cards, Modern channel list's search button, Modern chat box and the status bubble
+        * Modern channel list: collapsed categories no longer show a second arrow
+
         # 1.2.59
         **Essential:**
         * Voice and video calls: swiping down the call screen shows the app behind it instead of black

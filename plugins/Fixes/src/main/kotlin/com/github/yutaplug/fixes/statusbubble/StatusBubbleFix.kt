@@ -51,6 +51,11 @@ internal class StatusBubbleFix :
         headers.clear()
     }
 
+    /** After Card colors changed. */
+    fun recolor() {
+        for (header in ArrayList(headers)) StatusBubble.of(header)?.recolor()
+    }
+
     private fun show(header: UserProfileHeaderView, state: UserProfileHeaderViewModel.ViewState.Loaded) {
         val bubble = StatusBubble.of(header) ?: StatusBubble.addTo(header, "toolbarColor") ?: return
         if (headers.add(header)) bubble.editOnTap(logger)

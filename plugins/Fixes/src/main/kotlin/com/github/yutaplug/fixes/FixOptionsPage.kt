@@ -148,6 +148,7 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
     fun refreshValues() {
         for ((view, read) in values) view.text = read()
         for ((image, draw) in pictures) draw(image)
+        refreshPreview()
     }
 
     /** Discord's SelectDialog with [choice]'s entries; the pick is saved and shown at once. */

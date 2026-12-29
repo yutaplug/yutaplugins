@@ -123,7 +123,7 @@ internal class MessageMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
             view.background = ModernShapes.pressable(
                 context,
                 CardPiece(
-                    ThemeBackgrounds.onPage(context) ?: ModernColors.button(context),
+                    CardColorsFix.card(context) ?:ModernColors.button(context),
                     radius,
                     first = true,
                     last = true,

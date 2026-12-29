@@ -269,6 +269,8 @@ internal object FixAges {
         listOf("EmojiPanel", "StayConnected", "HideEditProfileButtons"),
         // 1.2.59
         listOf("NoReactions", "UsedEmojisFirst"),
+        // 1.2.60
+        listOf("CardColors"),
     )
 
     private val places = HashMap<String, Int>().apply {

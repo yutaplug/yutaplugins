@@ -526,6 +526,9 @@ internal class ModernListFix :
         val group = LinearLayout(context)
         group.gravity = Gravity.CENTER_VERTICAL
         group.isBaselineAligned = false
+        // Discord has just started turning a collapsed category's arrow. Android keeps drawing a removed view until its
+        // animation ends, which the row never hears about once the arrow is in the group: it showed a second arrow.
+        arrow.clearAnimation()
         row.removeView(arrow)
         // With the voice icon, when Fully collapse categories has added it already.
         val after = row.indexOfChild(name) + 1

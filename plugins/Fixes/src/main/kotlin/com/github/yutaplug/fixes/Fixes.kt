@@ -270,6 +270,7 @@ import com.github.yutaplug.fixes.onboarding.OnboardingFix
 import com.github.yutaplug.fixes.rulesicon.RulesIconFix
 import com.github.yutaplug.fixes.pickericons.PickerIconBarFix
 import com.github.yutaplug.fixes.replypreviews.ReplyPreviewFix
+import com.github.yutaplug.fixes.modernlayout.CardColorsFix
 import com.github.yutaplug.fixes.modernlayout.ModernChannelMenuFix
 import com.github.yutaplug.fixes.modernlayout.ModernChatBoxFix
 import com.github.yutaplug.fixes.modernlayout.ModernMessageMenuFix
@@ -593,13 +594,13 @@ class Fixes : Plugin() {
     )
 
     /** Settings on rounded cards: behind one "Cards" row on the Layout tab, with the parts of [modern] that are cards. */
-    private val cards: List<Fix> = listOf(settingsCards, discordCards)
+    private val cards: List<Fix> = listOf(CardColorsFix(), settingsCards, discordCards)
 
     /**
      * How the app looks: hidden buttons and other layouts. Off until turned on. Tablet layout starts first, as it always
-     * did before Floating profile bar, which uses the same row.
+     * did before Floating profile bar, which uses the same row. Card colors is before what it colors.
      */
-    private val layout: List<Fix> = listOf<Fix>(TabletLayoutFix()) + hiding + modern + cards + listOf(
+    private val layout: List<Fix> = listOf<Fix>(TabletLayoutFix()) + hiding + cards + modern + listOf(
         ReactionsSheetFix(),
         FixesShortcutFix(),
         ChangelogColorsFix(),
@@ -649,7 +650,10 @@ class Fixes : Plugin() {
         for (fix in layout) fix.category = Category.LAYOUT
         for (fix in hiding) fix.group = FixGroup.HIDE
         for (fix in modern) fix.group = FixGroup.MODERN
-        for (fix in cards) fix.group = FixGroup.CARDS
+        for (fix in cards) {
+            fix.group = FixGroup.CARDS
+            if (fix is CardColorsFix) fix.alsoInGroup = FixGroup.MODERN
+        }
         // Modern layout's that are cards too.
         for (fix in modern) {
             if (fix is ModernChatBoxFix || fix is ModernMessageMenuFix || fix is ModernChannelMenuFix || fix is ProfileBarFix) {

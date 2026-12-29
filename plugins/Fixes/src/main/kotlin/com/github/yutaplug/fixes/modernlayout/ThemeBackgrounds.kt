@@ -24,10 +24,7 @@ internal object ThemeBackgrounds {
     )
 
     /** What most cards are on: pages and sheets have either of these. */
-    private val pages = arrayOf("colorBackgroundPrimary", "colorBackgroundSecondary", "toolbarColor")
-
-    /** For something on a page or sheet. */
-    fun onPage(context: Context): Int? = on(context, *pages)
+    val pages = arrayOf("colorBackgroundPrimary", "colorBackgroundSecondary", "toolbarColor")
 
     /** The first background that can be told apart from all of [behind] (theme attributes), or null. */
     fun on(context: Context, vararg behind: String): Int? {
