@@ -68,6 +68,8 @@ class GifMediaTest {
         val external = "https://images-ext-1.discordapp.net/external/sig/https/example.com/cat"
         assertEquals("$external.gif?width=240&height=480", GifMedia.tileVersion("$external.gif?width=900&height=900", 0, 0))
         assertEquals("$external.webp?width=240&height=240&animated=true", GifMedia.tileVersion("$external.webp", 900, 900))
+        // A very tall one keeps its shape, as the proxy would crop it.
+        assertEquals("$external.gif?width=120&height=960", GifMedia.tileVersion("$external.gif", 300, 2400))
         val still = GifMedia.tileVersion("$external.mp4", 100, 100)
         assertEquals("$external.mp4?width=240&height=240&format=webp", still)
         assertFalse(GifMedia.needsStill(still))

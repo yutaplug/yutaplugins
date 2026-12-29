@@ -49,7 +49,8 @@ import java.util.WeakHashMap
  * Discord knows, if any.
  *
  * The color is a color filter, not a tint: Themes and Themer swap a tint's color (`ColorStateList.getColorForState`)
- * when a theme changes one of Discord's colors with the same value, which they don't do to Discord's own dots.
+ * when a theme changes one of Discord's colors with the same value, which they don't do to Discord's own dots. Some
+ * people want the theme's colors and some don't, so that's an option ([StatusColors]).
  */
 internal class DeviceStatusFix :
     Fix(
@@ -72,6 +73,13 @@ internal class DeviceStatusFix :
     private fun nameOption(key: String, title: String) =
         FixOption(key, title, "Shows an icon for each device they're on.", false)
 
+    private val themeColors = FixOption(
+        "deviceStatusThemeColors",
+        "Your theme's colors",
+        "The icons, and the rings below, use your theme's green, yellow and red. Works with Themes and Themer.",
+        false,
+    )
+
     private val ringMembers = ringOption("statusRingMembers", "In the member list", "Rings around avatars")
     private val ringDms = ringOption("statusRingDms", "In DMs")
     private val ringFriends = ringOption("statusRingFriends", "In the friends list")
@@ -90,7 +98,7 @@ internal class DeviceStatusFix :
 
     override val fixOptions
         get() = listOf(
-            onDot, inMembers, inDms, inFriends, onProfiles,
+            onDot, inMembers, inDms, inFriends, onProfiles, themeColors,
             ringMembers, ringDms, ringFriends, ringChat, ringProfiles, ringSettings, ringTab,
         )
 
@@ -141,6 +149,7 @@ internal class DeviceStatusFix :
 
     override fun start(context: Context) {
         icons = DeviceIcons(resources)
+        StatusColors.fromTheme = isOptionOn(themeColors)
         consoles.start(patcher)
         readThickness()
         if (isOptionOn(onDot)) {
@@ -345,7 +354,7 @@ internal class DeviceStatusFix :
             }
             return
         }
-        view.colorFilter = DeviceIcons.colorOf(shown)
+        view.colorFilter = StatusColors.filterOf(StatusColors.of(shown))
         colored[view] = true
         // Discord's background behind the icon: a circle for round icons, a rounded square like its phone's.
         view.m = kind == Devices.BROWSER || kind == Devices.XBOX

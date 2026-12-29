@@ -13,6 +13,7 @@ import com.google.android.material.textfield.TextInputLayout
 import com.aliucord.Utils
 import com.discord.stores.StoreStream
 import com.discord.views.user.UserAvatarPresenceView
+import com.github.yutaplug.fixes.modernprofile.EditButtons
 import java.util.WeakHashMap
 
 /**
@@ -130,6 +131,7 @@ internal class SheetLooks(private val fix: ProfileStylesFix) {
         val colors = container.getTag(COLORS_TAG) as? IntArray ?: return
         val content = container.findViewById<ViewGroup>(Utils.getResId("user_sheet_content", "id")) ?: return
         clearSections(content, colors[2], 0)
+        EditButtons.blendIn(container, colors[2])
     }
 
     private fun clearSections(group: ViewGroup, section: Int, depth: Int) {
@@ -191,17 +193,28 @@ internal class SheetLooks(private val fix: ProfileStylesFix) {
         return null
     }
 
-    private companion object {
-        val FRAME_ID = View.generateViewId()
-        val EFFECT_ID = View.generateViewId()
-        val COLORS_TAG get() = TagKeys.sheetColors
+    companion object {
+        private val FRAME_ID = View.generateViewId()
+        private val EFFECT_ID = View.generateViewId()
+        private val COLORS_TAG get() = TagKeys.sheetColors
+
+        /** The color of the cards on the profile [view] is in, or null when it isn't in its own colors (yet). */
+        fun cardColorAround(view: View): Int? {
+            var at: View? = view
+            var depth = 0
+            while (at != null && depth++ < 8) {
+                (at.getTag(COLORS_TAG) as? IntArray)?.let { return it[2] }
+                at = at.parent as? View
+            }
+            return null
+        }
 
         /** How far the colors are dimmed toward the theme's background, as Discord's client does (60%). */
-        const val VEIL = 0.6f
+        private const val VEIL = 0.6f
 
         /** Sections over the profile colors: a light veil in the light theme, a dark one otherwise. */
-        const val LIGHT_SECTION = 0x66FFFFFF
-        const val DARK_SECTION = 0x33000000
-        const val MAX_DEPTH = 4
+        private const val LIGHT_SECTION = 0x66FFFFFF
+        private const val DARK_SECTION = 0x33000000
+        private const val MAX_DEPTH = 4
     }
 }

@@ -126,9 +126,16 @@ internal object GifMedia {
             if (param.isEmpty() || param.substringBefore('=').lowercase(Locale.ROOT) in PROXY_PARAMS) continue
             out.append(param).append('&')
         }
-        val tall = if (width > 0 && height > 0) (TILE_WIDTH.toLong() * height / width).toInt() else TILE_MAX_HEIGHT
-        out.append("width=").append(TILE_WIDTH)
-        out.append("&height=").append(Math.max(1, Math.min(tall, TILE_MAX_HEIGHT)))
+        var wide = TILE_WIDTH
+        var tall = if (width > 0 && height > 0) (TILE_WIDTH.toLong() * height / width).toInt() else TILE_MAX_HEIGHT
+        if (tall > TILE_MAX_HEIGHT) {
+            // The proxy crops to the size it's asked for. So a very tall one keeps its shape, with as many pixels.
+            val shape = height.toDouble() / width
+            wide = Math.sqrt(TILE_WIDTH * TILE_MAX_HEIGHT / shape).toInt()
+            tall = (wide * shape).toInt()
+        }
+        out.append("width=").append(Math.max(1, wide))
+        out.append("&height=").append(Math.max(1, tall))
         if (still) {
             out.append("&format=webp")
         } else if (pathOf(link).endsWith(".webp")) {

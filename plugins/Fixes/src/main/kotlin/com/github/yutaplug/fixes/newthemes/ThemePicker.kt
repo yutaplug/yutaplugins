@@ -106,10 +106,10 @@ internal class ThemePicker(
                 addView(row)
             },
         )
-        val (edit, value) = FixOptionsPage.makeValueRow(context, "Custom gradient") { editOwn() }
+        val about = "Make your own theme from up to ${OwnGradient.MAX_COLORS} colors."
+        val (edit, value) = FixOptionsPage.makeValueRow(context, "Custom gradient", about) { editOwn() }
         value.text = if (own == null) "Create" else "Edit"
         column.addView(edit)
-        column.addView(FixOptionsPage.makeSubtext(context, "Make your own theme from up to ${OwnGradient.MAX_COLORS} colors."))
         mark()
         return column
     }

@@ -151,8 +151,9 @@ internal class CollapsedCategoriesFix :
 
     /** A 14dp voice icon after the category's name, in the name's color. */
     private fun addIcon(row: View): ImageView? {
-        val layout = row as? LinearLayout ?: return null
-        val name = layout.findViewById<TextView>(Utils.getResId("channels_item_category_name", "id")) ?: return null
+        val name = row.findViewById<TextView>(Utils.getResId("channels_item_category_name", "id")) ?: return null
+        // The row itself, or the group Modern channel list puts the name in.
+        val layout = name.parent as? LinearLayout ?: return null
         val drawable = Utils.getResId("ic_channel_voice", "drawable").takeIf { it != 0 } ?: return null
         val context = row.context
         val icon = ImageView(context).apply {

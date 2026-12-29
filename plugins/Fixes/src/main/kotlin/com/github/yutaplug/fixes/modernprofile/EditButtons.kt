@@ -1,5 +1,6 @@
 package com.github.yutaplug.fixes.modernprofile
 
+import android.animation.StateListAnimator
 import android.content.res.ColorStateList
 import android.content.res.Resources
 import android.graphics.Color
@@ -7,24 +8,22 @@ import android.graphics.drawable.Drawable
 import android.view.View
 import android.view.ViewGroup
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.modernlayout.ModernColors
 import com.github.yutaplug.fixes.onboarding.PickRow
+import com.github.yutaplug.fixes.profilestyles.SheetLooks
 import com.google.android.flexbox.FlexboxLayout
 import com.google.android.material.button.MaterialButton
 
 /**
- * Newer Discord's look for the two edit buttons on your own profile: blurple, with a pencil, and one above the other.
- * They stay Discord's own buttons, which only shows the second one in a server.
+ * Newer Discord's look for the two edit buttons on your own profile: with a pencil, and one above the other. They're
+ * blurple (or a custom theme's color for it), and like the profile's cards when it has colors of its own (Profile
+ * effects). They stay Discord's own buttons, which only shows the second one in a server.
  */
 internal class EditButtons(private val resources: Resources?) {
     /** Each button's id, with Discord's old name for it and the newer one. */
     private class Kind(id: String, val oldName: String, val newName: String) {
         val id by lazy { ThemeUi.resourceId(id, "id") }
     }
-
-    private val kinds = listOf(
-        Kind("user_sheet_profile_edit_button", "Edit Default Profile", "Edit Main Profile"),
-        Kind("user_sheet_profile_identity_button", "Edit Server Profile", "Edit Per-server Profile"),
-    )
 
     /** How a button was, to undo it. Kept as its tag. */
     private class Before(button: MaterialButton) {
@@ -39,8 +38,12 @@ internal class EditButtons(private val resources: Resources?) {
         private val iconPadding = button.iconPadding
         private val iconSize = button.iconSize
         private val height = button.minHeight
+        private val elevation = button.elevation
+        private val pressing: StateListAnimator? = button.stateListAnimator
 
         fun restore(button: MaterialButton) {
+            button.elevation = elevation
+            button.stateListAnimator = pressing
             button.text = text
             button.layoutParams = params
             button.backgroundTintList = fill
@@ -65,6 +68,7 @@ internal class EditButtons(private val resources: Resources?) {
             button.tag = Before(button)
             makeOver(button, kind, place > 0)
         }
+        SheetLooks.cardColorAround(row)?.let { blendIn(row, it) }
     }
 
     fun undo(row: FlexboxLayout) {
@@ -81,7 +85,7 @@ internal class EditButtons(private val resources: Resources?) {
         // In other languages Discord's own translation stays.
         if (button.text.toString() == kind.oldName) button.text = kind.newName
         val white = ColorStateList.valueOf(Color.WHITE)
-        button.backgroundTintList = ColorStateList.valueOf(BLURPLE)
+        button.backgroundTintList = ColorStateList.valueOf(ThemeUi.color(context, "color_brand", BLURPLE))
         button.setTextColor(white)
         button.cornerRadius = ThemeUi.dp(context, 8)
         button.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
@@ -98,12 +102,35 @@ internal class EditButtons(private val resources: Resources?) {
         )
     }
 
-    private companion object {
-        /** Flexbox's own values. */
-        const val ROW = 0
-        const val COLUMN = 2
+    companion object {
+        private val kinds = listOf(
+            Kind("user_sheet_profile_edit_button", "Edit Default Profile", "Edit Main Profile"),
+            Kind("user_sheet_profile_identity_button", "Edit Server Profile", "Edit Per-server Profile"),
+        )
 
-        /** Discord's, the same in every theme. */
-        const val BLURPLE = 0xFF5865F2.toInt()
+        /** Flexbox's own values. */
+        private const val ROW = 0
+        private const val COLUMN = 2
+
+        private const val BLURPLE = 0xFF5865F2.toInt()
+
+        /**
+         * Fills the buttons in [parent] with [card], the color of the cards on a profile with its own colors. Those
+         * colors can arrive before or after the buttons are made over, so both call this. Buttons with Discord's own
+         * look are left alone.
+         */
+        fun blendIn(parent: View, card: Int) {
+            for (kind in kinds) {
+                val button = parent.findViewById<MaterialButton>(kind.id) ?: continue
+                if (button.tag !is Before || button.backgroundTintList?.defaultColor == card) continue
+                val text = ColorStateList.valueOf(ModernColors.strong(button.context))
+                button.backgroundTintList = ColorStateList.valueOf(card)
+                button.setTextColor(text)
+                button.iconTint = text
+                // The shadow would show through.
+                button.stateListAnimator = null
+                button.elevation = 0f
+            }
+        }
     }
 }

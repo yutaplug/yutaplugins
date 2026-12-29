@@ -21,6 +21,7 @@ import com.discord.widgets.home.WidgetHome
 import com.discord.widgets.home.WidgetHomeHeaderManager
 import com.discord.widgets.home.WidgetHomeModel
 import com.discord.widgets.tabs.NavigationTab
+import com.discord.widgets.tabs.OnTabSelectedListener
 import com.discord.widgets.tabs.TabsHostBottomNavigationView
 import com.discord.widgets.tabs.TabsHostViewModel
 import com.discord.widgets.tabs.WidgetTabsHost
@@ -40,8 +41,9 @@ internal class TabletLayoutFix :
     Fix(
         "TabletLayout",
         "Tablet layout",
-        "On tablets and in big windows, the channel list stays open next to the chat, with your profile, friends, " +
-            "mentions and settings below it. The members button shows or hides the member list on the other side.",
+        "On tablets held sideways and in big, wide windows, the channel list stays open next to the chat, with your " +
+            "profile, friends, mentions and settings below it. The members button shows or hides the member list on the " +
+            "other side.",
     ) {
     private val barId by lazy { Utils.getResId("widget_tabs_host_bottom_navigation_view", "id") }
     private val homeId by lazy { Utils.getResId("widget_tabs_host_home", "id") }
@@ -68,7 +70,7 @@ internal class TabletLayoutFix :
             WidgetHome::class.java.getDeclaredMethod("onViewBound", View::class.java),
             Hook { call ->
                 try {
-                    setUp(call.args[0] as View)
+                    if (setUp(call.args[0] as View)) redrawTabs(call.thisObject as WidgetHome)
                 } catch (e: Throwable) {
                     logger.error("Couldn't set up the tablet layout", e)
                 }
@@ -122,6 +124,16 @@ internal class TabletLayoutFix :
         }
     }
 
+    /**
+     * When Android makes the screen again, like after resizing the window, Discord draws the tabs from what it still
+     * knows before the home screen has its view. They were hidden then, until something about them changed.
+     */
+    private fun redrawTabs(home: WidgetHome) {
+        val host = home.parentFragment as? WidgetTabsHost ?: return
+        if (host.view == null) return
+        updateTabs.invoke(host, lastTabs.get(host) ?: return)
+    }
+
     private fun patchPanels() {
         // Every way of opening and closing a list ends here, but for swiping and for a locked channel list.
         patcher.patch(
@@ -138,10 +150,19 @@ internal class TabletLayoutFix :
                 when (call.args[0] as Float) {
                     listOpenAt.getFloat(panels) -> goingBackFrom?.activity?.moveTaskToBack(true)
                     membersOpenAt.getFloat(panels) -> docked.toggleMembers()?.let { settings.setBool(MEMBERS, it) }
-                    else -> showChat(docked)
+                    // Discord closes the lists when a channel is opened, which can be from next to another tab here.
+                    else -> OpenTab.open(NavigationTab.HOME)
                 }
             },
         )
+        // When Android makes the screen again, Discord opens the lists that were open before, like upright. Here that was
+        // taken for a tap on the members button, and closing them right after for going back to the chat.
+        for (name in arrayOf("handleStartPanelState", "handleEndPanelState")) {
+            patcher.patch(
+                type.getDeclaredMethod(name, PanelState::class.java),
+                PreHook { call -> if (DockedPanels.of(call.thisObject as View) != null) call.result = null },
+            )
+        }
         patcher.patch(
             type.getDeclaredMethod("setStartPanelLockState", OverlappingPanelsLayout.LockState::class.java),
             PreHook { call -> if (DockedPanels.of(call.thisObject as View) != null) call.result = null },
@@ -171,12 +192,7 @@ internal class TabletLayoutFix :
             object : XC_MethodHook() {
                 override fun beforeHookedMethod(call: MethodHookParam) {
                     val home = call.thisObject as WidgetHome
-                    val docked = DockedPanels.inside(home.view) ?: return
-                    if (docked.uncoverList()) {
-                        call.result = null
-                        return
-                    }
-                    goingBackFrom = home
+                    if (DockedPanels.inside(home.view) != null) goingBackFrom = home
                 }
 
                 override fun afterHookedMethod(call: MethodHookParam) {
@@ -184,12 +200,6 @@ internal class TabletLayoutFix :
                 }
             },
         )
-    }
-
-    /** Discord closes the lists when a channel is opened, which can be from next to another tab here. */
-    private fun showChat(docked: DockedPanels) {
-        docked.uncoverList()
-        OpenTab.open(NavigationTab.HOME)
     }
 
     private fun patchTabs() {
@@ -222,6 +232,19 @@ internal class TabletLayoutFix :
                 }
             },
         )
+        // Each tab's page does this once its view is made, and Discord then hides every page but the open one. When the
+        // screen was made again on another tab, that hid the home screen, and the lists with it, after it was placed.
+        patcher.patch(
+            WidgetTabsHost::class.java.getDeclaredMethod(
+                "registerTabSelectionListener",
+                NavigationTab::class.java,
+                OnTabSelectedListener::class.java,
+            ),
+            Hook { call ->
+                val root = (call.thisObject as WidgetTabsHost).view ?: return@Hook
+                if (DockedPanels.inside(root) != null) root.findViewById<View>(homeId)?.visibility = View.VISIBLE
+            },
+        )
         // Only the You tab and profiles have this picture. It gets each change of your name and status.
         patcher.patch(
             UserAvatarPresenceView::class.java.getDeclaredMethod("a", UserAvatarPresenceView.a::class.java),
@@ -240,7 +263,8 @@ internal class TabletLayoutFix :
             bar.layoutParams = params
         }
         bar.translationX = 0f
-        if (ProfileBar.of(bar) == null) (UserArea.of(bar) ?: UserArea.make(bar))?.update(open)
+        val floating = ProfileBar.of(bar)
+        if (floating != null) floating.fitUnder(docked.barWidth) else (UserArea.of(bar) ?: UserArea.make(bar))?.update(open)
 
         // The home screen stays, as the lists are in it, and the other pages go over its chat.
         val atHome = open == NavigationTab.HOME
@@ -300,12 +324,14 @@ internal class TabletLayoutFix :
                 call.result = Math.min(call.result as Int, DockedPanels.chatWidth(resources) - around)
             },
         )
-        // The member list's buttons only follow changes, like muting, while Discord thinks the list is open.
-        patcher.patch(
-            Class.forName("com.discord.widgets.channels.WidgetChannelSidebarActionsViewModel\$Companion\$observeStoreState\$1")
-                .getDeclaredMethod("call", PanelState::class.java),
-            PreHook { call -> if (DockedPanels.isDocked) call.args[0] = PanelState.c.a },
-        )
+        PickerColumns.patch(patcher)
+        // The untyped one, which Rx calls: Android can inline the typed one into it.
+        for (reader in MemberPanel.READERS) {
+            patcher.patch(
+                Class.forName(reader).getDeclaredMethod("call", Any::class.java),
+                PreHook { call -> if (MemberPanel.isShown) call.args[0] = PanelState.c.a },
+            )
+        }
     }
 
     private companion object {

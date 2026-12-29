@@ -40,6 +40,7 @@ internal class VoiceFix :
     private var soundboard: Soundboard? = null
     private var screenShare: ScreenShareQuality? = null
     private var callSwipe: CallSwipe? = null
+    private var swipeDown: SwipeDownToClose? = null
     private var pinchZoom: PinchZoom? = null
     private var wholeCamera: WholeCamera? = null
     private var floatingCamera: FloatingCamera? = null
@@ -54,6 +55,7 @@ internal class VoiceFix :
             CameraQuestion.ASK,
             MuteSync.SYNC,
             CallSwipe.OPEN,
+            SwipeDownToClose.CLOSE,
             WholeCamera.FILL,
             FloatingCamera.SHOW,
             FloatingCamera.OVER_APPS,
@@ -200,7 +202,9 @@ internal class VoiceFix :
         val inCalls = listOf(WholeCamera.FILL, FloatingCamera.SHOW)
         CallMenuSwitches(patcher, settings, inCalls, ::onOptionChanged).start()
         VoicePageOptions(patcher, settings, ::onOptionChanged, ::onChoiceChanged).start()
-        pinchZoom = PinchZoom(patcher).also { it.start() }
+        val zoom = PinchZoom(patcher).also { it.start() }
+        pinchZoom = zoom
+        swipeDown = SwipeDownToClose(patcher, settings, zoom::isZoomed).also { it.start() }
         muteSync = MuteSync(patcher, logger, settings).also { it.start() }
         callSwipe = CallSwipe(patcher, settings).also { it.start() }
     }
@@ -219,6 +223,8 @@ internal class VoiceFix :
         watching = null
         callSwipe?.stop()
         callSwipe = null
+        swipeDown?.stop()
+        swipeDown = null
         pinchZoom?.stop()
         pinchZoom = null
         wholeCamera?.stop()

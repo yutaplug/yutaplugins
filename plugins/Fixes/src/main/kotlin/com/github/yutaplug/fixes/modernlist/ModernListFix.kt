@@ -2,11 +2,12 @@ package com.github.yutaplug.fixes.modernlist
 
 import android.content.Context
 import android.graphics.drawable.Drawable
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.Space
 import android.widget.TextView
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
@@ -162,6 +163,7 @@ internal class ModernListFix :
     private val listId by lazy { Utils.getResId("channels_list", "id") }
     private val categoryNameId by lazy { Utils.getResId("channels_item_category_name", "id") }
     private val categoryArrowId by lazy { Utils.getResId("channels_item_category_arrow", "id") }
+    private val categoryAddId by lazy { Utils.getResId("channels_item_category_add", "id") }
     private val semiboldId by lazy { Utils.getResId("font_primary_semibold", "attr") }
     private val eventsLabelId by lazy { Utils.getResId("channels_list_item_guild_scheduled_event_label", "id") }
     private val eventsCountId by lazy { Utils.getResId("channels_list_item_guild_scheduled_event_count", "id") }
@@ -507,25 +509,46 @@ internal class ModernListFix :
     private fun restyleCategory(view: View) {
         val row = view as? LinearLayout ?: return
         val name = row.findViewById<TextView>(categoryNameId) ?: return
+        if (name.parent !== row) return
         val params = name.layoutParams as? LinearLayout.LayoutParams ?: return
-        if (params.weight == 0f) return
         val arrow = row.findViewById<ImageView>(categoryArrowId) ?: return
         val context = row.context
-        row.removeView(arrow)
         params.width = ViewGroup.LayoutParams.WRAP_CONTENT
-        params.weight = 0f
+        // In a group that's only as wide as what's in it, this doesn't stretch the name: it just makes the name what
+        // gets shorter when there's no room for everything.
+        params.weight = 1f
         params.marginStart = ThemeUi.dp(context, 16)
         params.marginEnd = ThemeUi.dp(context, 4)
-        name.layoutParams = params
-        // Leaves room for the server list beside it, the arrow, the voice icon and the add button.
-        // The two lists are at most 360dp wide together.
-        val lists = Math.min(context.resources.displayMetrics.widthPixels, ThemeUi.dp(context, 360))
-        name.maxWidth = lists - ThemeUi.dp(context, 230)
         name.isAllCaps = false
         name.textSize = 14f
         name.typeface = FontUtils.INSTANCE.getThemedFont(context, semiboldId)
-        row.addView(arrow, row.indexOfChild(name) + 1)
-        row.addView(Space(context), row.indexOfChild(arrow) + 1, LinearLayout.LayoutParams(0, 1, 1f))
+
+        val group = LinearLayout(context)
+        group.gravity = Gravity.CENTER_VERTICAL
+        group.isBaselineAligned = false
+        row.removeView(arrow)
+        // With the voice icon, when Fully collapse categories has added it already.
+        val after = row.indexOfChild(name) + 1
+        val icon = row.getChildAt(after)?.takeIf { it.id != categoryAddId }
+        row.removeView(name)
+        group.addView(name, params)
+        if (icon != null) {
+            row.removeView(icon)
+            group.addView(icon)
+        }
+        group.addView(arrow)
+        val room = FrameLayout(context)
+        room.addView(
+            group,
+            FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.START or Gravity.CENTER_VERTICAL,
+            ),
+        )
+        val place = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        place.marginEnd = ThemeUi.dp(context, 8)
+        row.addView(room, 0, place)
     }
 
     companion object {

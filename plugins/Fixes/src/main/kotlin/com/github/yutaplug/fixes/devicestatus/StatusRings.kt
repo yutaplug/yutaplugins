@@ -130,12 +130,6 @@ internal class StatusRings {
     }
 
     companion object {
-        // The colors of 126.21's own status icons.
-        private const val ONLINE = 0xFF3BA55C.toInt()
-        private const val IDLE = 0xFFFAA61A.toInt()
-        private const val DND = 0xFFED4245.toInt()
-        private const val STREAMING = 0xFF593695.toInt()
-
         private val presences by lazy {
             StoreUserPresence::class.java.methods.first { it.name == "getPresences" && it.returnType == Map::class.java }
         }
@@ -147,12 +141,8 @@ internal class StatusRings {
         private fun colorOf(presence: Presence?): Int {
             val status = Devices.codeOf(presence?.status)
             if (presence == null || status == Devices.NONE) return 0
-            if (PresenceUtils.INSTANCE.getStreamingActivity(presence) != null) return STREAMING
-            return when (status) {
-                Devices.IDLE -> IDLE
-                Devices.DND -> DND
-                else -> ONLINE
-            }
+            val streams = PresenceUtils.INSTANCE.getStreamingActivity(presence) != null
+            return if (streams) StatusColors.streaming else StatusColors.of(status)
         }
     }
 }

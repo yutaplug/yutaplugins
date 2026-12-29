@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.57"
+version = "1.2.58"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,30 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.58
+        **Essential:**
+        * Tablet layout: the member list loads, and shows the open channel's name and topic above it
+        * Tablet layout: the channel list and your profile below it no longer go missing after resizing the window
+        * Tablet layout: in portrait, the app has its normal layout, and turning the screen keeps the member list as you left it
+        * Tablet layout: opening the member list never covers the channel list, also in smaller windows
+        * Tablet layout: emojis, stickers and GIFs in the chat box's picker no longer overlap
+        * Joining servers with rules: the chat box no longer turns into "You must complete a few more steps" while the app starts
+        * Voice and video calls: swipe down to close the call screen, which you can turn off in its options
+        * GitHub updater: also checks every 12 hours without a restart, or as often as you pick under "Check again" in the Updater
+        **Backports:**
+        * Synced favorites and recents: tall favorite GIFs are shown whole, and GIFs no longer move around or lag while scrolling past them
+        **Other:**
+        * Device status: icons next to names no longer change color while scrolling
+        * Device status: new option for your theme's colors
+        * New, Stay connected in the background: Discord stays connected for 30 minutes, 2 hours or always after you leave it. Experimental
+        **Layout:**
+        * New, Emoji panel size: change the height of the emoji, GIF and sticker panel, and how many emojis are in a row
+        * New in Hide elements, Hide edit profile buttons: hides the buttons to edit your main and per-server profile on your own profile
+        * Modern profiles: the edit buttons follow your profile's colors, or your custom theme's accent color
+        * Modern channel list: category names are only cut off when their row has no more room
+        **Fixes:**
+        * Descriptions of options that open a list or a page are inside their row, right under the title
+
         # 1.2.57
         **Essential:**
         * New, Tablet layout: on tablets and in big windows, the channel list stays open next to the chat, with your profile below it

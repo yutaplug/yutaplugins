@@ -111,7 +111,7 @@ internal class VoiceSheet(
     /** The Quality option: a row that opens Discord's list of its choices. */
     private fun quality(context: Context) {
         val choice = fix.qualityChoice
-        val (row, value) = FixOptionsPage.makeValueRow(context, choice.title) { shown ->
+        val (row, value) = FixOptionsPage.makeValueRow(context, choice.title, choice.description) { shown ->
             val dialog = SelectDialog()
             dialog.title = choice.title
             dialog.items = choice.choices.map { it.first }.toTypedArray()
@@ -123,7 +123,6 @@ internal class VoiceSheet(
         }
         value.text = choice.labelOf(fix.choiceOf(choice))
         addView(row)
-        addView(FixOptionsPage.makeSubtext(context, choice.description))
     }
 
     /** Discord's switch row for one of the fix's options, saved as soon as it's flipped. */

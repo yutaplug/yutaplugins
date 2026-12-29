@@ -19,7 +19,8 @@ import java.util.WeakHashMap
 
 @AliucordPlugin
 class Shop : Plugin() {
-    private val rows = WeakHashMap<WidgetSettings, View>()
+    /** The rows by themselves: a row holds its settings page, so as that page's value it kept every old screen alive. */
+    private val rows = Collections.newSetFromMap(WeakHashMap<View, Boolean>())
     private val pages = Collections.newSetFromMap(WeakHashMap<ShopPage, Boolean>())
 
     override fun start(context: Context) {
@@ -72,15 +73,15 @@ class Shop : Plugin() {
         TextViewCompat.setCompoundDrawableTintList(row, settingsTint)
         row.setOnClickListener { if (settings.isAdded) ShopPage.openPage?.invoke(row.context, ShopPage()) }
         parent.addView(row, parent.indexOfChild(anchor) + 1)
-        rows[settings] = row
+        rows.add(row)
     }
 
     override fun stop(context: Context) {
         patcher.unpatchAll()
         ShopPage.openPage = null
-        rows.values.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        for (row in ArrayList(rows)) (row?.parent as? ViewGroup)?.removeView(row)
         rows.clear()
-        pages.toList().forEach { it.close() }
+        for (page in ArrayList(pages)) page?.close()
         pages.clear()
     }
 

@@ -52,6 +52,7 @@ internal class VoicePageOptions(
         video.addView(choice(page, video, ScreenShareQuality.FRAME_RATE))
         if (ScreenShareQuality.CAN_SHARE_AUDIO) video.addView(switch(video, ScreenShareQuality.AUDIO))
         video.addView(switch(video, CallSwipe.OPEN))
+        video.addView(switch(video, SwipeDownToClose.CLOSE))
         video.addView(switch(video, FloatingCamera.SHOW))
         video.addView(switch(video, FloatingCamera.OVER_APPS))
     }

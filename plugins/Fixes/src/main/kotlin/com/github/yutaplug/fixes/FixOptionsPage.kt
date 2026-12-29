@@ -71,10 +71,9 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         for (choice in fix.fixChoices) {
             choice.header?.let { header(it) }
             onCard { place ->
-                val value = valueRow(place, choice.title) { shown -> pick(choice, shown) }
+                val value = valueRow(place, choice.title, choice.description) { shown -> pick(choice, shown) }
                 value.text = choice.labelOf(fix.choiceOf(choice))
                 values.add(Pair(value) { choice.labelOf(fix.choiceOf(choice)) })
-                subtext(place, choice.description)
             }
         }
 
@@ -85,12 +84,11 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
     private fun onCard(fill: (LinearLayout) -> Unit) = plugin.settingsCards.card(linearLayout, fill)
 
     private fun addAction(place: LinearLayout, action: FixAction) {
-        val value = valueRow(place, action.title) { action.run(linearLayout.context) }
+        val value = valueRow(place, action.title, action.description) { action.run(linearLayout.context) }
         val shows = action.shows
         value.text = shows?.invoke() ?: ""
         if (shows != null) values.add(Pair(value, shows))
         action.picture?.let { addPicture(value, it) }
-        subtext(place, action.description)
     }
 
     /** Puts a picture before the arrow of [value]'s row: the label takes the free space instead of the value. */
@@ -171,16 +169,14 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
         }.show(manager, "FixesChoice")
     }
 
-    private fun valueRow(place: LinearLayout, title: String, onClick: (TextView) -> Unit): TextView {
-        val (row, value) = makeValueRow(linearLayout.context, title, onClick)
+    private fun valueRow(place: LinearLayout, title: String, description: String, onClick: (TextView) -> Unit): TextView {
+        val (row, value) = makeValueRow(linearLayout.context, title, description, onClick)
         place.addView(row)
         return value
     }
 
     private fun header(title: String) =
         addView(TextView(linearLayout.context, null, 0, R.i.UiKit_Settings_Item_Header).apply { text = title })
-
-    private fun subtext(place: LinearLayout, text: String) = place.addView(makeSubtext(linearLayout.context, text))
 
     companion object {
         /** Discord's switch row for [option], greyed out and off while it does nothing ([Fix.blockedReason]). */
@@ -194,18 +190,48 @@ internal class FixOptionsPage(private val plugin: Fixes, private val fix: Fix) :
             return row
         }
 
-        /** A row from Discord's Account settings: [title] on the left, a value (returned too) and an arrow on the right. */
-        fun makeValueRow(context: Context, title: String, onClick: (TextView) -> Unit): Pair<View, TextView> {
+        /**
+         * A row from Discord's Account settings: [title] on the left, a value (returned too) and an arrow on the right.
+         * With a [description] it's under the title in the same row, like a switch's, so it's tapped with it.
+         */
+        fun makeValueRow(
+            context: Context,
+            title: String,
+            description: CharSequence? = null,
+            onClick: (TextView) -> Unit,
+        ): Pair<View, TextView> {
             val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), null)
             val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
             (row.parent as ViewGroup).removeView(row)
-            row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
+            val label = row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id"))
+            label.text = title
             val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
-            row.setOnClickListener { onClick(value) }
-            return row to value
+            val whole = if (description.isNullOrEmpty()) row else describe(row, label, value, description)
+            whole.setOnClickListener { onClick(value) }
+            return whole to value
         }
 
-        /** A description under such a row. */
+        /** Puts [row] and its description in one row, which lights up as a whole. */
+        private fun describe(row: ViewGroup, label: TextView, value: TextView, description: CharSequence): View {
+            val context = row.context
+            val whole = LinearLayout(context)
+            whole.orientation = LinearLayout.VERTICAL
+            whole.layoutParams = LinearLayout.LayoutParams(-1, -2)
+            whole.background = row.background
+            row.background = null
+            // The space above and below is the whole row's now.
+            whole.setPadding(0, label.paddingTop, 0, label.paddingBottom)
+            for (part in listOf(label, value)) part.setPaddingRelative(part.paddingStart, 0, part.paddingEnd, 0)
+            whole.addView(row, LinearLayout.LayoutParams(-1, -2))
+            val text = TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText)
+            text.text = description
+            text.background = null
+            text.setPaddingRelative(text.paddingStart, ThemeUi.dp(context, 4), text.paddingEnd, 0)
+            whole.addView(text, LinearLayout.LayoutParams(-1, -2))
+            return whole
+        }
+
+        /** Text on its own, in the style of Discord's settings descriptions. A row's goes in [makeValueRow]. */
         fun makeSubtext(context: Context, text: String): TextView =
             TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { this.text = text }
     }

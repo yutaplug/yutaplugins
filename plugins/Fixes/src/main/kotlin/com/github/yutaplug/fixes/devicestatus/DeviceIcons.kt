@@ -5,16 +5,15 @@ import android.content.res.Resources
 import android.graphics.Canvas
 import android.graphics.ColorFilter
 import android.graphics.PixelFormat
-import android.graphics.PorterDuff
-import android.graphics.PorterDuffColorFilter
 import android.graphics.drawable.Drawable
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
 import com.aliucord.Utils
 
-/** The icon of each kind of device in [Devices], loaded once, and the status colors. Holds no views. */
+/** The icon of each kind of device in [Devices]. Holds no views. */
 internal class DeviceIcons(private val own: Resources?) {
-    private val icons = arrayOfNulls<Drawable>(Devices.KINDS)
+    /** By kind, color and size, as each is drawn with only one color and size (see [of]). */
+    private val icons = HashMap<Long, Drawable>()
 
     /** Discord's own drawable for [kind], or 0 for the headset, which 126.21 has none for. */
     fun resourceOf(kind: Int): Int {
@@ -36,27 +35,30 @@ internal class DeviceIcons(private val own: Resources?) {
         return if (own == null || id == 0) null else ResourcesCompat.getDrawable(own, id, null)?.mutate()
     }
 
-    /** Shared by every row, so it's only to be drawn, right after giving it its place and color. */
-    fun of(context: Context, kind: Int): Drawable? = icons[kind] ?: load(context.applicationContext, kind).also { icons[kind] = it }
+    /**
+     * The icon in [color], for rows whose icons are [size] high. Rows share it and only give it its place.
+     *
+     * It has to be another one for each color and size: Android doesn't draw a vector right away, but keeps one color
+     * and size per drawable and looks them up later, for every place it's in. When rows shared one for all statuses,
+     * each row that was drawn while scrolling gave everyone else's icons its color.
+     */
+    fun of(context: Context, kind: Int, color: Int, size: Int): Drawable? {
+        val key = (color.toLong() shl 32) or (size.toLong() shl 8) or kind.toLong()
+        icons[key]?.let { return it }
+        val icon = load(context.applicationContext, kind) ?: return null
+        icon.colorFilter = StatusColors.filterOf(color)
+        if (icons.size >= MOST) icons.clear()
+        icons[key] = icon
+        return icon
+    }
 
     private fun load(context: Context, kind: Int): Drawable? {
         val id = resourceOf(kind)
         return if (id == 0) headset() else ContextCompat.getDrawable(context, id)?.mutate()
     }
 
-    companion object {
-        // The colors of 126.21's own status icons (ic_status_online_16dp, _idle_, _dnd_). Shared: they never change.
-        private val ONLINE = filterOf(0xFF3BA55C)
-        private val IDLE = filterOf(0xFFFAA61A)
-        private val DND = filterOf(0xFFED4245)
-
-        fun colorOf(status: Int): ColorFilter = when (status) {
-            Devices.IDLE -> IDLE
-            Devices.DND -> DND
-            else -> ONLINE
-        }
-
-        private fun filterOf(color: Long) = PorterDuffColorFilter(color.toInt(), PorterDuff.Mode.SRC_IN)
+    private companion object {
+        const val MOST = 64
     }
 }
 
@@ -81,7 +83,8 @@ internal class DeviceRow(
         var total = 0
         var kind = 0
         while (kind < Devices.KINDS) {
-            val icon = if (Devices.statusOn(devices, kind) == Devices.NONE) null else icons.of(context, kind)
+            val status = Devices.statusOn(devices, kind)
+            val icon = if (status == Devices.NONE) null else icons.of(context, kind, StatusColors.of(status), size)
             if (icon != null && icon.intrinsicHeight > 0) {
                 drawn[kind] = icon
                 widths[kind] = Math.max(1, heightOf(icon) * icon.intrinsicWidth / icon.intrinsicHeight)
@@ -105,7 +108,6 @@ internal class DeviceRow(
                 val height = heightOf(icon)
                 val top = bounds.top + (size - height) / 2
                 icon.setBounds(left, top, left + widths[kind], top + height)
-                icon.colorFilter = DeviceIcons.colorOf(Devices.statusOn(devices, kind))
                 icon.draw(canvas)
                 left += widths[kind] + between
             }

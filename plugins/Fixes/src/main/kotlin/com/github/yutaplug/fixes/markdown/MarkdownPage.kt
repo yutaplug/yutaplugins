@@ -18,6 +18,7 @@ import com.aliucord.api.SettingsAPI
 import com.aliucord.fragments.ConfirmDialog
 import com.aliucord.fragments.SettingsPage
 import com.discord.utilities.colors.ColorPickerUtils
+import com.github.yutaplug.fixes.FixOptionsPage
 import com.github.yutaplug.fixes.ThemeUi
 import com.lytefast.flexinput.R
 import java.util.Locale
@@ -49,8 +50,7 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
         line()
         section("Lists") {
             colorRow(MarkdownLook.bullets)
-            row("Reset appearance") { askReset() }
-            subtext("Changes show in messages on screen right away.")
+            row("Reset appearance", "Puts all sizes and colors back. Changes show in messages on screen right away.") { askReset() }
         }
         line()
         section("What this fixes") {
@@ -136,17 +136,11 @@ internal class MarkdownPage(private val settings: SettingsAPI, private val markd
 
     /**
      * A row from Discord's own Account settings (a label, and its value with an arrow on the right), with [title] as
-     * its label. Returns its value view.
+     * its label and [description] under it. Returns its value view.
      */
-    private fun row(title: String, onClick: () -> Unit): TextView {
-        val account = LayoutInflater.from(requireContext())
-            .inflate(Utils.getResId("widget_settings_account", "layout"), linearLayout, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
-        val value = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
+    private fun row(title: String, description: String? = null, onClick: () -> Unit): TextView {
+        val (row, value) = FixOptionsPage.makeValueRow(requireContext(), title, description) { onClick() }
         value.text = ""
-        row.setOnClickListener { onClick() }
         place.addView(row)
         return value
     }

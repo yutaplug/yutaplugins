@@ -18,6 +18,7 @@ import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.ChangelogUtils
 import com.discord.views.CheckedSetting
 import com.github.yutaplug.fixes.AppRestart
+import com.github.yutaplug.fixes.FixOptionsPage
 import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.github.yutaplug.fixes.updater.UpdaterUi.Kind
 import com.lytefast.flexinput.R
@@ -601,10 +602,18 @@ class UpdaterPage : SettingsPage() {
             "Shows a message with an Update button when updates are available.",
             Updater.setting(Updater.CHECK_ON_STARTUP, true),
         ) { Updater.settings?.setBool(Updater.CHECK_ON_STARTUP, it) }
+        choice(
+            context,
+            "Check again",
+            "Also checks when the last check is this long ago, while you use the app or when you come back to it. " +
+                "Needs the switch above.",
+            checkAgain,
+            { Updater.checkAgain },
+        ) { Updater.settings?.setString(Updater.CHECK_AGAIN, it) }
         switch(
             context,
             "Show update popups",
-            "Shows a popup at the top of the app when updates are found on startup. Swipe it away to dismiss it. " +
+            "Shows a popup at the top of the app when updates are found. Swipe it away to dismiss it. " +
                 "Turning this off also hides the popup after updating.",
             Updater.setting(Updater.SHOW_POPUPS, true),
         ) { Updater.settings?.setBool(Updater.SHOW_POPUPS, it) }
@@ -631,24 +640,38 @@ class UpdaterPage : SettingsPage() {
         switch(
             context,
             "Update plugins automatically",
-            "Installs plugin updates found on startup, then asks to restart.",
+            "Installs plugin updates as soon as a check finds them, then asks to restart.",
             Updater.autoPlugins,
         ) { Updater.settings?.setBool(Updater.AUTO_PLUGINS, it) }
         switch(
             context,
             "Update Aliucord automatically",
-            "Installs Aliucord updates found on startup, then asks to restart.",
+            "Installs Aliucord updates as soon as a check finds them, then asks to restart.",
             Updater.autoCore,
         ) { Updater.settings?.setBool(Updater.AUTO_CORE, it) }
         switch(
             context,
             "Pause updates on mobile data",
-            "While you're on mobile data, nothing is checked or downloaded on startup; it happens once you're on " +
+            "While you're on mobile data, nothing is checked or downloaded by itself; it happens once you're on " +
                 "Wi-Fi (or another connection) again. Checking or updating here still works.",
             Updater.setting(Updater.PAUSE_ON_CELLULAR, false),
         ) { Updater.settings?.setBool(Updater.PAUSE_ON_CELLULAR, it) }
-        restartPromptRow(context)
+        choice(
+            context,
+            "Ask to restart after updating",
+            "How to ask once updates are installed: a dialog, a bar at the bottom of the screen like " +
+                "Aliucord's own updater, or not at all (restart later, or with Restart now here).",
+            restartPrompts,
+            { Updater.restartPrompt },
+        ) { Updater.settings?.setString(Updater.RESTART_PROMPT, it) }
     }
+
+    private val checkAgain = listOf(
+        "0" to "Only on startup",
+        "6" to "Every 6 hours",
+        "12" to "Every 12 hours",
+        "24" to "Every 24 hours",
+    )
 
     private val restartPrompts = listOf(
         Updater.RESTART_DIALOG to "Dialog",
@@ -656,57 +679,30 @@ class UpdaterPage : SettingsPage() {
         Updater.RESTART_OFF to "Don't ask",
     )
 
-    /**
-     * A settings row built like Discord's own: a `UiKit_Settings_Item` label with the current
-     * choice on the right in `UiKit_Settings_Item_Compound_Right`, as in Account settings.
-     */
-    private fun restartPromptRow(context: Context) {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            isFocusable = true
-            val attribute = android.util.TypedValue()
-            if (context.theme.resolveAttribute(android.R.attr.selectableItemBackground, attribute, true) &&
-                attribute.resourceId != 0
-            ) {
-                background = context.getDrawable(attribute.resourceId)
+    /** A row with the picked one of [choices] (what's saved, and its name), which opens a list of them. */
+    private fun choice(
+        context: Context,
+        title: String,
+        description: String,
+        choices: List<Pair<String, String>>,
+        current: () -> String,
+        save: (String) -> Unit,
+    ) {
+        val (row, value) = FixOptionsPage.makeValueRow(context, title, description) { value ->
+            val picked = current()
+            val dialog = SelectDialog()
+            dialog.title = title
+            dialog.items = choices.map { (key, label) -> (if (key == picked) "✓ " else "") + label }.toTypedArray()
+            dialog.onResultListener = { which ->
+                val (key, label) = choices[which]
+                save(key)
+                value.text = label
             }
+            Updater.fragmentManager(value.context)?.let { dialog.show(it, "UpdaterChoice") }
         }
-        row.addView(
-            TextView(context, null, 0, R.i.UiKit_Settings_Item_Icon).apply {
-                text = "Ask to restart after updating"
-                background = null
-            },
-            LinearLayout.LayoutParams(0, -2, 1f),
-        )
-        val value = TextView(context, null, 0, R.i.UiKit_Settings_Item_Compound_Right).apply {
-            text = restartPrompts.firstOrNull { it.first == Updater.restartPrompt }?.second ?: restartPrompts[0].second
-        }
-        row.addView(value, LinearLayout.LayoutParams(-2, -2))
-        row.setOnClickListener {
-            val current = Updater.restartPrompt
-            val dialog = SelectDialog().apply {
-                title = "Ask to restart after updating"
-                items = restartPrompts.map { (key, label) -> (if (key == current) "✓ " else "") + label }.toTypedArray()
-                onResultListener = { which ->
-                    val (key, label) = restartPrompts[which]
-                    Updater.settings?.setString(Updater.RESTART_PROMPT, key)
-                    value.text = label
-                }
-            }
-            Updater.fragmentManager(it.context)?.let { manager -> dialog.show(manager, "UpdaterRestartPrompt") }
-        }
+        val picked = current()
+        value.text = (choices.firstOrNull { it.first == picked } ?: choices[0]).second
         addView(row)
-        addView(
-            UpdaterUi.subtext(
-                context,
-                "How to ask once updates are installed: a dialog, a bar at the bottom of the screen like " +
-                    "Aliucord's own updater, or not at all (restart later, or with Restart now here).",
-            ).apply {
-                val pad = UpdaterUi.dp(context, 16)
-                setPadding(pad, 0, pad, UpdaterUi.dp(context, 12))
-            },
-        )
     }
 
     private fun switch(context: Context, title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {

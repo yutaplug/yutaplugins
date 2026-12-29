@@ -50,6 +50,9 @@ internal class PinchZoom(private val patcher: FixPatcher) {
         )
     }
 
+    /** Whether the open call screen is zoomed in, so drags move the picture. */
+    fun isZoomed() = current?.get()?.isZoomed == true
+
     /** A call screen that's still open keeps the listeners, which then do nothing. */
     fun stop() {
         running = false
@@ -78,6 +81,8 @@ internal class PinchZoom(private val patcher: FixPatcher) {
         /** The size the picture is drawn at while that's more than it has on screen. */
         private var sharpWidth = 0
         private var sharpHeight = 0
+
+        val isZoomed get() = picture != null
 
         fun isSharp(renderer: Any?) = sharpWidth != 0 && renderer === picture
 

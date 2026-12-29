@@ -45,6 +45,9 @@ internal class UpdaterFix :
     private var entry: WeakReference<TextView>? = null
     private val entryListener = Runnable { entry?.get()?.let { label(it) } }
 
+    /** The same check as on startup, with its retries, its wait for Wi-Fi and what it does with the updates it finds. */
+    private val regularChecks = RegularChecks { startupCheck(0) }
+
     override fun start(context: Context) {
         Updater.settings = settings
         blockAliucordUpdater()
@@ -57,11 +60,16 @@ internal class UpdaterFix :
         if (!startedThisProcess) {
             startedThisProcess = true
             Updater.showUpdatedNotice()
-            if (Updater.setting(Updater.CHECK_ON_STARTUP, true)) startupCheck(0)
+            if (Updater.setting(Updater.CHECK_ON_STARTUP, true)) {
+                regularChecks.tried()
+                startupCheck(0)
+            }
         }
+        regularChecks.start()
     }
 
     override fun stop(context: Context) {
+        regularChecks.stop()
         stopWaitingForWifi()
         Updater.removeListener(entryListener)
         patcher.unpatchAll()
@@ -221,8 +229,9 @@ internal class UpdaterFix :
     }
 
     /**
-     * The startup check, a few seconds after launch. Discord is still connecting then, so if GitHub couldn't
-     * be reached (the whole check failed, or a repository couldn't be read), it tries again a bit later.
+     * The startup check, a few seconds after launch, or when it's time again ([RegularChecks]). Discord may still be
+     * connecting then, so if GitHub couldn't be reached (the whole check failed, or a repository couldn't be read), it
+     * tries again a bit later.
      */
     private fun startupCheck(attempt: Int) {
         Utils.mainThread.postDelayed({

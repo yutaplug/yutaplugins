@@ -436,6 +436,15 @@ internal class ProfileBar private constructor(
         if (!settled) bar.postDelayed({ if (of(bar) === this) settle() }, SETTLE)
     }
 
+    /** In the tablet layout, whose channel list can be narrower than elsewhere: [list] is its width. */
+    fun fitUnder(list: Int) {
+        val place = holder.layoutParams ?: return
+        val width = list - 2 * dp(SIDE)
+        if (place.width == width) return
+        place.width = width
+        holder.layoutParams = place
+    }
+
     /** While the settings slide in or out, they're what's right behind the bar. */
     private fun setFade() {
         val page = if (DockedPanels.hasBar(bar)) null else pages.of(if (slide.isRunning) NavigationTab.SETTINGS else selected)

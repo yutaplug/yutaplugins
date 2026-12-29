@@ -48,6 +48,14 @@ internal object Updater {
 
     /** Whether the startup check waits while the phone is on mobile data (default off). */
     const val PAUSE_ON_CELLULAR = "updater_pauseOnCellular"
+
+    /** After how many hours to check again without a restart, or "0" for only on startup ([RegularChecks]). */
+    const val CHECK_AGAIN = "updater_checkAgain"
+    private const val CHECK_AGAIN_DEFAULT = "12"
+
+    val checkAgain: String get() = settings?.getString(CHECK_AGAIN, CHECK_AGAIN_DEFAULT) ?: CHECK_AGAIN_DEFAULT
+    val checkAgainHours: Int get() = checkAgain.toIntOrNull() ?: 0
+
     private const val LAST_CHECK = "updater_lastCheck"
     private const val IGNORED = "updater_ignored"
 

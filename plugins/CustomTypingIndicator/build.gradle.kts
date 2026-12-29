@@ -1,8 +1,11 @@
-version = "1.0.5"
+version = "1.0.6"
 description = "Backports Discord's custom typing indicators: see other people's emojis and phrases in the typing bar, and pick your own."
 aliucord {
     changelog.set(
         """
+        # 1.0.6
+        * No longer keeps old screens in memory each time you rotate or resize Aliucord, which made it slower
+
         # 1.0.5
         * Role colors from RoleColorEverywhere no longer go missing in the typing bar when someone has a custom phrase
 

@@ -1,14 +1,12 @@
 package com.github.yutaplug.fixes.activities
 
 import android.os.Bundle
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.TextView
-import com.aliucord.Utils
 import com.aliucord.fragments.SelectDialog
 import com.aliucord.widgets.BottomSheet
 import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOptionsPage
 import com.github.yutaplug.fixes.OptionSwitches
 import com.lytefast.flexinput.R
 
@@ -50,23 +48,17 @@ internal class ActivityButtonsSheet(private val fix: ActivitiesFix? = null) : Bo
 
     /** A row from Discord's Account settings (the title, then the value and an arrow) that opens a SelectDialog. */
     private fun addChoice(owner: ActivitiesFix, choice: FixChoice) {
-        val account = LayoutInflater.from(requireContext())
-            .inflate(Utils.getResId("widget_settings_account", "layout"), null, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id")) ?: return
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id"))?.text = choice.title
-        val shown = row.findViewById<TextView>(Utils.getResId("settings_account_tag_text", "id"))
-        shown?.text = choice.labelOf(owner.choiceOf(choice))
-        row.setOnClickListener {
+        val (row, value) = FixOptionsPage.makeValueRow(requireContext(), choice.title, choice.description) { shown ->
             SelectDialog().apply {
                 title = choice.title
                 items = choice.choices.map { it.first }.toTypedArray()
                 onResultListener = { which ->
                     owner.setChoice(choice, choice.choices[which].second)
-                    shown?.text = choice.choices[which].first
+                    shown.text = choice.choices[which].first
                 }
             }.show(parentFragmentManager, "FixesActivityIcon")
         }
+        value.text = choice.labelOf(owner.choiceOf(choice))
         addView(row)
     }
 }

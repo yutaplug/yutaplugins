@@ -7,7 +7,6 @@ import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.StyleSpan
 import android.util.TypedValue
-import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.ImageView
 import android.widget.LinearLayout
@@ -84,8 +83,7 @@ internal class FixRows(
             if (fix.requiresRestart) append("\n\nTurning this on or off needs a restart.")
         }
         if (fix.onlyOptions) {
-            fix.addOptionRow(linkRow(fix.title) { Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix)) })
-            subtext(subtext)
+            fix.addOptionRow(linkRow(fix.title, subtext) { Utils.openPageWithProxy(context, FixOptionsPage(plugin, fix)) })
             divider()
             return
         }
@@ -174,28 +172,26 @@ internal class FixRows(
     }
 
     /**
-     * A group's row: a row of Discord's Account settings (its name, how many of its fixes are on, and an arrow),
-     * opening the group's page, then the group's description under it.
+     * A group's row: a row of Discord's Account settings (its name, how many of its fixes are on, an arrow, and the
+     * group's description), opening the group's page.
      */
     fun addGroup(group: FixGroup, fixes: List<Fix>) {
         var on = 0
         for (fix in fixes) if (fix.disabledReason == null && plugin.isFixActive(fix)) on++
         onCard {
-            linkRow(group.title) { Utils.openPageWithProxy(context, FixGroupPage(plugin, group)) }.text = "$on of ${fixes.size} on"
-            subtext("${group.explanation} Search finds these too.")
+            val count = linkRow(group.title, "${group.explanation} Search finds these too.") {
+                Utils.openPageWithProxy(context, FixGroupPage(plugin, group))
+            }
+            count.text = "$on of ${fixes.size} on"
             divider()
         }
     }
 
-    /** A row of Discord's Account settings: [title], a value (returned, to fill in) and an arrow. */
-    private fun linkRow(title: String, action: () -> Unit): TextView {
-        val account = LayoutInflater.from(context).inflate(Utils.getResId("widget_settings_account", "layout"), target, false)
-        val row = account.findViewById<ViewGroup>(Utils.getResId("settings_account_tag_container", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.findViewById<TextView>(Utils.getResId("settings_account_tag_label", "id")).text = title
-        row.setOnClickListener { action() }
+    /** A row of Discord's Account settings: [title] over [description], a value (returned, to fill in) and an arrow. */
+    private fun linkRow(title: String, description: CharSequence, action: () -> Unit): TextView {
+        val (row, value) = FixOptionsPage.makeValueRow(context, title, description) { action() }
         target.addView(row)
-        return row.findViewById(Utils.getResId("settings_account_tag_text", "id"))
+        return value
     }
 
     /** Text in the style of Discord's settings descriptions. */

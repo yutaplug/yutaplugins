@@ -31,6 +31,7 @@ import de.robv.android.xposed.XC_MethodHook
 import org.json.JSONObject
 import java.io.StringReader
 import java.lang.ref.WeakReference
+import java.util.Collections
 import java.util.WeakHashMap
 import java.util.concurrent.ConcurrentHashMap
 import b.a.k.b as FormatUtils
@@ -41,7 +42,9 @@ class CustomTypingIndicator : Plugin() {
     private val styles = ConcurrentHashMap<Long, TypingStyle>()
     private val jsonGson = Gson()
     private val bars = mutableListOf<WeakReference<WidgetChatOverlayBinding>>()
-    private val rows = WeakHashMap<WidgetSettings, TextView>()
+
+    /** The rows by themselves: a row holds its settings page, so as that page's value it kept every old screen alive. */
+    private val rows = Collections.newSetFromMap(WeakHashMap<TextView, Boolean>())
     private val typingSnapshot by lazy {
         StoreUserTyping::class.java.getDeclaredField("typingUsersSnapshot").apply { isAccessible = true }
     }
@@ -175,13 +178,13 @@ class CustomTypingIndicator : Plugin() {
             }
         }
         parent.addView(row, parent.indexOfChild(anchor) + 1, LinearLayoutCompat.LayoutParams(anchor.layoutParams))
-        rows[settings] = row
+        rows.add(row)
     }
 
     override fun stop(context: Context) {
         patcher.unpatchAll()
         styles.clear()
-        rows.values.forEach { (it.parent as? ViewGroup)?.removeView(it) }
+        for (row in ArrayList(rows)) (row?.parent as? ViewGroup)?.removeView(row)
         rows.clear()
         TypingNames.onAvatarLoaded = {}
         TypingNames.clearCache()

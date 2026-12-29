@@ -9,6 +9,7 @@ import com.aliucord.fragments.SelectDialog
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import androidx.fragment.app.FragmentActivity
+import androidx.recyclerview.widget.RecyclerView
 import com.discord.api.sticker.Sticker
 import com.discord.api.channel.Channel
 import com.discord.models.domain.emoji.Emoji
@@ -535,6 +536,12 @@ internal class FrecentsFix :
                 val item = screen.arguments?.getSerializable(WidgetGifCategory.ARG_GIF_CATEGORY_ITEM) as? GifCategoryItem.Standard
                 if (item?.gifCategory?.categoryName != FAVORITES) return@Hook
                 GifSearch.reset()
+                try {
+                    val list = (call.args[0] as View).findViewById<RecyclerView>(Utils.getResId("gif_category_gif_recycler", "id"))
+                    if (list != null) GifGridLayout.use(list)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't give the favorite GIFs their fixed places", e)
+                }
                 try {
                     val title = (call.args[0] as View).findViewById<View>(Utils.getResId("gif_category_title", "id")) ?: return@Hook
                     GifSearch.addBox(title)

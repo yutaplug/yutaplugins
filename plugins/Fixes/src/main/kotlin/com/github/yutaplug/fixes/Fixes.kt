@@ -94,6 +94,7 @@ import com.github.yutaplug.fixes.layout.FolderLineFix
 import com.github.yutaplug.fixes.layout.HideChatScrollbarFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideChannelBannerFix
+import com.github.yutaplug.fixes.layout.HideEditButtonsFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
@@ -121,6 +122,7 @@ import com.github.yutaplug.fixes.profileactivities.ProfileActivitiesFix
 import com.github.yutaplug.fixes.squareavatars.SquareAvatarsFix
 import com.github.yutaplug.fixes.statusbubble.StatusBubbleFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
+import com.github.yutaplug.fixes.stayconnected.StayConnectedFix
 import com.github.yutaplug.fixes.tabletlayout.TabletLayoutFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
@@ -166,6 +168,7 @@ import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
 import com.github.yutaplug.fixes.spoilertaps.SpoilerTapsFix
 import com.github.yutaplug.fixes.jumpbutton.JumpButtonFix
 import com.github.yutaplug.fixes.pickertopbar.PickerTopBarFix
+import com.github.yutaplug.fixes.emojipanel.EmojiPanelFix
 import com.github.yutaplug.fixes.dmpreviews.DmPreviewsFix
 import com.github.yutaplug.fixes.profileprivacy.ProfilePrivacyFix
 import com.github.yutaplug.fixes.reactionpopups.ReactionPopupsFix
@@ -548,6 +551,7 @@ class Fixes : Plugin() {
         HideServerBannersFix(),
         AlwaysAnimateFix(),
         BluetoothCallsFix(),
+        StayConnectedFix(),
     )
 
     /** Layout fixes that hide a part of the app: listed behind one "Hide elements" row on the Layout tab. */
@@ -564,6 +568,7 @@ class Fixes : Plugin() {
         HideModActionsFix(),
         HideMutedMentionsFix(),
         HideNoteFix(),
+        HideEditButtonsFix(),
         HideOwnerCrownFix(),
         HideWelcomeButtonFix(),
         HideTopBarItemsFix(),
@@ -598,6 +603,7 @@ class Fixes : Plugin() {
         CollapsedCategoriesFix(),
         CollapsibleSettingsFix(),
         CompactMessagesFix(),
+        EmojiPanelFix(),
         FolderLineFix(),
         ServerIconShapeFix(),
         SquareAvatarsFix(),

@@ -14,8 +14,11 @@ import com.discord.models.domain.ModelMemberVerificationFormResponse
 import com.discord.restapi.RestAPIParams
 import com.discord.stores.StoreStream
 import com.discord.utilities.rest.RestAPI
+import com.discord.widgets.chat.input.ChatInputViewModel
+import com.discord.widgets.chat.input.WidgetChatInput
 import com.discord.widgets.guilds.invite.WidgetGuildInvite
 import com.discord.widgets.servers.member_verification.WidgetMemberVerification
+import com.discord.widgets.tabs.WidgetTabsHost
 import com.github.yutaplug.fixes.CaptchaRequests
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.OpenActivities
@@ -45,19 +48,74 @@ import java.util.concurrent.TimeUnit
  * request in servers that can't be previewed), and answered 403: "Failed to update your settings". Complete now
  * accepts the invite first, then sends 126.21's own request, and once it's approved closes the invite page and opens
  * the server ([openServer]).
+ *
+ * In such servers, the chat box was also replaced by "You must complete a few more steps before you can talk" for a
+ * moment at each start: 126.21 saves your servers, but not your membership in them, and takes that it's not there yet
+ * for not having agreed ([patchChatBox]).
  */
 internal class ServerRulesFix :
     Fix(
         "ServerRules",
         "Joining servers with rules",
-        "Fixes \"Oops! Looks like that didn't work\" when joining a server that asks you to agree to its rules first.",
+        "Fixes \"Oops! Looks like that didn't work\" when joining a server that asks you to agree to its rules first. " +
+            "In servers you're in, the chat box no longer turns into a notice about that while the app starts.",
     ) {
     /** Invite code per server id, from the last rules screens opened through an invite. Small and bounded. */
     private val inviteCodes = object : LinkedHashMap<Long, String>(8, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, String>?) = size > 8
     }
 
+    /** The chat box's state is made when something about its channel changes, not while typing. */
+    private fun patchChatBox() {
+        val state = ChatInputViewModel.ViewState.Loaded::class.java.declaredConstructors.first { it.parameterTypes.size == 26 }
+        patcher.patch(
+            state,
+            PreHook { call ->
+                val args = call.args
+                // Your membership (3) isn't known, but the notice about the rules (22) would show.
+                if (args[3] != null || args[22] != true) return@PreHook
+                args[22] = false
+                // Whether the chat box shows (15): not with another notice, for a preview (7), Discord's own DM (8), an
+                // announcement channel (11), the server's verification level (16) or a timeout (19).
+                args[15] = args[7] != true && args[8] != true && args[11] != true && args[16] != true && args[19] != true
+            },
+        )
+        Utils.mainThread.post {
+            try {
+                freeOpenChatBox()
+            } catch (e: Throwable) {
+                logger.error("Couldn't bring the open chat box back", e)
+            }
+        }
+    }
+
+    /** The same for the chat that's open already: Discord often sets it up before Fixes starts. */
+    private fun freeOpenChatBox() {
+        val homeId = Utils.getResId("widget_tabs_host_home", "id")
+        val boxId = Utils.getResId("widget_chat_input", "id")
+        for (screen in OpenActivities.all()) {
+            for (host in (screen as? FragmentActivity)?.supportFragmentManager?.fragments ?: continue) {
+                if (host !is WidgetTabsHost || host.view == null) continue
+                val home = host.childFragmentManager.findFragmentById(homeId) ?: continue
+                if (home.view == null) continue
+                val box = home.childFragmentManager.findFragmentById(boxId) as? WidgetChatInput ?: continue
+                if (box.view == null) continue
+                val state = WidgetChatInput.`access$getViewModel$p`(box).viewState as? ChatInputViewModel.ViewState.Loaded
+                if (state == null || state.meGuildMember != null || !state.shouldShowVerificationGate) continue
+                val shows = !state.isLurking && !state.isSystemDM && !state.shouldShowFollow &&
+                    !state.isVerificationLevelTriggered && !state.isCommunicationDisabled
+                fieldOf("shouldShowVerificationGate").setBoolean(state, false)
+                fieldOf("isInputShowing").setBoolean(state, shows)
+                WidgetChatInput.`access$configureUI`(box, state)
+            }
+        }
+    }
+
+    private fun fieldOf(name: String) =
+        ChatInputViewModel.ViewState.Loaded::class.java.getDeclaredField(name).apply { isAccessible = true }
+
     override fun start(context: Context) {
+        patchChatBox()
         patcher.patch(
             WidgetMemberVerification.Companion::class.java.getDeclaredMethod(
                 "create",
