@@ -2,6 +2,9 @@ package com.github.yutaplug.bettermessagelogger
 
 import com.aliucord.utils.GsonUtils.fromJson
 import com.aliucord.utils.GsonUtils.toJson
+import com.discord.api.botuikit.ActionRowComponent
+import com.discord.api.botuikit.Component
+import com.discord.api.botuikit.ComponentType
 import com.discord.api.message.attachment.MessageAttachment
 import com.discord.api.premium.PremiumTier
 import com.discord.api.user.User
@@ -9,6 +12,7 @@ import com.discord.api.utcdatetime.UtcDateTime
 import com.discord.models.deserialization.gson.InboundGatewayGsonParser
 import com.discord.models.message.Message
 import com.discord.nullserializable.NullSerializable
+import com.google.gson.JsonParseException
 import com.discord.api.message.Message as ApiMessage
 
 /** A replaced version of a message: its text, and the attachments the edit removed. */
@@ -49,10 +53,37 @@ internal data class MessageRecord(
     /** Only deleted or edited messages are worth keeping; everything else lives in the bounded live cache. */
     val logged get() = deleted || edits.isNotEmpty()
 
-    fun serialized(): String? = message?.let { Json.write(it.synthesizeApiMessage()) } ?: payload
+    fun serialized(): String? = message?.let(::write) ?: payload
 
-    /** A private copy that never shares mutable attachment or embed objects with Discord's stores. */
-    fun detached(): Message = parse(serialized()) ?: fallback()
+    /**
+     * Discord's Gson throws on components it doesn't know, which newer bot messages have. Those are left out then,
+     * unless Fixes has taught it to write them.
+     */
+    private fun write(source: Message): String = try {
+        Json.write(source.synthesizeApiMessage())
+    } catch (_: JsonParseException) {
+        val api = source.synthesizeApiMessage()
+        API_COMPONENTS.set(api, source.components.orEmpty().filter(::isKnown))
+        // The message this one replies to is Discord's own object, so it's left out whole.
+        if (source.referencedMessage?.h()?.all(::isKnown) == false) API_REPLIED.set(api, null)
+        Json.write(api)
+    }
+
+    private fun isKnown(component: Component): Boolean =
+        if (component is ActionRowComponent) component.b().all(::isKnown) else component.type != ComponentType.UNKNOWN
+
+    /**
+     * A private copy that never shares mutable attachment or embed objects with Discord's stores. The components and
+     * the message it replies to are shared: nothing changes them, and the serialized form may lack them.
+     */
+    fun detached(): Message {
+        val copy = parse(serialized()) ?: fallback()
+        if (message != null) {
+            COMPONENTS.set(copy, message.components)
+            REPLIED.set(copy, message.referencedMessage)
+        }
+        return copy
+    }
 
     fun toMessage(): Message = message ?: parse(payload) ?: fallback()
 
@@ -79,6 +110,14 @@ internal data class MessageRecord(
     }
 
     companion object {
+        // Neither class has setters, and Discord's copy() needs every value. Only set on copies made here.
+        private val API_COMPONENTS = field(ApiMessage::class.java, "components")
+        private val API_REPLIED = field(ApiMessage::class.java, "referencedMessage")
+        private val COMPONENTS = field(Message::class.java, "components")
+        private val REPLIED = field(Message::class.java, "referencedMessage")
+
+        private fun field(owner: Class<*>, name: String) = owner.getDeclaredField(name).apply { isAccessible = true }
+
         fun of(message: Message, guildId: Long?): MessageRecord {
             val author = message.author
             return MessageRecord(

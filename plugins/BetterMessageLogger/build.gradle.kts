@@ -1,9 +1,11 @@
-version = "1.1.5"
+version = "1.1.6"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.6
+        * Fixed deleted bot messages not being marked as deleted, or making all logged messages disappear from the chat
         # 1.1.5
         * Other accounts, in the settings: choose which of your other accounts to log too, without switching to them. Covers DMs, group chats and servers with up to 250 members, while Discord is open. Needs the accounts to be saved in Account switcher of Fixes, and is off by default
         # 1.1.4
