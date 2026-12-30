@@ -13,6 +13,7 @@ import com.discord.widgets.notice.NoticePopupChannel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.unreadchat.HeldReads
 import com.github.yutaplug.fixes.unreadchat.OpenChannel
 import rx.Subscription
@@ -33,10 +34,23 @@ internal class StayConnectedFix :
         "Stay connected in the background",
         "Discord stays connected for a while after you leave it, so chats and unread messages are up to date when you " +
             "come back. A silent notification shows while it does, with a button to disconnect.",
-        warning = "This is experimental. It uses more battery and data, and you look online while it's connected. " +
-            "Some phones' battery savers can still disconnect it.",
+        warning = "This is experimental. It uses more battery and data, and you look online while it's connected, unless " +
+            "you turn on \"Look offline while away\" in its options. Some phones' battery savers can still disconnect it.",
     ) {
     private enum class State { IDLE, IN_FRONT, AWAY }
+
+    private val looksOffline = FixOption(
+        "stayConnected_looksOffline",
+        "Look offline while away",
+        "Others see you as offline until you open Discord again, unless you're in a call or on Discord on a computer. " +
+            "The status you picked stays the same.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(looksOffline)
+
+    /** Read when you leave the app. */
+    override fun onOptionChanged(option: FixOption) {}
 
     private val howLong = FixChoice(
         "stayConnected_howLong",
@@ -80,7 +94,7 @@ internal class StayConnectedFix :
     private var state = State.IDLE
 
     private val subscriptions = ArrayList<Subscription>()
-    private val presence by lazy { AwayPresence(logger) }
+    private val presence by lazy { AwayPresence(logger) { isOptionOn(looksOffline) } }
     private val reads by lazy { HeldReads(patcher) { Backgrounded.d.a() } }
     private val keepRunning by lazy { KeepRunning(logger) { end("disconnected from the notification") } }
     private val timer = AwayTimer({ end("time is up") }, { checkConnection() })

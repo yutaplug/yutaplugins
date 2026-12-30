@@ -47,6 +47,25 @@ class PushSummaryTest {
     }
 
     @Test
+    fun autoMod() {
+        val fields = """"fields":[{"name":"rule_name","value":"No aliens"},{"name":"decision_id","value":"22a2"},
+            {"name":"decision_outcome","value":"blocked"}]"""
+        assertEquals(
+            "AutoMod blocked a message (No aliens): can i say alien",
+            summary("""{"embeds":[{"type":"auto_moderation_message","description":"can i say **alien**",$fields}]}"""),
+        )
+        assertEquals("AutoMod alert (No aliens)", summary("""{"embeds":[{$fields}]}""", "message_type_" to "24"))
+        assertEquals(
+            "AutoMod: possible raid",
+            summary(
+                """{"embeds":[{"type":"auto_moderation_notification","fields":[{"name":"notification_type","value":"raid"},
+                {"name":"raid_type","value":"JOIN_RAID"}]}]}""",
+            ),
+        )
+        assertEquals("AutoMod alert", summary(null, "message_type_" to "24"))
+    }
+
+    @Test
     fun others() {
         assertEquals("Poll: Which?", summary(null, "poll_question" to "Which?"))
         assertEquals("Sent a sticker: Wave", summary("""{"sticker_items":[{"id":"1","name":"Wave"}]}"""))

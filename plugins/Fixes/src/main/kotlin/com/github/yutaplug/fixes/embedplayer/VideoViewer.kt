@@ -27,7 +27,12 @@ internal object VideoViewer {
 
     /** [link] is what the viewer shares and downloads, [video] what it plays, and [still] what it shows before that. */
     fun open(context: Context, title: String?, link: String, video: String, still: String, width: Int?, height: Int?) {
-        launch.invoke(companion, context, title, link, video, still, width, height, MediaType.VIDEO)
+        show(context, title, link, video, still, width, height, MediaType.VIDEO)
+    }
+
+    /** Any media: a picture has no [video] and no [type]. A [MediaType.GIFV] plays over and over, without a sound. */
+    fun show(context: Context, title: String?, link: String, video: String?, still: String, width: Int?, height: Int?, type: MediaType?) {
+        launch.invoke(companion, context, title, link, video, still, width, height, type)
     }
 
     /** A frame of [video] from Discord's media proxy, as Discord's own previews load it. */

@@ -25,10 +25,13 @@ import com.lytefast.flexinput.R
  * playing, and a seek bar. An album or set also has buttons for the next and previous song.
  */
 @SuppressLint("ViewConstructor")
-internal class SongBar(context: Context, private val player: StreamPlayer, private val actions: Actions) :
+internal class SongBar(context: Context, private val actions: Actions) :
     LinearLayout(context),
     PlaybackView {
     interface Actions {
+        /** What plays the embed [key], if it's being played. */
+        fun playerOf(key: String): StreamPlayer?
+
         fun play(bar: SongBar)
 
         fun openLink(context: Context, link: ServiceLink)
@@ -63,7 +66,7 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
         play.imageTintList = ColorStateList.valueOf(Color.WHITE)
         val pad = dp(8)
         play.setPadding(pad, pad, pad, pad)
-        play.setOnClickListener { if (isCurrent && player.playback?.problem == null) player.toggle() else actions.play(this) }
+        play.setOnClickListener { toggle() }
         button.addView(play, FrameLayout.LayoutParams(dp(40), dp(40)))
         waiting.indeterminateTintList = ColorStateList.valueOf(Color.WHITE)
         button.addView(waiting, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER))
@@ -93,15 +96,27 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
         times.addView(passed, LayoutParams(-2, -2))
         times.addView(seek, LayoutParams(0, dp(26), 1f))
         times.addView(total, LayoutParams(-2, -2))
-        previous.setOnClickListener { player.playback?.let { player.playSong(it.songIndex - 1) } }
-        next.setOnClickListener { player.playback?.let { player.playSong(it.songIndex + 1) } }
+        previous.setOnClickListener { move(-1) }
+        next.setOnClickListener { move(1) }
         times.addView(previous, LayoutParams(dp(28), dp(28)).apply { marginStart = dp(4) })
         times.addView(next, LayoutParams(dp(28), dp(28)))
         column.addView(times, LayoutParams(-1, -2))
         addView(column, LayoutParams(0, -2, 1f))
     }
 
-    val isCurrent: Boolean get() = player.playback?.key == key
+    /** Null while this embed isn't played. */
+    private val player: StreamPlayer? get() = actions.playerOf(key)
+
+    /** What its play button does. */
+    fun toggle() {
+        val player = player
+        if (player != null && player.playback?.problem == null) player.toggle() else actions.play(this)
+    }
+
+    private fun move(songs: Int) {
+        val player = player ?: return
+        player.playback?.let { player.playSong(it.songIndex + songs) }
+    }
 
     /** The play button on the embed's cover, which does the same as this bar's, if it has one. */
     var coverIcon: ImageView? = null
@@ -125,7 +140,8 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
     fun show(key: String, link: ServiceLink) {
         this.key = key
         this.link = link
-        if (isCurrent && isAttachedToWindow) player.showIn(this) else refresh()
+        val player = player
+        if (player != null && isAttachedToWindow) player.showIn(this) else refresh()
     }
 
     private inner class Seeking : o.a {
@@ -140,18 +156,19 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
 
         override fun l(bar: o, position: Long, canceled: Boolean) {
             seeking = false
-            if (!canceled && isCurrent) player.seekTo(position)
+            if (!canceled) player?.seekTo(position)
         }
     }
 
     override fun refresh() {
         val link = link ?: return
-        val now = player.playback?.takeIf { it.key == key }
+        val player = player
+        val now = player?.playback
         val problem = now?.problem
-        val busy = now != null && player.isWaiting
+        val busy = player?.isWaiting == true
         waiting.visibility = if (busy) View.VISIBLE else View.GONE
         play.imageAlpha = if (busy) 0 else 255
-        val playing = now != null && player.wantsToPlay
+        val playing = player?.wantsToPlay == true
         if (playing != shownPlaying) {
             shownPlaying = playing
             play.setImageResource(Utils.getResId(if (playing) "exo_icon_pause" else "exo_icon_play", "drawable"))
@@ -185,12 +202,12 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
     }
 
     override fun progress() {
-        val current = isCurrent && player.playback?.stream != null
-        val length = if (current) player.length else 0L
+        val player = player?.takeIf { it.playback?.stream != null }
+        val length = player?.length ?: 0L
         seek.setDuration(length)
-        seek.setBufferedPosition(if (current) player.buffered else 0L)
+        seek.setBufferedPosition(player?.buffered ?: 0L)
         if (!seeking) {
-            val at = if (current) player.position else 0L
+            val at = player?.position ?: 0L
             seek.setPosition(at)
             setTime(passed, VideoStage.timeOf(at))
         }
@@ -203,11 +220,12 @@ internal class SongBar(context: Context, private val player: StreamPlayer, priva
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (isCurrent) player.showIn(this) else refresh()
+        val player = player
+        if (player != null) player.showIn(this) else refresh()
     }
 
     override fun onDetachedFromWindow() {
-        player.hide(this)
+        player?.hide(this)
         super.onDetachedFromWindow()
     }
 

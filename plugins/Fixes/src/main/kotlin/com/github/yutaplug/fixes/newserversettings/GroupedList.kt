@@ -189,9 +189,13 @@ internal class GroupedList(private val list: ViewGroup) {
 
     companion object {
         const val AUTOMOD = "automod"
+        const val STICKERS = "stickers"
 
         /** The row each added one comes after. */
-        private val PLACES = mapOf(AUTOMOD to "server_settings_option_moderation")
+        private val PLACES = mapOf(
+            AUTOMOD to "server_settings_option_moderation",
+            STICKERS to "server_settings_emojis_option",
+        )
 
         private const val COMMUNITY = 4
     }

@@ -15,6 +15,7 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 
 /**
@@ -30,6 +31,18 @@ internal class VideoZoomFix :
         "Pinch to zoom into videos in the media viewer, drag to move around, double-tap to zoom in or out, or use " +
             "the zoom buttons in the video's controls.",
     ) {
+    private val buttonsHidden = FixOption(
+        "videoZoomHideButtons",
+        "Hide the zoom buttons",
+        "No zoom in and out buttons in the video's controls. Pinching and double-tapping still zoom.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(buttonsHidden)
+
+    // Read each time a video opens.
+    override fun onOptionChanged(option: FixOption) {}
+
     override fun start(context: Context) {
         patcher.patch(
             WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
@@ -72,7 +85,7 @@ internal class VideoZoomFix :
             // While zoomed (or zooming) the touch is ours; otherwise Discord's tap still shows the controls.
             zoom.scale > 1.01f || scaler.isInProgress || event.pointerCount > 1
         }
-        addButtons(root, zoom)
+        if (!isOptionOn(buttonsHidden)) addButtons(root, zoom)
     }
 
     /** Zoom in and out buttons at the end of the video's controls bar, after its duration, shown with the controls. */

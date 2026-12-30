@@ -15,6 +15,7 @@ import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
 import com.android.billingclient.api.ProxyBillingActivity
 import com.github.yutaplug.fixes.FixPatcher
+import com.github.yutaplug.fixes.ThemeUi
 import java.lang.ref.WeakReference
 
 /**
@@ -22,18 +23,22 @@ import java.lang.ref.WeakReference
  * which isn't made again when the phone turns. The same player goes on in it, so the video doesn't start over.
  */
 internal class FullscreenPlayer(
-    private val player: StreamPlayer,
     private val logger: Logger,
     /** Whether to turn the phone's screen for a landscape video. */
     private val turns: () -> Boolean,
-    private val makeStage: (Activity) -> VideoStage,
+    private val makeStage: (Activity, StreamPlayer) -> VideoStage,
 ) {
+    /** The video it shows, until it's closed. */
+    var player: StreamPlayer? = null
+        private set
+
     /** The screen it was opened from, whose theme the player's sheets need. */
     private var from = WeakReference<Activity>(null)
     private var screen = WeakReference<Activity>(null)
 
-    fun open(source: Activity) {
+    fun open(source: Activity, player: StreamPlayer) {
         from = WeakReference(source)
+        this.player = player
         try {
             source.startActivity(Intent(source, ProxyBillingActivity::class.java).putExtra(EXTRA, true))
         } catch (e: Exception) {
@@ -61,12 +66,13 @@ internal class FullscreenPlayer(
                 val activity = call.thisObject as Activity
                 if (!isOurs(activity)) return@Hook
                 // Android brought it back after closing the app: there's nothing to play anymore.
-                if (player.playback == null) {
+                val player = player
+                if (player?.playback == null) {
                     activity.finish()
                     return@Hook
                 }
                 try {
-                    fill(activity)
+                    fill(activity, player)
                 } catch (e: Throwable) {
                     logger.error("Couldn't show the full screen", e)
                     activity.finish()
@@ -77,13 +83,19 @@ internal class FullscreenPlayer(
 
     fun stop() {
         close()
-        player.leaveFullscreen()
+        leave()
     }
 
-    private fun fill(activity: Activity) {
+    private fun leave() {
+        val left = player
+        player = null
+        left?.leaveFullscreen()
+    }
+
+    private fun fill(activity: Activity, player: StreamPlayer) {
         screen = WeakReference(activity)
         // Discord's views need its theme's colors and fonts.
-        from.get()?.let { activity.theme.setTo(it.theme) }
+        from.get()?.let { ThemeUi.copyTheme(it, activity) }
         val window = activity.window
         window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN)
         if (Build.VERSION.SDK_INT >= 28) {
@@ -91,7 +103,7 @@ internal class FullscreenPlayer(
                 layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
             }
         }
-        val stage = makeStage(activity)
+        val stage = makeStage(activity, player)
         stage.setBackgroundColor(Color.BLACK)
         activity.setContentView(stage)
         @Suppress("DEPRECATION")
@@ -107,7 +119,7 @@ internal class FullscreenPlayer(
     fun onLeft(activity: Activity) {
         if (activity === screen.get() && activity.isFinishing) {
             screen = WeakReference(null)
-            player.leaveFullscreen()
+            leave()
         }
     }
 

@@ -13,6 +13,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.hls.HlsMediaSource
@@ -26,8 +27,6 @@ import androidx.media3.extractor.mp4.Mp4Extractor
 import androidx.media3.extractor.text.SubtitleParser
 import com.aliucord.Logger
 import com.aliucord.Utils
-import com.discord.stores.StoreStream
-import com.github.yutaplug.fixes.PlayTurns
 import java.io.IOException
 import java.lang.ref.WeakReference
 
@@ -66,6 +65,9 @@ internal class Playback(
 
     /** Where the site stopped giving the rest, to go on from there on the site itself. */
     var refusedAt = 0L
+
+    /** Whether a song's floating player was closed. */
+    var floatingClosed = false
 }
 
 /** Something that shows what's being played: a video's player, or the bar under a song's embed. */
@@ -77,35 +79,70 @@ internal interface PlaybackView {
     fun progress()
 }
 
+/** What the sites gave for the last links, so that playing one again doesn't ask for it again. Used from any thread. */
+internal class SiteAnswers {
+    private class Kept(val result: Resolved, val at: Long)
+
+    private val kept = object : LinkedHashMap<String, Kept>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>?) = size > 12
+    }
+
+    @Synchronized
+    fun of(link: ServiceLink): Resolved? = kept[keyOf(link)]?.takeIf { System.currentTimeMillis() - it.at < KEEP_MS }?.result
+
+    @Synchronized
+    fun keep(link: ServiceLink, result: Resolved) {
+        kept[keyOf(link)] = Kept(result, System.currentTimeMillis())
+    }
+
+    @Synchronized
+    fun clear() = kept.clear()
+
+    private fun keyOf(link: ServiceLink) = "${link.service} ${link.kind} ${link.id}"
+
+    private companion object {
+        /** Their links last at least an hour. */
+        const val KEEP_MS = 20 * 60 * 1000L
+    }
+}
+
 /**
- * Plays the sites' streams, one at a time, with Media3's player: Discord's own ExoPlayer has no HLS and can't join
- * separate picture and sound. The player only exists while there's something to play, and is made from the app's
- * context; the views it shows are only held weakly, or until they leave the screen ([hide]).
+ * Plays one embed's stream with Media3's player: Discord's own ExoPlayer has no HLS and can't join separate picture
+ * and sound. Each embed gets a new one from [EmbedPlayers]. It's made from the app's context; the views it shows are
+ * only held weakly, or until they leave the screen ([hide]).
  */
-internal class StreamPlayer(private val context: Context, private val logger: Logger, private val host: Host) {
+internal class StreamPlayer(
+    private val context: Context,
+    private val logger: Logger,
+    private val answers: SiteAnswers,
+    private val host: Host,
+) {
     interface Host {
         /** The quality to start with ([PlayableStream.AUTO] for automatic). */
         fun defaultSide(): Int
 
-        /** Whether what other apps play stops for an embed, as Android's apps usually do. */
+        /** Whether other embeds may play next to this one: each gets less memory then. */
+        fun several(): Boolean
+
+        /** Whether this player makes other apps pause by itself. Several do that together, with [SharedFocus]. */
         fun pausesOtherApps(): Boolean
 
-        /** [playback] stopped, so its embed goes back to how it was. */
-        fun onStopped(playback: Playback)
+        /** It's about to play, so what shouldn't play next to it pauses. */
+        fun onStarts()
 
-        fun onEnded(playback: Playback)
+        /** [playback] stopped, so its embed goes back to how it was. */
+        fun onStopped(player: StreamPlayer, playback: Playback)
+
+        fun onEnded(player: StreamPlayer, playback: Playback)
+
+        /** It started, paused, stopped, loaded... */
+        fun onChanged()
 
         /** Also called with each tick, to show the floating player. */
         fun onProgress()
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private val cache = object : LinkedHashMap<String, Kept>(8, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Kept>?) = size > 12
-    }
-
-    private class Kept(val result: Resolved, val at: Long)
-
     private var exo: ExoPlayer? = null
     var playback: Playback? = null
         private set
@@ -168,6 +205,7 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
     private fun refresh() {
         inline.get()?.refresh()
         full.get()?.refresh()
+        host.onChanged()
         host.onProgress()
     }
 
@@ -176,7 +214,11 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
     // region state
 
     val isPlaying: Boolean get() = exo?.isPlaying == true
-    val wantsToPlay: Boolean get() = exo?.playWhenReady == true && playback?.ended == false
+    val wantsToPlay: Boolean
+        get() {
+            val now = playback ?: return false
+            return exo?.playWhenReady == true && !now.ended && now.problem == null
+        }
     val isWaiting: Boolean
         get() {
             val now = playback ?: return false
@@ -192,7 +234,7 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
 
     fun start(next: Playback) {
         stop()
-        PlayTurns.start(this)
+        host.onStarts()
         playback = next
         load(next, false)
     }
@@ -204,7 +246,7 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
         now.renewed = false
         now.resumeAt = Math.max(now.refusedAt, position).takeIf { it > 0 }
         now.refusedAt = 0L
-        PlayTurns.start(this)
+        host.onStarts()
         if (now.songs.isEmpty()) load(now, true) else playSong(now.songIndex)
     }
 
@@ -218,12 +260,12 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
                 return
             }
             player.seekTo(0)
-            PlayTurns.start(this)
+            host.onStarts()
             player.play()
         } else if (player.playWhenReady) {
             player.pause()
         } else {
-            PlayTurns.start(this)
+            host.onStarts()
             player.play()
         }
         refresh()
@@ -231,6 +273,16 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
 
     fun pause() {
         exo?.pause()
+    }
+
+    /** Plays on after something short paused it. */
+    fun resume() {
+        exo?.play()
+    }
+
+    /** Quieter while another app has something short to say, like a direction. */
+    fun setQuiet(quiet: Boolean) {
+        exo?.volume = if (quiet) 0.2f else 1f
     }
 
     fun seekTo(position: Long) {
@@ -323,8 +375,9 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
         inline = WeakReference(null)
         exo?.release()
         exo = null
-        host.onStopped(now)
+        host.onStopped(this, now)
         screen?.refresh()
+        host.onChanged()
         host.onProgress()
     }
 
@@ -336,11 +389,10 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
         now.loading = true
         now.problem = null
         refresh()
-        val cacheKey = "${now.link.service} ${now.link.kind} ${now.link.id}"
         Utils.threadPool.execute {
             val result = attempt {
-                val kept = if (fresh) null else synchronized(cache) { cache[cacheKey] }?.takeIf { System.currentTimeMillis() - it.at < KEEP_MS }
-                kept?.result ?: resolve(now.link).also { synchronized(cache) { cache[cacheKey] = Kept(it, System.currentTimeMillis()) } }
+                val known = if (fresh) null else answers.of(now.link)
+                known ?: resolve(now.link).also { answers.keep(now.link, it) }
             }
             handler.post {
                 if (playback !== now) return@post
@@ -481,11 +533,12 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
     }
 
     private fun make(): ExoPlayer {
-        val player = ExoPlayer.Builder(context, DefaultRenderersFactory(context), MediaSource.Factory.UNSUPPORTED).build()
-        // Other apps pause for it unless that's off, but a call doesn't: it would lose the sound it has.
-        val inCall = StoreStream.getVoiceChannelSelected().selectedVoiceChannelId > 0
+        val builder = ExoPlayer.Builder(context, DefaultRenderersFactory(context), MediaSource.Factory.UNSUPPORTED)
+        // Alone, it may load up to 125 MB ahead.
+        if (host.several()) builder.setLoadControl(DefaultLoadControl.Builder().setTargetBufferBytes(SMALL_BUFFER).build())
+        val player = builder.build()
         val kind = AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build()
-        player.setAudioAttributes(kind, !inCall && host.pausesOtherApps())
+        player.setAudioAttributes(kind, host.pausesOtherApps())
         player.setHandleAudioBecomingNoisy(true)
         player.addListener(Events())
         return player
@@ -502,7 +555,7 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
                     return
                 }
                 now.ended = true
-                host.onEnded(now)
+                host.onEnded(this@StreamPlayer, now)
             }
             refresh()
         }
@@ -556,9 +609,10 @@ internal class StreamPlayer(private val context: Context, private val logger: Lo
     }
 
     private companion object {
-        /** How long a site's answer is used again. Its links last at least an hour. */
-        const val KEEP_MS = 20 * 60 * 1000L
         const val WAIT_MS = 700L
+
+        /** How much each player loads ahead when there can be several: about 24 seconds of a sharp 1080p video. */
+        const val SMALL_BUFFER = 24 * 1024 * 1024
 
         /** The file types the sites have. Media3's own list has every type it knows. */
         val FILES = ExtractorsFactory {

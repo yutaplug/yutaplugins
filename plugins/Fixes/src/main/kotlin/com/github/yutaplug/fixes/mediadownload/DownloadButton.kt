@@ -53,33 +53,10 @@ internal class DownloadButton private constructor(context: Context) : ImageView(
 
     override fun onClick(view: View) {
         val from = url ?: return
-        val name = fileName
-        var current: Context? = context
-        while (current !is AppActivity && current is ContextWrapper) current = current.baseContext
-        val screen = current as? AppActivity ?: OpenActivities.front() as? AppActivity ?: return
-        val app = screen.applicationContext
-        // The download's callbacks are kept until it's done, longer than the chat may be open.
+        // The download keeps this until it's done, longer than the chat may be open.
         val button = WeakReference(this)
-        fun finished() {
-            button.get()?.let { if (it.url == from) it.busy(false) }
-        }
-        // Asks for storage access first when it's needed, like the viewer's download button.
-        screen.x.requestMediaDownload {
-            button.get()?.let { if (it.url == from) it.busy(true) }
-            NetworkUtils.downloadFile(
-                app,
-                Uri.parse(from),
-                name,
-                null,
-                { saved ->
-                    finished()
-                    Utils.showToast(app.getString(Utils.getResId("download_file_complete", "string")).replace("!!{fileName}!!", saved))
-                },
-                { _ ->
-                    finished()
-                    Utils.showToast(app.getString(Utils.getResId("download_failed", "string")))
-                },
-            )
+        download(context, from, fileName) { now ->
+            button.get()?.let { if (it.url == from) it.busy(now) }
         }
     }
 
@@ -134,6 +111,34 @@ internal class DownloadButton private constructor(context: Context) : ImageView(
                 buttons.add(button)
             }
             button.point(url, name)
+        }
+
+        /**
+         * Downloads [from] the way the viewer's download button does, asking for storage access first when it's needed.
+         * [busy] is told when it starts and when it's done, and mustn't hold a view.
+         */
+        fun download(context: Context, from: String, name: String?, busy: (Boolean) -> Unit) {
+            var current: Context? = context
+            while (current !is AppActivity && current is ContextWrapper) current = current.baseContext
+            val screen = current as? AppActivity ?: OpenActivities.front() as? AppActivity ?: return
+            val app = screen.applicationContext
+            screen.x.requestMediaDownload {
+                busy(true)
+                NetworkUtils.downloadFile(
+                    app,
+                    Uri.parse(from),
+                    name,
+                    null,
+                    { saved ->
+                        busy(false)
+                        Utils.showToast(app.getString(Utils.getResId("download_file_complete", "string")).replace("!!{fileName}!!", saved))
+                    },
+                    { _ ->
+                        busy(false)
+                        Utils.showToast(app.getString(Utils.getResId("download_failed", "string")))
+                    },
+                )
+            }
         }
 
         fun removeAll() {

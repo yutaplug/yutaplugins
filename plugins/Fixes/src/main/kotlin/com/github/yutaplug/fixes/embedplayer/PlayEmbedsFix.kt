@@ -69,6 +69,12 @@ internal class PlayEmbedsFix :
         description = "Music and videos in other apps, like YouTube's popup player, go on while an embed plays.",
         default = false,
     )
+    private val severalOption = FixOption(
+        key = "playEmbedsSeveral",
+        title = "Play several at once",
+        description = "Starting an embed doesn't stop the others, up to 4 at once. Uses more memory, battery and data.",
+        default = false,
+    )
     private val skipChoice = FixChoice(
         key = "playEmbedsSkip",
         title = "Double tap to skip",
@@ -85,19 +91,18 @@ internal class PlayEmbedsFix :
         default = "1080",
         header = "YouTube",
     )
-    override val fixOptions = listOf(wholeOption, turnOption, alongOption)
+    override val fixOptions = listOf(wholeOption, turnOption, alongOption, severalOption)
     override val fixChoices = listOf(skipChoice, qualityChoice)
 
     private val cardId by lazy { Utils.getResId("chat_list_item_embed_container_card", "id") }
     private val rowKey by lazy { Utils.getResId("view_premium_marketing_nitro_boost_count", "id") }
     private val chatId by lazy { Utils.getResId("chat_list_recycler", "id") }
 
-    private var player: StreamPlayer? = null
+    private var players: EmbedPlayers? = null
+    private var focus: SharedFocus? = null
     private var fullscreen: FullscreenPlayer? = null
+    private val answers = SiteAnswers()
     private val rows: MutableSet<EmbedRow> = Collections.newSetFromMap(WeakHashMap())
-
-    /** The row with Discord's own player in it, if one is playing a video file. */
-    private var fileRow = WeakReference<EmbedRow>(null)
 
     /** What each embed's link plays, so that scrolling doesn't match it again. */
     private val links = object : LinkedHashMap<String, ServiceLink?>(32, 0.75f, true) {
@@ -105,11 +110,17 @@ internal class PlayEmbedsFix :
     }
 
     override fun start(context: Context) {
-        val player = StreamPlayer(context.applicationContext, logger, host)
-        this.player = player
-        PlayTurns.join(player) { player.pause() }
-        PlayTurns.join(this) { stopFile() }
-        val screen = FullscreenPlayer(player, logger, { isOptionOn(turnOption) }) { VideoStage(it, player, resources, true, stageActions) }
+        val app = context.applicationContext
+        val players = EmbedPlayers({ isOptionOn(severalOption) }) { StreamPlayer(app, logger, answers, host) }
+        this.players = players
+        focus = SharedFocus(app, { isOptionOn(severalOption) && othersPause() }) { players.all }
+        PlayTurns.join(this) {
+            players.pauseAll()
+            stopFiles()
+        }
+        val screen = FullscreenPlayer(logger, { isOptionOn(turnOption) }) { activity, player ->
+            VideoStage(activity, player, resources, true, stageActions)
+        }
         fullscreen = screen
         screen.start(patcher)
         (context.applicationContext as? Application)?.registerActivityLifecycleCallbacks(screens)
@@ -138,26 +149,32 @@ internal class PlayEmbedsFix :
         main.removeCallbacks(pauseWhenLeft)
         fullscreen?.stop()
         fullscreen = null
-        player?.let {
-            PlayTurns.leave(it)
-            it.stop()
-        }
+        players?.stopAll()
+        players = null
+        focus?.stop()
+        focus = null
         PlayTurns.leave(this)
-        player = null
         floating.remove()
-        floatingClosed = false
+        floatingSong = null
+        answers.clear()
         for (row in ArrayList(rows)) {
             row.giveBack()
             row.key = ""
         }
         rows.clear()
-        fileRow = WeakReference(null)
         links.clear()
         redrawChats()
     }
 
-    /** All of them are read when they're needed: starting again would stop what's playing. */
-    override fun onOptionChanged(option: FixOption) {}
+    /**
+     * All of them are read when they're needed: starting again would stop what's playing. Only [severalOption] stops
+     * it, since players made with and without it would pause each other.
+     */
+    override fun onOptionChanged(option: FixOption) {
+        if (option !== severalOption) return
+        players?.stopAll()
+        stopFiles()
+    }
 
     override fun onChoiceChanged(choice: FixChoice) {}
 
@@ -241,19 +258,17 @@ internal class PlayEmbedsFix :
             else -> return
         }
         // The message was drawn in a new row while its video plays.
-        val player = player ?: return
-        if (row.player == null && player.playback?.key == row.key) showStage(row, entry)
+        if (row.player != null) return
+        players?.of(row.key)?.let { showStage(row, entry, it) }
     }
 
     private fun playVideo(row: EmbedRow, entry: EmbedEntry, link: ServiceLink) {
-        val player = player ?: return
-        stopFile()
-        player.start(Playback(row.key, link, entry.message.channelId, entry.message.id, entry.embed.j() ?: link.service.title))
-        showStage(row, entry)
+        val players = players ?: return
+        val playback = Playback(row.key, link, entry.message.channelId, entry.message.id, entry.embed.j() ?: link.service.title)
+        showStage(row, entry, players.start(playback))
     }
 
-    private fun showStage(row: EmbedRow, entry: EmbedEntry) {
-        val player = player ?: return
+    private fun showStage(row: EmbedRow, entry: EmbedEntry, player: StreamPlayer) {
         val stage = VideoStage(row.content.context, player, resources, false, stageActions)
         val whole = isOptionOn(wholeOption) || row.videoBox.visibility != View.VISIBLE
         val video = entry.embed.m()
@@ -263,9 +278,8 @@ internal class PlayEmbedsFix :
     }
 
     private fun bindSong(row: EmbedRow, entry: EmbedEntry, link: ServiceLink) {
-        val player = player ?: return
         val context = row.content.context
-        val bar = row.bar ?: SongBar(context, player, songActions)
+        val bar = row.bar ?: SongBar(context, songActions)
         row.showBar(bar)
         val hasCover = row.pictureBox.visibility == View.VISIBLE
         bar.coverIcon = if (hasCover) row.playIcon else null
@@ -273,7 +287,7 @@ internal class PlayEmbedsFix :
         songs[bar] = entry
         if (hasCover) {
             row.fitPicture(roomIn(row, entry))
-            val play = View.OnClickListener { if (bar.isCurrent) player.toggle() else songActions.play(bar) }
+            val play = View.OnClickListener { bar.toggle() }
             row.picture.setOnClickListener(play)
             row.takeIcon(play)
         }
@@ -305,9 +319,11 @@ internal class PlayEmbedsFix :
     }
 
     private fun playFile(row: EmbedRow, embed: MessageEmbed, video: String, room: Int) {
-        val now = player ?: return
-        now.stop()
-        stopFile()
+        val players = players ?: return
+        if (!isOptionOn(severalOption)) {
+            players.stopAll()
+            stopFiles()
+        }
         PlayTurns.start(this)
         val whole = isOptionOn(wholeOption)
         val place = row.picture.layoutParams
@@ -317,7 +333,6 @@ internal class PlayEmbedsFix :
             val view = row.discordPlayer(video, size.first, size.second) ?: return
             view.setOnClickListener { openViewer(it.context, embed, video) }
             row.put(view, whole, size.first, size.second)
-            fileRow = WeakReference(row)
             // Once it's on screen: it starts over when it's added.
             val playing = row.key
             view.post {
@@ -343,9 +358,8 @@ internal class PlayEmbedsFix :
         }
     }
 
-    private fun stopFile() {
-        fileRow.get()?.let { if (it.player is InlineMediaView) it.removePlayer() }
-        fileRow = WeakReference(null)
+    private fun stopFiles() {
+        for (row in ArrayList(rows)) if (row.player is InlineMediaView) row.removePlayer()
     }
 
     private fun openViewer(context: Context, embed: MessageEmbed, video: String) {
@@ -378,7 +392,7 @@ internal class PlayEmbedsFix :
         override fun toggleFullscreen(stage: VideoStage) {
             val screen = fullscreen ?: return
             val from = ChannelListParts.activityOf(stage.context)
-            if (from != null && player?.isFullscreen != true) screen.open(from) else screen.close()
+            if (from != null && !stage.player.isFullscreen) screen.open(from, stage.player) else screen.close()
         }
 
         override fun openLink(context: Context, playback: Playback) {
@@ -393,22 +407,24 @@ internal class PlayEmbedsFix :
         }
 
         override fun close(stage: VideoStage) {
-            fullscreen?.close()
-            player?.stop()
+            fullscreen?.let { if (it.player === stage.player) it.close() }
+            stage.player.stop()
         }
 
         override fun skipSeconds(): Int = choiceOf(skipChoice).toIntOrNull() ?: 0
     }
 
     private val songActions = object : SongBar.Actions {
+        override fun playerOf(key: String): StreamPlayer? = players?.of(key)
+
         override fun play(bar: SongBar) {
             val entry = songs[bar] ?: return
             val link = serviceOf(entry.embed) ?: return
-            val player = player ?: return
-            stopFile()
-            floatingClosed = false
-            player.start(Playback(bar.key, link, entry.message.channelId, entry.message.id, entry.embed.j() ?: link.service.title))
-            player.showIn(bar)
+            val players = players ?: return
+            // The newest one gets the floating player.
+            floatingSong = null
+            val playback = Playback(bar.key, link, entry.message.channelId, entry.message.id, entry.embed.j() ?: link.service.title)
+            players.start(playback).showIn(bar)
         }
 
         override fun openLink(context: Context, link: ServiceLink) = browse(context, link)
@@ -418,22 +434,39 @@ internal class PlayEmbedsFix :
         UriHandler.INSTANCE.handle(context, link.url, false, false, null)
     }
 
+    /** Other apps pause for embeds unless that's off, but a call doesn't: it would lose the sound it has. */
+    private fun othersPause() = !isOptionOn(alongOption) && StoreStream.getVoiceChannelSelected().selectedVoiceChannelId <= 0
+
     private val host = object : StreamPlayer.Host {
         override fun defaultSide(): Int = choiceOf(qualityChoice).toIntOrNull() ?: 1080
 
-        override fun pausesOtherApps(): Boolean = !isOptionOn(alongOption)
+        override fun several(): Boolean = isOptionOn(severalOption)
 
-        override fun onStopped(playback: Playback) {
+        override fun pausesOtherApps(): Boolean = !isOptionOn(severalOption) && othersPause()
+
+        override fun onStarts() {
+            PlayTurns.start(this@PlayEmbedsFix)
+            if (!isOptionOn(severalOption)) stopFiles()
+        }
+
+        override fun onStopped(player: StreamPlayer, playback: Playback) {
+            players?.remove(player)
+            if (floatingSong === player) floatingSong = null
             for (row in ArrayList(rows)) {
+                if (row.key != playback.key) continue
                 if (row.player is VideoStage) row.removePlayer()
                 row.bar?.refresh()
             }
         }
 
         /** In place of the whole card, the card comes back. */
-        override fun onEnded(playback: Playback) {
-            if (playback.link.service.audio || player?.isFullscreen == true || !isOptionOn(wholeOption)) return
-            main.post { player?.let { if (it.playback === playback && playback.ended) it.stop() } }
+        override fun onEnded(player: StreamPlayer, playback: Playback) {
+            if (playback.link.service.audio || player.isFullscreen || !isOptionOn(wholeOption)) return
+            main.post { if (player.playback === playback && playback.ended) player.stop() }
+        }
+
+        override fun onChanged() {
+            focus?.update()
         }
 
         override fun onProgress() = updateFloating()
@@ -441,44 +474,56 @@ internal class PlayEmbedsFix :
 
     // region floating player
 
-    private var floatingClosed = false
+    /** What the floating player is for, while it's shown. */
+    private var floatingSong: StreamPlayer? = null
     private val visibleArea = Rect()
 
     private val floating: FloatingPlayer = FloatingPlayer(object : FloatingPlayer.Actions {
         override fun toggle() {
-            player?.toggle()
+            floatingSong?.toggle()
         }
 
         override fun open() {
-            val now = player?.playback ?: return
+            val now = floatingSong?.playback ?: return
             StoreStream.getMessagesLoader().jumpToMessage(now.channelId, now.messageId)
         }
 
         override fun close() {
-            floatingClosed = true
-            player?.pause()
-            floating.hide()
+            val song = floatingSong
+            song?.playback?.floatingClosed = true
+            song?.pause()
+            // Another song may still play.
+            updateFloating()
         }
     })
 
-    /** A song whose message isn't on screen gets the audio player's floating player. */
+    /**
+     * A song whose message isn't on screen gets the audio player's floating player. There's one: it stays with its
+     * song, also paused, until that's closed or on screen again, and then goes to the newest other one that plays.
+     */
     private fun updateFloating() {
-        val player = player
-        val now = player?.playback
-        if (now == null || !now.link.service.audio || now.problem != null) {
-            floating.hide()
-            return
-        }
-        // Played again from its message.
-        if (player.isPlaying && floatingClosed && !floating.isShown && onScreen(now)) floatingClosed = false
         val screen = OpenActivities.front()
-        if (screen == null || floatingClosed || onScreen(now) || (!floating.isShown && !player.wantsToPlay)) {
+        val player = if (screen == null) null else floatingSong?.takeIf { floats(it) } ?: players?.all?.lastOrNull { it.wantsToPlay && floats(it) }
+        floatingSong = player
+        val now = player?.playback
+        if (screen == null || player == null || now == null) {
             floating.hide()
             return
         }
         val length = player.length
         val fraction = if (length > 0) Math.min(1f, player.position.toFloat() / length) else 0f
         floating.show(screen, now.stream?.title ?: now.title, now.link.service.title, player.wantsToPlay, fraction, false)
+    }
+
+    private fun floats(player: StreamPlayer): Boolean {
+        val now = player.playback ?: return false
+        if (!now.link.service.audio || now.problem != null) return false
+        if (onScreen(now)) {
+            // Played again from its message.
+            if (player.isPlaying) now.floatingClosed = false
+            return false
+        }
+        return !now.floatingClosed
     }
 
     private fun onScreen(now: Playback): Boolean {
@@ -498,7 +543,7 @@ internal class PlayEmbedsFix :
     private var resumed: WeakReference<Activity>? = null
 
     /** Nothing of Discord came to the front after a screen left it. */
-    private val pauseWhenLeft = Runnable { if (resumed?.get() == null) player?.pause() }
+    private val pauseWhenLeft = Runnable { if (resumed?.get() == null) players?.pauseAll() }
 
     private val screens = object : Application.ActivityLifecycleCallbacks {
         override fun onActivityResumed(activity: Activity) {

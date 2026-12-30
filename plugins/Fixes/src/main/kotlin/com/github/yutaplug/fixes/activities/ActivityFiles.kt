@@ -31,6 +31,8 @@ internal object ActivityFiles {
         var self: ActivityResultLauncher<String>? = null
         val opened = registry.register(PICK_KEY, ActivityResultContracts.GetContent()) { uri ->
             self?.unregister()
+            // It would keep the screen, which can be closed soon, until the next pick.
+            if (launcher === self) launcher = null
             if (!answered) {
                 answered = true
                 then(uri)

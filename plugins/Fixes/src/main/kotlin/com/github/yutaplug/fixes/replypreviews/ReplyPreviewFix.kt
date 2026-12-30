@@ -29,6 +29,8 @@ import de.robv.android.xposed.XC_MethodHook
  * the line took taps meant for the line ([ReplyTaps.freeTag]), and jumping to the message right above the "New messages"
  * divider went to the divider instead ([messageNotDivider]).
  *
+ * [KeptReplies] keeps the line from turning into "Message could not be loaded." after a while.
+ *
  * Hooked on the public `onConfigure`, after Discord's own preview (its method is private, so ART can inline it).
  */
 internal class ReplyPreviewFix :
@@ -38,8 +40,10 @@ internal class ReplyPreviewFix :
         "Replies to a GIF, an image or video link, or a forward of one say \"Tap to see attachment\" above them, like " +
             "replies to other attachments, instead of nothing. Tapping a reply to someone you blocked says so instead of " +
             "jumping to a wrong message. Tapping the server tag there jumps like the rest of the line, and tapping a reply " +
-            "to the message right above the \"New messages\" line jumps to it.",
+            "to the message right above the \"New messages\" line jumps to it. Replies no longer change to \"Message could " +
+            "not be loaded\" when the app has been open or connected for long.",
     ) {
+    private val keptReplies by lazy { KeptReplies(logger) }
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
     private val noTextId by lazy { Utils.getResId("reply_quote_no_text_content_mobile", "string") }
 
@@ -92,6 +96,7 @@ internal class ReplyPreviewFix :
             Hook { call -> messageNotDivider(call) },
         )
         UnreadBarJump.patch(patcher)
+        keptReplies.start(patcher)
     }
 
     /**

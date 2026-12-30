@@ -10,7 +10,6 @@ import android.view.ViewGroup
 import android.widget.TextView
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
-import com.aliucord.patcher.Hook
 import com.discord.models.message.Message
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
@@ -20,6 +19,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.compactmessages.CompactRow
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.forwardlook.ForwardLook
+import de.robv.android.xposed.XC_MethodHook
 import java.util.WeakHashMap
 
 /**
@@ -72,13 +72,17 @@ internal class EmptyTextGapFix :
             WidgetChatListAdapterItemMessage::class.java,
             "onConfigure",
             arrayOf(Int::class.javaPrimitiveType!!, ChatListEntry::class.java),
-            Hook { call ->
-                val entry = call.args[1] as? MessageEntry ?: return@Hook
-                val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView as? ViewGroup ?: return@Hook
-                try {
-                    fit(row, entry.message)
-                } catch (e: Throwable) {
-                    logger.error("Couldn't fit a message without text", e)
+            // After-hooks run lowest priority first: by now plugins have added their own text to a message without any,
+            // like BetterMessageLogger's "(deleted)", which the attachment covered when this ran before it.
+            object : XC_MethodHook(PRIORITY_HIGHEST - 1) {
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    val entry = call.args[1] as? MessageEntry ?: return
+                    val row = (call.thisObject as WidgetChatListAdapterItemMessage).itemView as? ViewGroup ?: return
+                    try {
+                        fit(row, entry.message)
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't fit a message without text", e)
+                    }
                 }
             },
         )
@@ -107,16 +111,29 @@ internal class EmptyTextGapFix :
         if (guess > 0 && onlyStickers(message)) beforeSticker[row] = true else beforeSticker.remove(row)
         val amount = if (guess > 0) guess + stickerPadding(row) else 0
         if (amount <= 0) {
-            if (overlaps.remove(row) != null) endHighlights(row, 0)
+            if (overlaps.remove(row) != null) {
+                endHighlights(row, 0)
+                placeNextRow(row)
+            }
             return
         }
-        overlaps[row] = amount
+        val changed = overlaps.put(row, amount) != amount
         endHighlights(row, amount)
         if (touchable.put(row, true) == null) {
             row.setOnTouchListener(passThrough)
             row.addOnLayoutChangeListener(remeasure)
         }
         (row.parent as? RecyclerView)?.let { addTo(it) } ?: row.post { (row.parent as? RecyclerView)?.let { addTo(it) } }
+        if (changed) placeNextRow(row)
+    }
+
+    /**
+     * Has the list ask for [row]'s overlap again. It only does so by itself for rows it fills in, not when a plugin sets
+     * up one that's on screen (BetterMessageLogger does when a message is deleted), and the old overlap stayed.
+     */
+    private fun placeNextRow(row: View) {
+        val list = row.parent as? RecyclerView ?: return
+        if (!list.isComputingLayout) list.invalidateItemDecorations()
     }
 
     /**

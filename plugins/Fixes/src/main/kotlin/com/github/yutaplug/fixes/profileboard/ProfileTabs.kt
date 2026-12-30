@@ -90,7 +90,13 @@ internal class BoxTabs private constructor(private val tabs: SegmentedControlCon
 
 /** Newer Discord's tabs: only their titles, with a line under the open one, over a thin one under them all. */
 @SuppressLint("ViewConstructor")
-internal class LineTabs(context: Context, titles: List<String>) : LinearLayout(context), ProfileTabs {
+internal class LineTabs(
+    context: Context,
+    titles: List<String>,
+    /** Larger ones that start at the side and only take the room they need, as on newer Discord's channel pages. */
+    private val packed: Boolean = false,
+) : LinearLayout(context),
+    ProfileTabs {
     override val view: View get() = this
     override var onPick: (Int) -> Unit = {}
 
@@ -106,7 +112,8 @@ internal class LineTabs(context: Context, titles: List<String>) : LinearLayout(c
     init {
         orientation = VERTICAL
         val side = ThemeUi.dp(context, 16)
-        setPadding(side, ThemeUi.dp(context, 4), side, 0)
+        // Then the line under them goes from side to side.
+        (if (packed) row else this).setPadding(side, ThemeUi.dp(context, 4), side, 0)
         for (title in titles) add(title)
         addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         val under = View(context)
@@ -118,7 +125,7 @@ internal class LineTabs(context: Context, titles: List<String>) : LinearLayout(c
     private fun add(text: String) {
         val title = TextView(context, null, 0, R.i.UiKit_TextView_Semibold)
         title.text = text
-        title.textSize = 14f
+        title.textSize = if (packed) 16f else 14f
         title.maxLines = 1
         title.gravity = Gravity.CENTER
         val ends = ThemeUi.dp(context, 12)
@@ -126,11 +133,17 @@ internal class LineTabs(context: Context, titles: List<String>) : LinearLayout(c
         val line = View(context)
         val column = LinearLayout(context)
         column.orientation = VERTICAL
-        column.addView(title, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        val inset = ThemeUi.dp(context, 12)
+        // A packed column gets its width from the title: with nothing in it but what fills it, it would take all there is.
+        val width = if (packed) LayoutParams.WRAP_CONTENT else LayoutParams.MATCH_PARENT
+        column.addView(title, LayoutParams(width, LayoutParams.WRAP_CONTENT))
+        val inset = if (packed) 0 else ThemeUi.dp(context, 12)
         column.addView(line, LayoutParams(LayoutParams.MATCH_PARENT, ThemeUi.dp(context, 3)).apply { setMargins(inset, 0, inset, 0) })
         // Each as wide as its title, and the same bit of what's left.
-        row.addView(column, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, 1f))
+        val share = if (packed) 0f else 1f
+        row.addView(
+            column,
+            LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT, share).apply { if (packed) marginEnd = ThemeUi.dp(context, 24) },
+        )
         val number = tabs.size
         column.setOnClickListener { onPick(number) }
         tabs.add(Tab(column, title, line))

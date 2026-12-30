@@ -96,6 +96,11 @@ internal object ChangelogScreen {
                     } catch (e: Throwable) {
                         logger.error("Couldn't make a changelog's versions bigger", e)
                     }
+                    try {
+                        ChangelogGaps.add(call.args[0] as Context, text, ChangelogVersions.placesIn(text))
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't add space to a changelog", e)
+                    }
                 },
             )
         }
@@ -195,8 +200,14 @@ internal object ChangelogScreen {
             check()
         }
 
-        private fun render(view: LinkifiedTextView, text: String) =
-            view.setDraweeSpanStringBuilder(ChangeLogParser.INSTANCE.parse(view.context, text, false, onLink))
+        private fun render(view: LinkifiedTextView, text: String) {
+            val parsed = ChangeLogParser.INSTANCE.parse(view.context, text, false, onLink)
+            view.setDraweeSpanStringBuilder(parsed)
+            if (view === first) return
+            // ChangelogGaps leaves no space above a text's first line, which only the first part should start without.
+            val above = if (0 in ChangelogVersions.placesIn(parsed)) ChangelogGaps.aboveVersion(view.context) else 0
+            view.setPaddingRelative(view.paddingStart, above, view.paddingEnd, 0)
+        }
 
         private fun copyOfFirst() = LinkifiedTextView(first.context).apply {
             setTextSize(TypedValue.COMPLEX_UNIT_PX, first.textSize)

@@ -31,6 +31,8 @@ import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.copytoast.CopyToastFix
 import com.github.yutaplug.fixes.galleryorder.GalleryOrderFix
+import com.github.yutaplug.fixes.deletedstatus.DeleteStatusButtonFix
+import com.github.yutaplug.fixes.deletedstatus.DeletedStatusFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
 import com.github.yutaplug.fixes.embedmentions.EmbedMentionsFix
 import com.github.yutaplug.fixes.embedplayer.PlayEmbedsFix
@@ -112,6 +114,7 @@ import com.github.yutaplug.fixes.silentleave.SilentLeaveFix
 import com.github.yutaplug.fixes.sentspoilers.SentSpoilersFix
 import com.github.yutaplug.fixes.groupicons.GroupIconsFix
 import com.github.yutaplug.fixes.channelflash.ChannelFlashFix
+import com.github.yutaplug.fixes.channelmedia.ChannelMediaFix
 import com.github.yutaplug.fixes.unreadchat.UnreadMessagesFix
 import com.github.yutaplug.fixes.serverrules.ServerRulesFix
 import com.github.yutaplug.fixes.linkparens.LinkParenthesesFix
@@ -178,6 +181,7 @@ import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
+import com.github.yutaplug.fixes.pingcorners.PingCornersFix
 import com.github.yutaplug.fixes.profilecaptcha.ProfileCaptchaFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
 import com.github.yutaplug.fixes.readablenames.ReadableNamesFix
@@ -193,9 +197,11 @@ import com.github.yutaplug.fixes.savedmessages.BookmarksFix
 import com.github.yutaplug.fixes.savedmessages.RemindersFix
 import com.github.yutaplug.fixes.screenrefresh.ScreenRefreshFix
 import com.github.yutaplug.fixes.searchfilters.SearchFiltersFix
+import com.github.yutaplug.fixes.searchgap.SearchGapFix
 import com.github.yutaplug.fixes.searchhistory.ClearedSearchHistory
 import com.github.yutaplug.fixes.searchkept.SearchKeptFix
 import com.github.yutaplug.fixes.searchmenu.SearchMessageMenuFix
+import com.github.yutaplug.fixes.searchplace.SearchPlaceFix
 import com.github.yutaplug.fixes.searchpreview.SearchPreviewFix
 import com.github.yutaplug.fixes.serverhold.ServerHoldFix
 import com.github.yutaplug.fixes.servericons.ServerIconQualityFix
@@ -322,6 +328,8 @@ class Fixes : Plugin() {
         ReactionWidthFix(),
         WidePanelsFix(),
         StatusEmojiFix(),
+        DeletedStatusFix(),
+        DeleteStatusButtonFix(),
         VoiceFix(),
         VoiceDisplayNamesFix(),
         NewBadgesFix(),
@@ -332,6 +340,7 @@ class Fixes : Plugin() {
         SpoilerTapsFix(),
         GroupIconsFix(),
         FileNamesFix(),
+        PingCornersFix(),
         ChannelFlashFix(),
         NsfwFlashFix(),
         DmListTopFix(),
@@ -351,6 +360,7 @@ class Fixes : Plugin() {
         ReplyPreviewFix(),
         ClearedSearchHistory(),
         SearchKeptFix(),
+        SearchGapFix(),
         SmallScreenSearchFix(),
         ServerSheetLayout(),
         NicknameWithoutNitro(),
@@ -471,6 +481,7 @@ class Fixes : Plugin() {
         DevicesFix(),
         SkinTonesFix(),
         MediaGroupsFix(),
+        ChannelMediaFix(),
         CallTimeFix(),
         VoiceActivitiesFix(),
         ProfileStylesFix(),
@@ -520,6 +531,7 @@ class Fixes : Plugin() {
         InstantSend(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
+        SearchPlaceFix(),
         MediaDimFix(),
         ChannelListScroll(),
         ExpandedSheetsFix(),

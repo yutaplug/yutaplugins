@@ -7,15 +7,22 @@ import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.discord.api.botuikit.ActionRowComponent
 import com.discord.api.channel.Channel
+import com.discord.models.guild.Guild
 import com.discord.models.message.Message
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemBotComponentRow
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.entries.BotUiComponentEntry
 import com.discord.widgets.chat.list.entries.ChatListEntry
+import com.discord.widgets.chat.list.entries.DividerEntry
 import com.discord.widgets.chat.list.entries.LoadingEntry
+import com.discord.widgets.chat.list.entries.MentionFooterEntry
+import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.MessageHeaderEntry
 import com.discord.widgets.chat.list.entries.ReactionsEntry
+import com.discord.widgets.chat.list.entries.ThreadEmbedEntry
+import com.discord.widgets.chat.pins.WidgetChannelPinnedMessages
 import com.discord.widgets.search.results.WidgetSearchResults
+import com.discord.widgets.user.WidgetUserMentions
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.forwardlook.ForwardLook
 import org.json.JSONObject
@@ -48,7 +55,7 @@ internal class ComponentsV2Fix :
     override fun start(context: Context) {
         RawComponents.use(this)
         patchRows()
-        patchSearchResults()
+        patchOtherLists()
         linkEmbeds.start()
         ForwardedComponents(this).start()
     }
@@ -74,6 +81,7 @@ internal class ComponentsV2Fix :
                 val row = call.thisObject as WidgetChatListAdapterItemBotComponentRow
                 try {
                     rebuild(row)
+                    jumpOnTap(row)
                 } catch (e: Throwable) {
                     logger.error("Could not draw a message's components", e)
                 }
@@ -129,96 +137,86 @@ internal class ComponentsV2Fix :
     }
 
     /**
-     * Discord 126.21 calls WidgetChatListModelMessages.getMessageItems with the bot-components flag set to false
-     * for search results, so no BotUiComponentEntry rows are created there. Add them for messages with v2 components
-     * right before the message's reactions (or end of its section). Display-only because SearchResultAdapterEventHandler
-     * ignores component clicks.
+     * Discord makes the rows of search, mentions (also with bookmarks and reminders in it) and pins with its
+     * `showBotComponents` off, so a message that's only a layout had just its author there. Its row is added to each
+     * list as Discord makes it. Buttons do nothing there: those lists ignore them.
      */
-    private fun patchSearchResults() {
-        val target = try {
-            Class.forName("com.discord.widgets.search.results.WidgetSearchResults\$Model\$Companion\$get\$1\$1")
-                .declaredMethods
-                .firstOrNull {
-                    it.name == "invoke" &&
-                        it.parameterTypes.size == 10 &&
-                        it.returnType == WidgetSearchResults.Model::class.java
-                }
-        } catch (e: Throwable) {
-            logger.warn("Could not find search results model builder: $e")
-            null
-        } ?: return
-        patcher.patch(
-            target,
-            Hook { call ->
-                try {
-                    val model = call.result as? WidgetSearchResults.Model ?: return@Hook
-                    val entries = model.list as? MutableList<ChatListEntry> ?: return@Hook
-                    if (entries.isEmpty()) return@Hook
-                    @Suppress("UNCHECKED_CAST")
-                    val channels = call.args[6] as? Map<Long, Channel> ?: return@Hook
-                    val isCompact = call.args[7] as? Boolean ?: false
-                    insertSearchComponents(entries, channels, isCompact)
-                } catch (e: Throwable) {
-                    logger.error("Could not add components to search results", e)
-                }
-            },
-        )
+    private fun patchOtherLists() {
+        // Where each list's function has the channels (or, in pins, the server) and whether emojis are animated.
+        patchList(WidgetSearchResults.Model::class.java, 6, 7)
+        patchList(WidgetUserMentions.Model::class.java, 2, 8)
+        patchList(WidgetChannelPinnedMessages.Model::class.java, 7, 5)
     }
 
-    private fun insertSearchComponents(
-        entries: MutableList<ChatListEntry>,
-        channels: Map<Long, Channel>,
-        isCompact: Boolean,
-    ) {
-        var hasV2 = false
-        var check = 0
-        while (check < entries.size) {
-            val entry = entries[check++]
-            if (entry is MessageHeaderEntry && entry.message.components?.any { it is V2Component } == true) {
-                hasV2 = true
-                break
-            }
-        }
-        if (!hasV2) return
-
-        val out = ArrayList<ChatListEntry>(entries.size + 8)
-        var pendingMessage: Message? = null
-        var pendingInserted = false
-
-        fun flushPending() {
-            val message = pendingMessage ?: return
-            pendingMessage = null
-            if (pendingInserted) return
-            val guildId = channels[message.channelId]?.i() ?: 0L
-            out.addAll(createBotComponentEntries(message, guildId, isCompact))
-        }
-
-        var i = 0
-        while (i < entries.size) {
-            val entry = entries[i++]
-            when (entry) {
-                is MessageHeaderEntry -> {
-                    flushPending()
-                    val msg = entry.message
-                    pendingMessage = if (msg.components?.any { it is V2Component } == true) msg else null
-                    pendingInserted = false
-                }
-                is BotUiComponentEntry -> pendingInserted = true
-                is ReactionsEntry -> {
-                    if (pendingMessage != null && !pendingInserted) {
-                        val message = pendingMessage!!
-                        val guildId = channels[message.channelId]?.i() ?: 0L
-                        out.addAll(createBotComponentEntries(message, guildId, isCompact))
-                        pendingInserted = true
+    private fun patchList(model: Class<out WidgetChatListAdapter.Data>, place: Int, animated: Int) {
+        try {
+            // The function that turns the messages into the list's rows. Its other `invoke` only calls this one.
+            val make = Class.forName("${model.name}\$Companion\$get\$1\$1").declaredMethods
+                .first { it.name == "invoke" && it.returnType == model }
+            patcher.patch(
+                make,
+                Hook { call ->
+                    try {
+                        val made = call.result as? WidgetChatListAdapter.Data ?: return@Hook
+                        addLayouts(made.list, call.args[place], call.args[animated] as Boolean)
+                    } catch (e: Throwable) {
+                        logger.error("Could not add bot message layouts to ${model.name}", e)
                     }
+                },
+            )
+        } catch (e: Throwable) {
+            logger.error("Could not find what makes the rows of ${model.name}", e)
+        }
+    }
+
+    /** Adds the missing layout rows to [entries], where chat has them: before the message's reactions and thread. */
+    private fun addLayouts(entries: List<ChatListEntry>, place: Any?, animated: Boolean) {
+        if (entries.none { it is MessageEntry && hasLayout(it.message) }) return
+        val out = ArrayList<ChatListEntry>(entries.size + 8)
+        var waiting: Message? = null
+
+        fun addWaiting() {
+            val message = waiting ?: return
+            waiting = null
+            val guildId = when (place) {
+                is Map<*, *> -> (place[message.channelId] as? Channel)?.i()
+                is Guild -> place.id
+                else -> null
+            }
+            out.addAll(createBotComponentEntries(message, guildId ?: 0L, animated))
+        }
+
+        for (entry in entries) {
+            when (entry) {
+                is MessageEntry -> {
+                    addWaiting()
+                    waiting = entry.message.takeIf(::hasLayout)
                 }
-                is LoadingEntry -> flushPending()
+                // It's there already.
+                is BotUiComponentEntry -> waiting = null
+                is ReactionsEntry, is ThreadEmbedEntry, is MessageHeaderEntry, is DividerEntry, is LoadingEntry,
+                is MentionFooterEntry,
+                -> addWaiting()
             }
             out.add(entry)
         }
-        flushPending()
-        entries.clear()
-        entries.addAll(out)
+        addWaiting()
+        @Suppress("UNCHECKED_CAST")
+        (entries as MutableList<ChatListEntry>).apply {
+            clear()
+            addAll(out)
+        }
+    }
+
+    private fun hasLayout(message: Message): Boolean = message.components?.any { it is V2Component } == true
+
+    /** Outside of chat, a tap on a message jumps to it, also on its embeds. Discord's row for components has no tap. */
+    private fun jumpOnTap(row: WidgetChatListAdapterItemBotComponentRow) {
+        val adapter = row.adapter as WidgetChatListAdapter
+        when (adapter.data) {
+            is WidgetSearchResults.Model, is WidgetUserMentions.Model, is WidgetChannelPinnedMessages.Model ->
+                row.itemView.setOnClickListener { adapter.eventHandler.onMessageClicked(row.entry.message, false) }
+        }
     }
 
     private val chatListEntryCompanion by lazy {
@@ -232,10 +230,10 @@ internal class ComponentsV2Fix :
     }
 
     @Suppress("UNCHECKED_CAST")
-    private fun createBotComponentEntries(message: Message, guildId: Long, isCompact: Boolean): Collection<ChatListEntry> {
+    private fun createBotComponentEntries(message: Message, guildId: Long, animated: Boolean): Collection<ChatListEntry> {
         val companion = chatListEntryCompanion ?: return emptyList()
         val method = createBotComponentsMethod ?: return emptyList()
-        return method.invoke(companion, message, guildId, null, isCompact) as? Collection<ChatListEntry> ?: emptyList()
+        return method.invoke(companion, message, guildId, null, animated) as? Collection<ChatListEntry> ?: emptyList()
     }
 
     private fun endMargin(view: View): Int {

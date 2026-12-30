@@ -562,11 +562,10 @@ internal class AudioPlayerFix :
     /**
      * [app] with a copy of [screen]'s theme. The app's own context has the phone's default theme, not Discord's, so
      * the player view's controls (text styled with Discord's theme colors) fail to inflate from it on some phones.
-     * `setTo` copies the theme's values, so nothing here holds the screen.
      */
     private fun themedApp(app: Context, screen: Context): Context {
         if (app === screen) return app
-        return ContextThemeWrapper(app, 0).also { it.theme.setTo(screen.theme) }
+        return ContextThemeWrapper(app, 0).also { ThemeUi.copyTheme(screen, it) }
     }
 
     /** Keeps where [current] is (or forgets it, if it played to the end) before another file takes the player. */

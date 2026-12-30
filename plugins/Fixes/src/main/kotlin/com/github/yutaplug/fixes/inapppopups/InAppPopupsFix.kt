@@ -3,6 +3,7 @@ package com.github.yutaplug.fixes.inapppopups
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.text.SpannableStringBuilder
 import androidx.fragment.app.FragmentActivity
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
@@ -10,10 +11,12 @@ import com.discord.models.guild.Guild
 import com.discord.models.member.GuildMember
 import com.discord.models.message.Message
 import com.discord.stores.StoreStream
+import com.discord.utilities.guildautomod.AutoModUtils
 import com.discord.utilities.icon.IconUtils
 import com.discord.widgets.notice.NoticePopup
 import com.discord.widgets.notice.NoticePopupChannel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.notificationtext.AutoModText
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -64,6 +67,7 @@ internal class InAppPopupsFix :
     override fun start(context: Context) {
         patchNames()
         patchServerIcon()
+        patchAutoMod()
         patcher.patch(
             NoticePopup::class.java.getDeclaredMethod(
                 "enqueue",
@@ -115,6 +119,21 @@ internal class InAppPopupsFix :
                 message.mentions?.forEach { add(it.id) }
                 message.interaction?.c()?.let { add(it.id) }
                 call.args[MEMBERS_ARG] = members
+            },
+        )
+    }
+
+    /** Says what an AutoMod alert is about: Discord only knows a message's text and its embed's title, and it has neither. */
+    private fun patchAutoMod() {
+        patcher.patch(
+            NoticePopupChannel::class.java.declaredMethods.single { it.name == "createModel" },
+            Hook { call ->
+                val message = call.args[MESSAGE_ARG] as Message
+                if (message.type != AutoModText.MESSAGE_TYPE || !message.content.isNullOrEmpty()) return@Hook
+                val embed = message.embeds?.firstOrNull() ?: return@Hook
+                val body = (call.result as? NoticePopupChannel.Model)?.noticeBody as? SpannableStringBuilder ?: return@Hook
+                // So far it's only the author's name. (c() is the embed's description.)
+                body.append(AutoModText.of(embed.c()) { AutoModUtils.INSTANCE.getEmbedFieldValue(embed, it) })
             },
         )
     }

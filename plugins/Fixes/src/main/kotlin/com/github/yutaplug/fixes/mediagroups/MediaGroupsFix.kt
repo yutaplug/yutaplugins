@@ -56,6 +56,7 @@ internal class MediaGroupsFix :
 
     override fun start(context: Context) {
         if (isOptionOn(gridOption)) patchGrid() else patchTaps()
+        MediaViewer.isAttachedHere = true
 
         patcher.patch(
             WidgetMedia::class.java.getDeclaredMethod("onViewBound", View::class.java),
@@ -124,9 +125,8 @@ internal class MediaGroupsFix :
     /** Opens [media]'s item at [position], with the spoilers seen in the chat uncovered. */
     private fun openGroup(context: Context, entry: AttachmentEntry, media: List<MediaItem>, position: Int) {
         if (position < 0) return
-        val revealed = HashSet<Int>()
-        for (item in media) if (!MediaGrid.isHidden(item, entry.messageState)) revealed.add(item.embedIndex)
-        MediaViewer.open(context, entry.message.id, media, revealed, position)
+        for (item in media) item.isRevealed = !MediaGrid.isHidden(item, entry.messageState)
+        MediaViewer.open(context, entry.message.id, media, position)
     }
 
     /**
@@ -134,6 +134,7 @@ internal class MediaGroupsFix :
      * the hooks gone nothing would hide them anymore: a grid would stay over every image later shown in its row.
      */
     override fun stop(context: Context) {
+        MediaViewer.isAttachedHere = false
         val rows = synchronized(gridRows) { ArrayList(gridRows.keys).also { gridRows.clear() } }
         if (rows.isEmpty()) return
         Utils.mainThread.post {

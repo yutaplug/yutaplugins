@@ -33,7 +33,7 @@ import com.lytefast.flexinput.R
 @SuppressLint("ViewConstructor")
 internal class VideoStage(
     context: Context,
-    private val player: StreamPlayer,
+    val player: StreamPlayer,
     icons: Resources?,
     private val fullscreen: Boolean,
     private val actions: Actions,

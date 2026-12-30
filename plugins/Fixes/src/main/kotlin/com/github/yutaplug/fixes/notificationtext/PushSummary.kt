@@ -65,6 +65,7 @@ internal class PushSummary(
         return when {
             push["message_reference_type"] == FORWARD -> "Forwarded a message"
             push["message_type_"] == POLL_RESULT -> "Poll ended"
+            push["message_type_"] == AUTOMOD -> "AutoMod alert"
             pollQuestion(message) != null || message?.optJSONObject("poll") != null -> "Sent a poll"
             (message?.optJSONArray("sticker_items")?.length() ?: 0) > 0 -> "Sent a sticker"
             flags and VOICE_MESSAGE != 0L -> "Sent a voice message"
@@ -114,6 +115,11 @@ internal class PushSummary(
     private fun addEmbed(embed: JSONObject) {
         // The message's type says it too, should the push's embed come without one.
         if (embed.optString("type") == "poll_result" || push["message_type_"] == POLL_RESULT) return addPollResult(embed)
+        if (embed.optString("type").startsWith("auto_moderation_") || push["message_type_"] == AUTOMOD) {
+            val values = HashMap<String, String>()
+            readFields(embed, values)
+            return add(AutoModText.of(text(embed, "description")) { values[it] })
+        }
         add(text(embed.optJSONObject("author"), "name"))
         add(text(embed, "title"))
         add(text(embed, "description"))
@@ -238,6 +244,7 @@ internal class PushSummary(
         /** `message_reference_type`, `message_type_` and a bit of `message_flags`. */
         const val FORWARD = "1"
         const val POLL_RESULT = "46"
+        const val AUTOMOD = AutoModText.MESSAGE_TYPE.toString()
         const val VOICE_MESSAGE = 1L shl 13
 
         val SPOILER: Pattern = Pattern.compile("\\|\\|.+?\\|\\|", Pattern.DOTALL)

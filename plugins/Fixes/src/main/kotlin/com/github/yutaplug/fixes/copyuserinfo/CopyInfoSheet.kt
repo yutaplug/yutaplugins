@@ -86,21 +86,11 @@ internal class CopyInfoSheet(private val info: ProfileInfo? = null) : BottomShee
         download("Server Banner", profile.guildBannerUrl, "$stem-server-banner")
     }
 
-    /** A copy of the ⋮ menu's Remove Friend row, with [label] and an icon colored like that menu's own. */
-    private fun row(context: Context, label: String, iconName: String, click: () -> Unit): View {
-        val menu = LayoutInflater.from(context).inflate(Utils.getResId("user_actions_dialog", "layout"), null) as ViewGroup
-        val row = menu.findViewById<TextView>(Utils.getResId("user_actions_dialog_remove_friend_item", "id"))
-        (row.parent as ViewGroup).removeView(row)
-        row.id = View.generateViewId()
-        row.text = label
-        row.visibility = View.VISIBLE
-        row.setCompoundDrawablesRelativeWithIntrinsicBounds(menuIcon(context, iconName), null, null, null)
-        row.setOnClickListener {
+    private fun row(context: Context, label: String, iconName: String, click: () -> Unit): View =
+        menuRow(context, label, menuIcon(context, iconName)) {
             click()
             dismiss()
         }
-        return row
-    }
 
     private fun copyText(context: Context, label: String, value: String) {
         try {
@@ -153,5 +143,18 @@ internal class CopyInfoSheet(private val info: ProfileInfo? = null) : BottomShee
         }
 
         fun copyIcon(context: Context): Drawable? = menuIcon(context, COPY_ICON)
+
+        /** A copy of the ⋮ menu's Remove Friend row, with [label] and [icon] (a [menuIcon], to match that menu's own). */
+        fun menuRow(context: Context, label: String, icon: Drawable?, click: () -> Unit): View {
+            val menu = LayoutInflater.from(context).inflate(Utils.getResId("user_actions_dialog", "layout"), null) as ViewGroup
+            val row = menu.findViewById<TextView>(Utils.getResId("user_actions_dialog_remove_friend_item", "id"))
+            (row.parent as ViewGroup).removeView(row)
+            row.id = View.generateViewId()
+            row.text = label
+            row.visibility = View.VISIBLE
+            row.setCompoundDrawablesRelativeWithIntrinsicBounds(icon, null, null, null)
+            row.setOnClickListener { click() }
+            return row
+        }
     }
 }

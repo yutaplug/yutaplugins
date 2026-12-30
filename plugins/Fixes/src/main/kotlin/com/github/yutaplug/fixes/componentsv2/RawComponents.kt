@@ -51,11 +51,15 @@ internal object RawComponents {
             adapter.declaredConstructors.single(),
             PreHook { call ->
                 val maps = call.args.withIndex().filter { it.value is Map<*, *> }
-                val byClass = maps.firstOrNull { (_, map) -> (map as Map<*, *>).keys.any { it is Class<*> } }?.value as Map<*, *>?
-                if (byClass == null || !byClass.containsKey(ActionRowComponent::class.java)) return@PreHook
+                val byClass = maps.firstOrNull { (_, map) -> (map as Map<*, *>).keys.any { it is Class<*> } } ?: return@PreHook
+                val adapters = byClass.value as Map<*, *>
+                if (!adapters.containsKey(ActionRowComponent::class.java)) return@PreHook
                 val byLabel = maps.firstOrNull { (_, map) -> (map as Map<*, *>).keys.any { it is String } } ?: return@PreHook
                 @Suppress("UNCHECKED_CAST")
                 call.args[byLabel.index] = WithUnknownTypes(byLabel.value as Map<String, TypeAdapter<*>>)
+                // Discord looks the adapter for writing up by class, and throws without one. BetterMessageLogger
+                // writes messages this way to save them.
+                call.args[byClass.index] = LinkedHashMap<Any?, Any?>(adapters).apply { put(V2Component::class.java, RawAdapter(0)) }
             },
         )
         // Forms go to their screen inside an Intent. Leaving a V2Component in there crashed the screen on some

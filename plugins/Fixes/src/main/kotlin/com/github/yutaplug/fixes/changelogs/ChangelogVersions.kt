@@ -22,6 +22,16 @@ internal object ChangelogVersions {
         return if (match.find()) match.end() else 0
     }
 
+    /** Where in [text] the headers that start with a version are. */
+    fun placesIn(text: Spanned): Set<Int> {
+        val places = HashSet<Int>()
+        for (span in text.getSpans(0, text.length, TextAppearanceSpan::class.java)) {
+            val start = text.getSpanStart(span)
+            if (endIn(text.subSequence(start, text.getSpanEnd(span))) > 0) places.add(start)
+        }
+        return places
+    }
+
     fun enlarge(text: Spannable) {
         // Only headers have these spans.
         for (span in text.getSpans(0, text.length, TextAppearanceSpan::class.java)) {

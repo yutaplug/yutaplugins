@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.60"
+version = "1.2.61"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,37 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.61
+        **Essential:**
+        * New, Gap above search results: no more empty space under the search box when you search messages
+        * New, Deleted status still showing: your custom status goes away on your profile and in the settings when you delete it
+        * New, Delete status button: newer Discord's button on the custom status screen
+        * New, Corners on ping badges: no more dark corners around the number of pings on the highlighted channel
+        * Play embeds: new option Play several at once, so starting an embed doesn't stop the others
+        * Audio player: playing audio files and voice messages no longer crashes the app on Android 9 and older
+        * Reply previews: replies no longer change to "Message could not be loaded" when the app has been open or connected for long
+        * In-app notifications and Message notifications: AutoMod alerts say what was blocked and by which rule
+        **Backports:**
+        * New, Media, files and links: a Media button above the member list shows everything sent in the channel, as a grid or a list **(replaces ChannelTabs)**
+        * Newer server settings: new Stickers page, where you can add, change and delete the server's stickers **(replaces ManageStickers)**
+        * Newer server settings: with the Create Expressions permission you can add emojis and stickers, and change your own
+        * Newer server settings: roles look like in newer Discord, with how many members each has, and pages for their permissions and members
+        * Newer server settings: set a role's icon, remove members from a role, or add up to 30 at once
+        * Newer server settings: roles and channels have the newer permissions, like Use Soundboard and Create Polls
+        * Newer server settings: saving a channel's permissions no longer takes away newer ones that were set elsewhere
+        * Bot message layouts: they show in Recent Mentions, bookmarks and pins too, and tapping one there or in search jumps to the message
+        * Bot message layouts: deleted bot messages kept by BetterMessageLogger still have their layout after a restart
+        * Slash commands: picking a person, channel or emoji from the suggestions no longer removes the option you're filling in
+        * New themes: drag your custom gradient's colors to reorder them, and swiping down no longer closes it. It has a back button instead
+        **Other:**
+        * New, Keep your place in search: after jumping to a message, opening search again shows the same results where you left off **(replaces SearchScrollSaver)**
+        * Stay connected in the background: new option Look offline while away, until you open Discord again or are on it on a computer
+        * Zoom into videos: new option Hide the zoom buttons
+        **Layout:**
+        * No gap above attachments: images no longer cover the "(deleted)" text of BetterMessageLogger
+        **Fixes:**
+        * Changelogs have some space above each version and between groups like Essential and Backports
+
         # 1.2.60
         **Layout:**
         * New in Cards, Card colors: choose the color of cards, Modern channel list's search button, Modern chat box and the status bubble

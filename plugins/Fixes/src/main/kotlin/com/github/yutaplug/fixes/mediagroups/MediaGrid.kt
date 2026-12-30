@@ -19,6 +19,7 @@ import com.discord.models.message.Message
 import com.discord.stores.StoreMessageState
 import com.discord.utilities.embed.EmbedResourceUtils
 import com.discord.utilities.images.MGImages
+import com.discord.widgets.media.WidgetMedia
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.logs.ImageLoadLog
@@ -27,9 +28,29 @@ import com.github.yutaplug.fixes.mediadownload.MediaKind
 import b.f.g.e.s as CenterCrop
 
 /** A message's media, in the message's order, with what the grid and the viewer need about each. */
-internal class MediaItem(val attachment: MessageAttachment, val embedIndex: Int) {
-    val isVideo get() = attachment.e() == MessageAttachmentType.VIDEO
+internal class MediaItem(private val messageId: Long, val attachment: MessageAttachment, val embedIndex: Int) : Viewable {
+    override val isVideo get() = attachment.e() == MessageAttachmentType.VIDEO
     val isSpoiler get() = attachment.h()
+
+    /** Whether its spoiler was opened, in the chat when the viewer was or in the viewer since. */
+    var isRevealed = false
+
+    override val isCovered get() = isSpoiler && !isRevealed
+
+    override fun uncover() {
+        if (!isCovered) return
+        isRevealed = true
+        StoreStream.getMessageState().revealSpoilerEmbed(messageId, embedIndex)
+    }
+
+    override fun thumbs(size: Int): List<String> {
+        val preview = EmbedResourceUtils.INSTANCE.createRenderableEmbedMediaFromAttachment(attachment).a
+        return EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, size, size, false)
+    }
+
+    override fun open(context: Context) {
+        (WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion).launch(context, attachment)
+    }
 }
 
 /** How a message's media are found, laid out and drawn as one grid, like newer Discord. */
@@ -47,7 +68,7 @@ internal object MediaGrid {
             val type = attachment.e()
             if (type != MessageAttachmentType.IMAGE && type != MessageAttachmentType.VIDEO) continue
             if ((attachment.g() ?: 0) <= 0 || (attachment.b() ?: 0) <= 0) continue
-            media.add(MediaItem(attachment, position))
+            media.add(MediaItem(message.id, attachment, position))
         }
         return media
     }
@@ -172,7 +193,6 @@ internal object MediaGrid {
         }
 
         if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))
-        // Discord's own spoiler cover from the attachment row: its background and SPOILER label.
         if (hidden) spoilerCover(context)?.let { tile.addView(it, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)) }
 
         if (!hidden) {
@@ -198,7 +218,8 @@ internal object MediaGrid {
         true
     }
 
-    private fun playBadge(context: Context): View = ImageView(context).apply {
+    /** The play button over a video, with room for its icon at 40dp. */
+    fun playBadge(context: Context): View = ImageView(context).apply {
         setBackgroundResource(Utils.getResId("drawable_circle_black", "drawable"))
         background?.mutate()?.alpha = 160
         setImageResource(Utils.getResId("ic_play_arrow_24dp", "drawable"))
@@ -207,7 +228,8 @@ internal object MediaGrid {
         setPadding(pad, pad, pad, pad)
     }
 
-    private fun spoilerCover(context: Context): View? {
+    /** Discord's own spoiler cover from the attachment row: its background and SPOILER label. */
+    fun spoilerCover(context: Context): View? {
         val row = LayoutInflater.from(context).inflate(Utils.getResId("widget_chat_list_adapter_item_attachment", "layout"), null) as ViewGroup
         val cover = row.findViewById<View>(Utils.getResId("chat_list_item_attachment_spoiler", "id")) ?: return null
         (cover.parent as ViewGroup).removeView(cover)

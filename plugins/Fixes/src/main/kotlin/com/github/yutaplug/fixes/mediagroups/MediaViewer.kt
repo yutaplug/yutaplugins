@@ -22,8 +22,6 @@ import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import com.aliucord.Utils
-import com.discord.stores.StoreStream
-import com.discord.utilities.embed.EmbedResourceUtils
 import com.discord.utilities.images.MGImages
 import com.discord.widgets.media.WidgetMedia
 import com.facebook.drawee.view.SimpleDraweeView
@@ -43,20 +41,41 @@ internal object MediaViewer {
     private const val EXTRA_POSITION = "com.github.yutaplug.fixes.MEDIA_POSITION"
     const val STRIP_TAG = "fixes.mediaStrip"
 
-    /** [revealed]: spoilers' indexes seen so far (in the chat when it was opened, or in the viewer since). */
-    private class Group(val messageId: Long, val items: List<MediaItem>, val revealed: MutableSet<Int>)
+    /** Thumbnails shown on each side of the open one: a channel's media can be thousands. */
+    private const val THUMBS_AROUND = 12
 
-    /** Recently opened groups by message id (only ids and positions go in the screen's intent). */
+    /** This close to the end, more are asked for. */
+    private const val NEAR_END = 5
+
+    /** [items] can grow while it's open: [more] is called near its end. */
+    private class Group(val id: Long, val items: List<Viewable>, val more: (() -> Unit)?)
+
+    /** Whether Media groups is on, which adds the swiping to every media screen. */
+    @Volatile var isAttachedHere = false
+
+    /** Recently opened groups by id, a message's own (only ids and positions go in the screen's intent). */
     private val groups = object : LinkedHashMap<Long, Group>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Group>?) = size > 30
     }
 
     private val swipers = WeakHashMap<Activity, Boolean>()
 
-    fun open(context: Context, messageId: Long, items: List<MediaItem>, revealed: Set<Int>, position: Int) {
-        val group = Group(messageId, items, HashSet(revealed))
-        synchronized(groups) { groups[messageId] = group }
+    /** Opens the one at [position]. [id] is a message's id, or a negative number for a group of another kind. */
+    fun open(context: Context, id: Long, items: List<Viewable>, position: Int, more: (() -> Unit)? = null) {
+        val group = Group(id, items, more)
+        synchronized(groups) { groups[id] = group }
         launch(context, group, position, null)
+    }
+
+    /** Lets go of a group that nothing opens from anymore. */
+    fun forget(id: Long) {
+        synchronized(groups) { groups.remove(id) }
+    }
+
+    /** Whether [fragment] was opened from a group. */
+    fun isInGroup(fragment: WidgetMedia): Boolean {
+        val id = fragment.activity?.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
+        return synchronized(groups) { groups.containsKey(id) }
     }
 
     /**
@@ -64,12 +83,8 @@ internal object MediaViewer {
      * through a context that only records it, so the group's extras can be added before it's really started.
      */
     private fun launch(context: Context, group: Group, position: Int, replacing: Activity?) {
-        val messageId = group.messageId
         val item = group.items[position]
-        // Seeing a spoiler in the viewer reveals it, as tapping it in the chat would.
-        if (item.isSpoiler && group.revealed.add(item.embedIndex)) {
-            StoreStream.getMessageState().revealSpoilerEmbed(messageId, item.embedIndex)
-        }
+        item.uncover()
         var caught: Intent? = null
         val recorder = object : ContextWrapper(context) {
             override fun startActivity(intent: Intent) {
@@ -80,10 +95,9 @@ internal object MediaViewer {
                 caught = intent
             }
         }
-        val companion = WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion
-        companion.launch(recorder, item.attachment)
+        item.open(recorder)
         val intent = caught ?: return
-        intent.putExtra(EXTRA_GROUP, messageId).putExtra(EXTRA_POSITION, position)
+        intent.putExtra(EXTRA_GROUP, group.id).putExtra(EXTRA_POSITION, position)
         context.startActivity(intent)
         if (replacing != null) {
             replacing.finish()
@@ -98,10 +112,13 @@ internal object MediaViewer {
     fun attach(fragment: WidgetMedia, root: View, swipeCloses: Boolean) {
         val activity = fragment.activity ?: return
         val container = root as? FrameLayout ?: return
-        val messageId = activity.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
+        val id = activity.intent?.getLongExtra(EXTRA_GROUP, 0L) ?: 0L
         val position = activity.intent?.getIntExtra(EXTRA_POSITION, 0) ?: 0
-        val group = synchronized(groups) { groups[messageId] }?.takeIf { position >= 0 && position < it.items.size }
-        if (group != null) addStrip(activity, container, group, position)
+        val group = synchronized(groups) { groups[id] }?.takeIf { position >= 0 && position < it.items.size }
+        if (group != null) {
+            addStrip(activity, container, group, position)
+            if (position >= group.items.size - NEAR_END) group.more?.invoke()
+        }
         if (group != null || swipeCloses) addSwiping(activity, container, group, position, swipeCloses)
     }
 
@@ -124,8 +141,10 @@ internal object MediaViewer {
             setPadding(gap, gap, gap, gap)
         }
         var selected: View? = null
-        var i = 0
-        while (i < group.items.size) {
+        val first = Math.max(0, position - THUMBS_AROUND)
+        val end = Math.min(group.items.size, position + THUMBS_AROUND + 1)
+        var i = first
+        while (i < end) {
             val index = i++
             val item = group.items[index]
             val thumb = FrameLayout(context)
@@ -137,7 +156,7 @@ internal object MediaViewer {
             val image = SimpleDraweeView(context)
             MGImages.setScaleType(image, CenterCrop.l)
             thumb.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            if (item.isSpoiler && item.embedIndex !in group.revealed) {
+            if (item.isCovered) {
                 // An unseen spoiler stays covered here too.
                 thumb.addView(
                     ImageView(context).apply {
@@ -148,8 +167,7 @@ internal object MediaViewer {
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
                 )
             } else {
-                val preview = EmbedResourceUtils.INSTANCE.createRenderableEmbedMediaFromAttachment(item.attachment).a
-                MGImages.setImage(image, EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, size, size, false), size, size)
+                MGImages.setImage(image, item.thumbs(size), size, size)
             }
             if (index == position) {
                 thumb.foreground = GradientDrawable().apply {
@@ -161,7 +179,7 @@ internal object MediaViewer {
                 thumb.alpha = 0.6f
                 thumb.setOnClickListener { go(activity, group, index) }
             }
-            row.addView(thumb, LinearLayout.LayoutParams(size, size).apply { if (index > 0) marginStart = gap })
+            row.addView(thumb, LinearLayout.LayoutParams(size, size).apply { if (index > first) marginStart = gap })
         }
 
         val strip = HorizontalScrollView(context).apply {

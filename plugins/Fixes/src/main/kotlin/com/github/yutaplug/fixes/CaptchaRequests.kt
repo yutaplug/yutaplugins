@@ -178,7 +178,7 @@ internal object CaptchaRequests {
     }
 
     /** The most specific message in Discord's error body: a field's own error, else the general one. */
-    private fun explain(error: JSONObject): String? =
+    fun explain(error: JSONObject): String? =
         firstFieldError(error.optJSONObject("errors")) ?: error.optString("message").takeIf { it.isNotEmpty() }
 
     private fun firstFieldError(errors: JSONObject?): String? {
