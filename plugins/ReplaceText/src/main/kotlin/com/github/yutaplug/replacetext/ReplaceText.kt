@@ -15,11 +15,9 @@ import com.discord.widgets.chat.input.ChatInputViewModel
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemEmbed
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
-import com.discord.widgets.chat.list.adapter.WidgetChatListItem
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.EmbedEntry
 import de.robv.android.xposed.XC_MethodHook
-import java.lang.ref.WeakReference
 import java.lang.reflect.Field
 import java.lang.reflect.Modifier
 
@@ -29,8 +27,6 @@ import java.lang.reflect.Modifier
  */
 @AliucordPlugin
 class ReplaceText : Plugin() {
-    private var adapterRef: WeakReference<WidgetChatListAdapter>? = null
-
     // Chat rows are only bound on the main thread, so a plain counter is enough.
     private var bindingMessage = 0
 
@@ -70,6 +66,7 @@ class ReplaceText : Plugin() {
         patchOutgoing()
         patchMessages()
         patchEmbeds()
+        refreshChat()
     }
 
     /** Replaces text typed in the chat box before it is sent or saved as an edit. */
@@ -102,7 +99,6 @@ class ReplaceText : Plugin() {
             // Closest to Discord's own code, so text other plugins add to the row from their hooks is left alone.
             object : XC_MethodHook(PRIORITY_LOWEST) {
                 override fun beforeHookedMethod(call: MethodHookParam) {
-                    rememberAdapter(call.thisObject)
                     bindingMessage++
                 }
 
@@ -140,7 +136,6 @@ class ReplaceText : Plugin() {
             // Last before and first after Discord's code, so other plugins' hooks only see the original embed.
             object : XC_MethodHook(PRIORITY_LOWEST) {
                 override fun beforeHookedMethod(call: MethodHookParam) {
-                    rememberAdapter(call.thisObject)
                     if (embedRules.isEmpty()) return
                     val entry = call.args[1] as? EmbedEntry ?: return
                     try {
@@ -214,20 +209,23 @@ class ReplaceText : Plugin() {
         return copy
     }
 
-    private fun rememberAdapter(row: Any) {
-        val adapter = (row as WidgetChatListItem).adapter as? WidgetChatListAdapter ?: return
-        if (adapterRef?.get() !== adapter) adapterRef = WeakReference(adapter)
-    }
-
     override fun stop(context: Context) {
         patcher.unpatchAll()
         bindingMessage = 0
         refreshChat()
-        adapterRef = null
     }
 
+    /** Draws the open chat's rows again: Discord keeps the ones already drawn, also when the plugin is turned on or off. */
     private fun refreshChat() {
-        Utils.mainThread.post { adapterRef?.get()?.notifyDataSetChanged() }
+        Utils.mainThread.post {
+            // Null at startup, before Discord has made the chat.
+            val chat = Utils.widgetChatList ?: return@post
+            try {
+                (ReflectUtils.getField(chat, "adapter") as? WidgetChatListAdapter)?.notifyDataSetChanged()
+            } catch (e: Throwable) {
+                logger.error("Could not refresh the chat", e)
+            }
+        }
     }
 
     companion object {
