@@ -36,6 +36,7 @@ internal class MessageLog(
     private val hidden = LinkedHashSet<Long>()
     private val windows = HashMap<Long, LongRange>()
     private val named = HashSet<Long>()
+    private val loadedHistory = LoadedHistory(reportError)
 
     @Volatile var filters = Filters(settings)
         private set
@@ -294,9 +295,12 @@ internal class MessageLog(
     /**
      * The chat list Discord is about to show, with hidden messages removed and logged deleted ones added back.
      * A deleted message belongs in the list when it falls between the oldest and newest message shown, or is newer
-     * than all of them while the chat is at the present ([detached] false).
+     * than all of them while the chat is at the present ([detached] false). Once the start of the channel is loaded,
+     * or nothing is left in it, older ones belong there too: there's no message before them to load anymore.
      */
     fun arrange(channelId: Long, messages: List<Message>, detached: Boolean): List<Message> {
+        // Before taking the lock, since this waits for Discord's.
+        val loaded = if (detached) null else loadedHistory.of(channelId)
         var oldest = Long.MAX_VALUE
         var newest = Long.MIN_VALUE
         val present = HashSet<Long>(messages.size * 2)
@@ -309,15 +313,21 @@ internal class MessageLog(
         val result = synchronized(lock) {
             val hidden = if (hidingEnabled) hidden else emptySet<Long>()
             val kept = if (hidden.isEmpty()) messages else messages.filter { it.id !in hidden }
-            if (oldest == Long.MAX_VALUE) return@synchronized kept
-            val window = oldest..(if (detached) newest else Long.MAX_VALUE)
+            val empty = oldest == Long.MAX_VALUE
+            // An empty list also means that the channel is still loading.
+            if (empty && loaded?.isInitialMessagesLoaded != true) return@synchronized kept
+            val start = if (empty || loaded?.isOldestMessagesLoaded == true) 0L else oldest
+            val window = start..(if (detached) newest else Long.MAX_VALUE)
             load(channelId, window)
             val current = filters
             val restored = logged.values.filter {
                 it.deleted && it.channelId == channelId && it.id in window && it.id !in present && it.id !in hidden &&
                     current.logs(it)
-            }
-            if (restored.isEmpty()) kept else (kept + restored.map(::shownMessage)).sortedBy { it.id }
+            }.sortedBy { it.id }
+            // A channel that a bot keeps clearing can have a very long log before its first message.
+            val extra = restored.count { it.id < oldest } - OLDER_SHOWN
+            val added = if (extra > 0) restored.drop(extra) else restored
+            if (added.isEmpty()) kept else (kept + added.map(::shownMessage)).sortedBy { it.id }
         }
         return result
     }
@@ -609,6 +619,9 @@ internal class MessageLog(
         private const val ELSEWHERE_CACHE = 1024
         private const val LOGGED_CACHE = 4096
         private const val WINDOWS = 32
+
+        // As many as Discord itself keeps of a channel.
+        private const val OLDER_SHOWN = 200
         private const val HIDDEN_LIMIT = 5000
         private const val PREFETCH_HISTORY_MS = 24L * 60 * 60 * 1000
     }

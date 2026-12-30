@@ -1,9 +1,11 @@
-version = "1.1.6"
+version = "1.1.7"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.7
+        * Fixed deleted messages disappearing when they were the only or the first message in the channel
         # 1.1.6
         * Fixed deleted bot messages not being marked as deleted, or making all logged messages disappear from the chat
         # 1.1.5
