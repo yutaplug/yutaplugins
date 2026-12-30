@@ -58,11 +58,13 @@ internal class MessageLog(
     fun start(mediaFolder: File) {
         media = MediaStore(mediaFolder, reportError) { synchronized(lock) { shown.clear() }; changed() }
         database = LogDatabase(reportError)
+        loadedHistory.start()
         loadHidden()
         open(Prefs.persist(settings), importOld = true)
     }
 
     fun stop() {
+        loadedHistory.stop()
         synchronized(lock) {
             logged.clear()
             shown.clear()
@@ -299,7 +301,7 @@ internal class MessageLog(
      * or nothing is left in it, older ones belong there too: there's no message before them to load anymore.
      */
     fun arrange(channelId: Long, messages: List<Message>, detached: Boolean): List<Message> {
-        // Before taking the lock, since this waits for Discord's.
+        // Discord may hold a lock of its own here, so nothing in this may wait for another one of Discord's.
         val loaded = if (detached) null else loadedHistory.of(channelId)
         var oldest = Long.MAX_VALUE
         var newest = Long.MIN_VALUE

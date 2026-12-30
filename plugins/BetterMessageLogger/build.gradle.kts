@@ -1,9 +1,11 @@
-version = "1.1.7"
+version = "1.1.8"
 description = "Keeps deleted messages and edit history visible in Discord chats."
 
 aliucord {
     changelog.set(
         """
+        # 1.1.8
+        * Fixed the app sometimes freezing for good when you open a channel or jump to a message
         # 1.1.7
         * Fixed deleted messages disappearing when they were the only or the first message in the channel
         # 1.1.6
