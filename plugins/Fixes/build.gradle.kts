@@ -15,6 +15,10 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.64
+        **Other:**
+        * Fake stickers: Discord's own stickers are sent as normal stickers instead of GIFs, since they no longer need Nitro
+
         # 1.2.63
         **Essential:**
         * New, Downloads without an extension: images and videos downloaded from embeds always get their extension, like .png or .jpg

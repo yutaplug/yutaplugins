@@ -13,6 +13,7 @@ import com.discord.api.sticker.StickerFormatType
 import com.discord.api.sticker.StickerPartial
 import com.discord.api.sticker.StickerType
 import com.discord.models.user.User
+import com.discord.stores.StoreStickers
 import com.discord.stores.StoreStream
 import com.discord.utilities.permissions.PermissionUtils
 import com.discord.utilities.premium.PremiumUtils
@@ -34,19 +35,19 @@ import java.io.File
 import java.lang.reflect.Method
 
 /**
- * Stickers that need Nitro can be picked, and are sent as a link to their picture. Lottie ones, which most of
- * Discord's own are, are drawings made of instructions, and Discord has no picture of them: those are drawn on the
- * phone and sent as a GIF file ([StickerGifs]).
+ * Stickers that need Nitro can be picked, and are sent as a link to their picture. Discord's own don't need it anymore,
+ * though 126.21 thinks so, and are sent as themselves ([isFree]). Only ones from packs Discord no longer lists aren't:
+ * most of those are Lottie, drawings made of instructions that Discord has no picture of, so they're drawn on the phone
+ * and sent as a GIF file ([StickerGifs]).
  */
 internal class FakeStickersFix :
     Fix(
         "FakeStickers",
         "Fake stickers",
-        "Use stickers from other servers, and Discord's own, without Nitro, and ones that are locked because their " +
-            "server lost boosts. They're sent as a link to the sticker's picture. With this on, such links are shown " +
-            "as normal stickers, and people without it see a picture if you can embed links in the channel. Most of " +
-            "Discord's own stickers have no picture, so they're sent as a GIF file, which everyone sees as a GIF and " +
-            "which takes a moment to make the first time.",
+        "Use stickers from other servers without Nitro, and ones that are locked because their server lost boosts. " +
+            "They're sent as a link to the sticker's picture. With this on, such links are shown as normal stickers, " +
+            "and people without it see a picture if you can embed links in the channel. Discord's own stickers are " +
+            "free, so they're sent as normal stickers. Old ones it no longer offers can be sent as a GIF file.",
         warning = "Getting around Nitro is against Discord's terms.",
     ) {
     private val size = FixChoice(
@@ -263,7 +264,12 @@ internal class FakeStickersFix :
             ),
             Hook { call ->
                 val sticker = call.args[0] as Sticker
-                if (!needsLink(sticker, call.args[1] as User, call.args[2] as Channel?, call.args[3] as Long?)) return@Hook
+                // Discord's own can always be sent, one way or the other.
+                if (sticker.k() != StickerType.STANDARD &&
+                    !needsLink(sticker, call.args[1] as User, call.args[2] as Channel?, call.args[3] as Long?)
+                ) {
+                    return@Hook
+                }
                 call.result = StickerUtils.StickerSendability.SENDABLE
             },
         )
@@ -276,12 +282,23 @@ internal class FakeStickersFix :
     private fun needsLink(sticker: Sticker, me: User, channel: Channel?, permissions: Long?): Boolean {
         val tier = me.premiumTier
         val nitro = tier != null && PremiumUtilsKt.grantsAccessToPremiumStickers(tier)
-        if (sticker.k() == StickerType.STANDARD) return !nitro
+        if (sticker.k() == StickerType.STANDARD) return !nitro && !isFree(sticker)
         if (sticker.k() != StickerType.GUILD) return false
         if (sticker.e() == false) return true
         val server = channel?.i() ?: 0L
         if (server != 0L && sticker.g() == server) return false
         return !nitro || (server != 0L && !PermissionUtils.can(Permission.USE_EXTERNAL_STICKERS, permissions))
+    }
+
+    /** Whether one of Discord's own stickers is in a pack it still lists: its web client lets everyone send those. */
+    private fun isFree(sticker: Sticker): Boolean {
+        val pack = sticker.i() ?: return false
+        return ownStickers.enabledStickerPacks.any { it.id == pack }
+    }
+
+    private val ownStickers by lazy {
+        val stores = StoreStream::class.java.getField("Companion").get(null)!!
+        stores.javaClass.getMethod("getStickers").invoke(stores) as StoreStickers
     }
 
     /** Not a Lottie one: Discord only has the instructions it's drawn from. */
