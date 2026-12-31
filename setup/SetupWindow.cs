@@ -34,7 +34,7 @@ namespace YutaSetup
         private static readonly Color Todo = Color.FromArgb(190, 90, 0);
 
         private readonly TableLayoutPanel rows = new TableLayoutPanel();
-        private readonly Row java, git, sdk, project, gradle, source, newer, wsa, build;
+        private readonly Row java, sockets, git, sdk, project, gradle, source, newer, wsa, build;
         private readonly Button everything = MakeButton("Set up everything");
         private readonly Button again = MakeButton("Check again");
         private readonly Label status = new Label();
@@ -50,8 +50,8 @@ namespace YutaSetup
             BackColor = SystemColors.Window;
             AutoScaleDimensions = new SizeF(96F, 96F);
             AutoScaleMode = AutoScaleMode.Dpi;
-            ClientSize = new Size(700, 780);
-            MinimumSize = new Size(600, 720);
+            ClientSize = new Size(700, 830);
+            MinimumSize = new Size(600, 770);
             StartPosition = FormStartPosition.CenterScreen;
 
             rows.ColumnCount = 3;
@@ -62,6 +62,7 @@ namespace YutaSetup
             rows.Dock = DockStyle.Fill;
 
             java = AddRow("Java (Temurin JDK 21)", OnJava);
+            sockets = AddRow("Java fix for Claude's app", delegate { Start("Adding the Java fix", () => Steps.SetSocketFolder(this)); });
             git = AddRow("Git", delegate { Open(Steps.GitPage); });
             sdk = AddRow("Android SDK", OnSdk);
             project = AddRow("Project folder", OnProject);
@@ -156,6 +157,8 @@ namespace YutaSetup
             Check javaNow = Steps.CheckJava(), gitNow = Steps.CheckGit(), sdkNow = Steps.CheckSdk();
             Check projectNow = Steps.CheckProject(projectFolder), gradleNow = Steps.CheckGradle();
             java.Set(javaNow.Ok, javaNow.Detail, !javaNow.Ok && Steps.FindJdk21() != null ? "Set JAVA_HOME" : "Download page");
+            Check socketsNow = Steps.CheckSockets();
+            sockets.Set(socketsNow.Ok, socketsNow.Detail, socketsNow.Ok ? "Add again" : "Add");
             git.Set(gitNow.Ok, gitNow.Detail, "Download page");
             sdk.Set(sdkNow.Ok, sdkNow.Detail, sdkNow.Ok ? "Set up again" : "Set up");
             project.Set(projectNow.Ok, projectNow.Detail, "Choose folder...");
@@ -260,6 +263,14 @@ namespace YutaSetup
             Start("Setting everything up", delegate
             {
                 Steps.SetJavaHome(this);
+                try
+                {
+                    Steps.SetSocketFolder(this);
+                }
+                catch (StepException e2)
+                {
+                    Log(e2.Message); // the other steps don't need it
+                }
                 if (needsSdk) SetUpSdk();
                 if (projectFolder != null) SetUpProject();
                 else Log("No project folder yet: choose it in its row.");

@@ -5,7 +5,6 @@
 /.suggestions-admin-password
 /.kotlin/
 /.gradle/
-/.javatmp/
 /.claude/settings.local.json
 **/build/
 **/.cxx/

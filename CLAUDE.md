@@ -54,11 +54,11 @@ Write them the way the user talks: casual, all lowercase, plain sentences joined
 
 ## Commands
 
-Windows, PowerShell, JDK 21. Start every command that builds, installs or publishes with the `Set-Location` below: the paths are relative to the repo root, and the shell isn't always there. Always set `JAVA_TOOL_OPTIONS` as shown, in the same command as each `gradlew.bat` call: without it Gradle can fail with "Unable to establish loopback connection", and builds use the whole CPU (see "Building"). Never hide a build's error output (`2>$null`), and read the error before running it again.
+Windows, PowerShell, JDK 21. Start every command that builds, installs or publishes with the `Set-Location` below: the paths are relative to the repo root, and the shell isn't always there. Always set `JAVA_TOOL_OPTIONS` as shown, in the same command as each `gradlew.bat` call: without it builds use the whole CPU (see "Building"). If Gradle fails with "Unable to establish loopback connection", see "Building" too. Never hide a build's error output (`2>$null`), and read the error before running it again.
 
 ```powershell
 Set-Location C:\Users\Administrator\Documents\yutaplugins
-New-Item -ItemType Directory -Force build\sock | Out-Null; $env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$PWD\build\sock -XX:ActiveProcessorCount=4"
+$env:JAVA_TOOL_OPTIONS = "-XX:ActiveProcessorCount=4"
 # While working: the quick check, which only compiles the code and makes no zip
 .\gradlew.bat :plugins:<Name>:compileDebugKotlin
 # When a code change is done, always (see "Finishing a task"): the full build
@@ -546,18 +546,13 @@ Build with JDK 21 (Temurin, found through the user's `JAVA_HOME`). The Android S
 
 Builds run at low priority (`org.gradle.priority=low` in `gradle.properties`), so the PC stays usable while one runs: the Gradle daemon and everything it starts (the Kotlin daemon, R8) get Windows' "BelowNormal" priority, and builds take about as long as before. Keep that line. Low priority doesn't stop a build from using the whole CPU, which made the fans loud and the PC lag, so the build command also has `-XX:ActiveProcessorCount=4` in `JAVA_TOOL_OPTIONS`: Gradle, the Kotlin daemon and R8 then each act as if the CPU had 4 threads (it has 16). A full Fixes build peaked at 50% CPU instead of 86%, and took no longer. If the user still notices it, lower the number. Never put the limit in `gradle.properties`, which GitHub's build machines use too. A daemon that's already running keeps the limit it started with.
 
-If Gradle fails at once with `java.io.IOException: Unable to establish loopback connection` (caused by `SocketException: Invalid argument: connect` in `UnixDomainSockets`), Java can't use its local sockets in the temp folder (seen December 2026, in builds run by an AI agent in the Claude desktop app). It has nothing to do with the code. The commands in Commands always avoid it by pointing Java at a folder in the repo's gitignored `build` directory. Do the same for any other Gradle command. Set it only for that command, not as a permanent environment variable:
+If Gradle fails at once with `java.io.IOException: Unable to establish loopback connection` (caused by `SocketException: Invalid argument: connect` in `UnixDomainSockets`), Java can't use its local sockets in the temp folder (seen December 2026, in builds run by an AI agent in the Claude desktop app). It has nothing to do with the code: the fix for it is missing from the JDK, for example after a Java update, which removes it. Ask the user to open `Setup.exe` and press "Add" at "Java fix for Claude's app", then build again. Never run it yourself: the JDK can be in `AppData`, where a change made from the Claude app would only be in the app's private copy.
 
-```powershell
-New-Item -ItemType Directory -Force build\sock | Out-Null
-$env:JAVA_TOOL_OPTIONS = "-Djdk.net.unixdomain.tmpdir=$PWD\build\sock -XX:ActiveProcessorCount=4"
-```
+The cause is a known bug of the Claude app, still open on December 31, 2026 ([claude-code#77508](https://github.com/anthropics/claude-code/issues/77508)). In programs started from it, Java's local sockets fail anywhere under `AppData`, where the temp folder is, most likely because the app gives what it starts a private, redirected view of `AppData`. It hasn't been seen in the user's own terminal. The fix sets another folder for them (`.java-sockets` in the user's home folder) as `jdk.net.unixdomain.tmpdir` in the JDK's own `conf/net.properties`, so it works for every program that uses that JDK. Gradle's workers can use another installed JDK 21 than `JAVA_HOME`'s, which then needs the fix too.
 
 ### New machine
 
-On a new machine, the user runs `Setup.exe` (repo root), a small window with a button per step: links to Temurin JDK 21 and Git, setting `JAVA_HOME`, installing the Android command-line tools, SDK packages and adb and setting `ANDROID_HOME`, cloning the repo or writing its `local.properties`, the Gradle init script that works around `maven.aliucord.com` answering missing files with 502 (which otherwise fails every build), making `discord-jadx` (it downloads the APK and JADX), unpacking a newer Discord into `discord-apk-<version>`, connecting adb to WSA, and a test build. Its source is in `setup/` (C# 5, for the compiler that comes with Windows); `powershell -ExecutionPolicy Bypass -File .\setup\build.ps1` makes it again; commit the new `Setup.exe` together with its source.
-
-In programs started from the Claude desktop app, Java's local sockets fail anywhere under `AppData`, not only in the temp folder, so a folder given to `jdk.net.unixdomain.tmpdir` has to be outside it. The likely cause is that the app gives what it starts a private, redirected view of `AppData`; it hasn't been seen in the user's own terminal. For Claude, the gitignored `.claude/settings.local.json` sets `JAVA_TOOL_OPTIONS` to the repo's gitignored `.javatmp` folder, so every Java program it starts works. Both are only local: on a new machine, make the folder and the setting again (`{"env": {"JAVA_TOOL_OPTIONS": "-Djdk.net.unixdomain.tmpdir=<repo>\\.javatmp"}}`, with the repo's full path). The build commands in Commands set their own value, with `build\sock` and the CPU limit; keep that, since other tools don't read Claude's settings.
+On a new machine, the user runs `Setup.exe` (repo root), a small window with a button per step: links to Temurin JDK 21 and Git, setting `JAVA_HOME`, the Java fix for Claude's app (see "Building"), installing the Android command-line tools, SDK packages and adb and setting `ANDROID_HOME`, cloning the repo or writing its `local.properties`, the Gradle init script that works around `maven.aliucord.com` answering missing files with 502 (which otherwise fails every build), making `discord-jadx` (it downloads the APK and JADX), unpacking a newer Discord into `discord-apk-<version>`, connecting adb to WSA, and a test build. Its source is in `setup/` (C# 5, for the compiler that comes with Windows); `powershell -ExecutionPolicy Bypass -File .\setup\build.ps1` makes it again; commit the new `Setup.exe` together with its source.
 
 ### Looking at videos
 

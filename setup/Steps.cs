@@ -53,6 +53,10 @@ namespace YutaSetup
         // Not constants, so a test can point them somewhere else
         public static string Sdk = Path.Combine(Folder(Environment.SpecialFolder.LocalApplicationData), @"Android\Sdk");
         public static string GradleHome = Path.Combine(Folder(Environment.SpecialFolder.UserProfile), ".gradle");
+        public static string SocketFolder = Path.Combine(Folder(Environment.SpecialFolder.UserProfile), ".java-sockets");
+
+        // What Java reads .properties files as
+        private static readonly Encoding Latin1 = Encoding.GetEncoding(28591);
 
         private static Process running;
 
@@ -97,6 +101,63 @@ namespace YutaSetup
             if (jdk == null) throw new StepException("Install Temurin JDK 21 first.");
             Environment.SetEnvironmentVariable("JAVA_HOME", jdk, EnvironmentVariableTarget.User);
             output.Log("JAVA_HOME is now " + jdk);
+        }
+
+        // Java's local sockets
+
+        // In programs started by Claude's desktop app, sockets in AppData, where the temp folder is, can't be connected to.
+        // Java reads another folder for them from its own settings file, so every program that uses this Java gets it.
+        private const string SocketSetting = "jdk.net.unixdomain.tmpdir";
+
+        public static Check CheckSockets()
+        {
+            string home = JavaHome();
+            if (!IsJdk21(home)) return new Check(false, "Do the Java step first");
+            return HasSocketFolder(home) ? new Check(true, "Java's sockets are in " + SocketFolder)
+                : new Check(false, "Without it, builds started by Claude's app can fail. Needed again after a Java update");
+        }
+
+        public static void SetSocketFolder(IOutput output)
+        {
+            string home = JavaHome();
+            if (!IsJdk21(home)) throw new StepException("Do the Java step first.");
+            SetSocketFolder(home, output);
+        }
+
+        internal static bool HasSocketFolder(string home)
+        {
+            string file = NetProperties(home);
+            return Directory.Exists(SocketFolder) && File.Exists(file)
+                && File.ReadAllLines(file, Latin1).LastOrDefault(IsSocketLine) == PropertyLine(SocketSetting, SocketFolder);
+        }
+
+        internal static void SetSocketFolder(string home, IOutput output)
+        {
+            Directory.CreateDirectory(SocketFolder);
+            if (HasSocketFolder(home)) return;
+            string file = NetProperties(home);
+            List<string> lines = File.ReadAllLines(file, Latin1).Where(l => !IsSocketLine(l)).ToList();
+            lines.Add(PropertyLine(SocketSetting, SocketFolder));
+            try
+            {
+                File.WriteAllText(file, string.Join("\n", lines) + "\n", Latin1);
+            }
+            catch (UnauthorizedAccessException)
+            {
+                throw new StepException("Windows doesn't let Setup change " + file
+                    + ". Close Setup, right-click Setup.exe, choose Run as administrator, and press this step's button again.");
+            }
+            output.Log("Java's sockets are now in " + SocketFolder + ", set in " + file);
+        }
+
+        private static string NetProperties(string home)
+        {
+            return Path.Combine(home, @"conf\net.properties");
+        }
+
+        private static bool IsSocketLine(string line)
+        {
+            return line.TrimStart().StartsWith(SocketSetting);
         }
 
         private static bool IsJdk21(string home)
@@ -246,14 +307,10 @@ namespace YutaSetup
         {
             string root = " --sdk_root=" + Quote(Sdk) + " ";
             string yes = string.Concat(Enumerable.Repeat("y\n", 30));
-            string sockets = Path.Combine(GradleHome, "setup-sock");
-            Directory.CreateDirectory(sockets);
-            Dictionary<string, string> variables = new Dictionary<string, string>();
-            variables["JAVA_TOOL_OPTIONS"] = SocketsIn(sockets);
             output.Log("Accepting the SDK licenses...");
-            RunBatch(SdkManager, root + "--licenses", null, yes, variables, output);
+            RunBatch(SdkManager, root + "--licenses", null, yes, null, output);
             output.Log("Installing " + string.Join(", ", Packages) + "...");
-            int code = RunBatch(SdkManager, root + string.Join(" ", Packages.Select(Quote)), null, yes, variables, output);
+            int code = RunBatch(SdkManager, root + string.Join(" ", Packages.Select(Quote)), null, yes, null, output);
             List<string> missing = MissingPackages();
             if (code != 0 || missing.Count > 0)
                 throw new StepException("The SDK's installer failed (code " + code + "). Missing: " + string.Join(", ", missing));
@@ -315,11 +372,16 @@ namespace YutaSetup
             return line.TrimStart().StartsWith("sdk.dir");
         }
 
-        /// <summary>A .properties file reads \ and : as special, and anything outside Latin-1 has to be escaped.</summary>
         private static string SdkLine()
         {
-            StringBuilder line = new StringBuilder("sdk.dir=");
-            foreach (char c in Sdk)
+            return PropertyLine("sdk.dir", Sdk);
+        }
+
+        /// <summary>A .properties file reads \ and : as special, and anything outside Latin-1 has to be escaped.</summary>
+        private static string PropertyLine(string name, string value)
+        {
+            StringBuilder line = new StringBuilder(name + "=");
+            foreach (char c in value)
             {
                 if (c == '\\' || c == ':') line.Append('\\').Append(c);
                 else if (c > 126) line.Append("\\u").Append(((int)c).ToString("x4"));
@@ -375,10 +437,8 @@ namespace YutaSetup
             string home = JavaHome();
             if (!IsJdk21(home)) throw new StepException("Do the Java step first.");
             // 4 threads keep the PC usable
-            string sockets = Path.Combine(project, @"build\sock");
-            Directory.CreateDirectory(sockets);
             Dictionary<string, string> variables = new Dictionary<string, string>();
-            variables["JAVA_TOOL_OPTIONS"] = SocketsIn(sockets) + " -XX:ActiveProcessorCount=4";
+            variables["JAVA_TOOL_OPTIONS"] = "-XX:ActiveProcessorCount=4";
             output.Log("Building Fixes. The first build downloads a lot and can take several minutes...");
             // Nothing stays running in the background afterwards
             int code = RunBatch(Path.Combine(project, "gradlew.bat"),
@@ -388,12 +448,6 @@ namespace YutaSetup
         }
 
         // Running programs
-
-        /// <summary>Java's local sockets can fail anywhere in AppData, where the temp folder is ("Unable to establish loopback connection").</summary>
-        private static string SocketsIn(string folder)
-        {
-            return "\"-Djdk.net.unixdomain.tmpdir=" + folder + "\"";
-        }
 
         /// <summary>Ends the program a step is running, with everything it started.</summary>
         public static void StopRunning()
