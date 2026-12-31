@@ -30,15 +30,14 @@ import com.github.yutaplug.fixes.forwardlook.ForwardLook
  * plugins do to it keeps working. It lies over the start of the text, whose first line is indented by the header's width
  * ([Indent]), the way Discord itself draws the line above a reply. The header gets its own line instead when that can't
  * look right: little room left beside a long name, a text that starts with a quote or a code block, or one written in
- * the other direction. A forward in its newer look always does, as its "Forwarded" line comes between the two and
- * [com.github.yutaplug.fixes.forwardlook.ForwardLookFix] places the text.
+ * the other direction. It always gets one with [CompactStyle.textBelow], and for a forward in its newer look, whose
+ * "Forwarded" line comes between the two and whose text [com.github.yutaplug.fixes.forwardlook.ForwardLookFix] places.
  *
  * Kept as the row's tag and layout listener, so it's freed with the row.
  */
 internal class CompactRow private constructor(
     private val row: ConstraintLayout,
-    private val showAvatars: Boolean,
-    private val showRoleIcons: Boolean,
+    private val style: CompactStyle,
 ) : View.OnLayoutChangeListener {
     private val header = row.findViewById<ConstraintLayout>(headerId)
     private val name = row.findViewById<TextView>(nameId)
@@ -49,6 +48,12 @@ internal class CompactRow private constructor(
 
     /** The picture's frame, which Aliucord's Decorations adds on top of it. */
     private val decoration = findDecoration()
+
+    /** The server tag Aliucord's Decorations adds after the name. */
+    private val serverTag = findServerTag(header)
+
+    /** Whether the picture is in the time's column, before the line where messages start. */
+    private val avatarLeft = style.avatarsLeft && CompactTime.leavesRoom(time)
 
     private val indent = Indent()
     private var inline = false
@@ -70,7 +75,7 @@ internal class CompactRow private constructor(
         row.clipToPadding = false
 
         convertHeader()
-        val timeParams = CompactTime.move(time, row)
+        val timeParams = CompactTime.move(time, row, avatarLeft)
         timeParams.topToTop = headerId
         time.layoutParams = timeParams
         convertAvatar()
@@ -78,8 +83,8 @@ internal class CompactRow private constructor(
 
         row.findViewById<View>(spineId)?.let {
             val params = it.layoutParams as ConstraintLayout.LayoutParams
-            // From under the time instead of the picture.
-            params.topToBottom = timeId
+            // From under the time instead of the picture, unless the picture is there too.
+            params.topToBottom = if (avatarLeft) avatarId else timeId
             it.layoutParams = params
         }
         val textParams = text.layoutParams as ConstraintLayout.LayoutParams
@@ -107,29 +112,41 @@ internal class CompactRow private constructor(
         params.horizontalBias = 0f
         params.topToTop = UNSET
         params.topToBottom = replyId
-        if (showAvatars) params.marginStart = ThemeUi.dp(row.context, AVATAR_DP + AVATAR_GAP_DP)
+        if (style.avatars && !avatarLeft) {
+            params.marginStart = ThemeUi.dp(row.context, CompactTime.PICTURE_DP + CompactTime.PICTURE_GAP_DP)
+        }
         header.layoutParams = params
         // One size on one line.
         name.setTextSize(TypedValue.COMPLEX_UNIT_PX, text.textSize)
     }
 
     private fun convertAvatar() {
-        if (!showAvatars) {
+        if (!style.avatars) {
             avatar.visibility = View.GONE
             return
         }
         avatar.setPadding(0, 0, 0, 0)
-        setAtStart(avatar, ThemeUi.dp(row.context, AVATAR_DP))
+        setAtStart(avatar, CompactTime.PICTURE_DP, 0)
         decoration?.let {
-            setAtStart(it, ThemeUi.dp(row.context, AVATAR_DP + 2 * FRAME_DP))
+            setAtStart(it, CompactTime.PICTURE_DP + 2 * FRAME_DP, FRAME_DP)
+            if (avatarLeft) return
             it.translationX = ThemeUi.dp(row.context, FRAME_DP) * if (row.layoutDirection == View.LAYOUT_DIRECTION_RTL) 1f else -1f
         }
     }
 
-    /** Where messages start, on the header's line ([align] centers it on the name). */
-    private fun setAtStart(view: View, size: Int) {
+    /**
+     * Where messages start or right before it, on the header's line ([align] centers it on the name). [overhang] is how
+     * far it reaches past the picture's place.
+     */
+    private fun setAtStart(view: View, sizeDp: Int, overhang: Int) {
+        val size = ThemeUi.dp(row.context, sizeDp)
         val params = ConstraintLayout.LayoutParams(size, size)
-        params.startToStart = guidelineId
+        if (avatarLeft) {
+            params.endToStart = guidelineId
+            params.marginEnd = ThemeUi.dp(row.context, CompactTime.PICTURE_GAP_DP - overhang)
+        } else {
+            params.startToStart = guidelineId
+        }
         params.topToTop = headerId
         view.layoutParams = params
     }
@@ -144,7 +161,20 @@ internal class CompactRow private constructor(
         line.layoutParams = params
         row.findViewById<TextView>(replyTextId)?.maxLines = 1
         // Without a size, not hidden: Discord shows it again for each reply, and starts the text after what's before it.
-        if (!showAvatars) row.findViewById<View>(replyAvatarId)?.let { it.layoutParams = LinearLayout.LayoutParams(0, 0) }
+        if (!style.avatars) row.findViewById<View>(replyAvatarId)?.let { it.layoutParams = LinearLayout.LayoutParams(0, 0) }
+        if (!style.serverTags) {
+            findServerTag(row.findViewById(replyLeadingId))?.let { it.layoutParams = LinearLayout.LayoutParams(0, 0) }
+        }
+    }
+
+    /** Aliucord gives its tags ids of its own, so they're known by their class. */
+    private fun findServerTag(parent: ViewGroup?): View? {
+        var i = 0
+        while (parent != null && i < parent.childCount) {
+            val view = parent.getChildAt(i++)
+            if (view.javaClass.name.endsWith(".GuildTagView")) return view
+        }
+        return null
     }
 
     /** Made to lie on the picture, so it's the view placed at the picture's own corner. */
@@ -166,9 +196,10 @@ internal class CompactRow private constructor(
         // Never gone: the bar of a thread starts under it.
         time.visibility = if (hasTime) View.VISIBLE else View.INVISIBLE
         // Discord shows it again for each message whose author has one.
-        if (!showRoleIcons) roleIcon?.visibility = View.GONE
+        if (!style.roleIcons) roleIcon?.visibility = View.GONE
         // Shown again by Aliucord for each message whose author has one.
-        if (!showAvatars) decoration?.visibility = View.GONE
+        if (!style.avatars) decoration?.visibility = View.GONE
+        if (!style.serverTags) serverTag?.visibility = View.GONE
 
         if (ForwardLook.applies(message)) {
             inline = false
@@ -196,7 +227,7 @@ internal class CompactRow private constructor(
         placedWidth = rowWidth
         val content = text.text
         val start = headerWidth + (header.layoutParams as ViewGroup.MarginLayoutParams).marginStart + ThemeUi.dp(row.context, GAP_DP)
-        inline = text.visibility == View.VISIBLE && content is Spannable && content.isNotEmpty() &&
+        inline = !style.textBelow && text.visibility == View.VISIBLE && content is Spannable && content.isNotEmpty() &&
             roomFor(text, rowWidth) - start >= ThemeUi.dp(row.context, MIN_ROOM_DP) &&
             !startsWithBlock(content) && isInRowDirection(content)
 
@@ -269,9 +300,14 @@ internal class CompactRow private constructor(
         val shift = if (inline) text.top + text.baseline - nameTop - name.baseline else 0
         header.translationY = shift.toFloat()
         time.translationY = (nameTop + shift + name.baseline - time.top - time.baseline).toFloat()
-        if (!showAvatars) return
+        if (!style.avatars) return
         val middle = nameTop + shift + name.height / 2
-        avatar.translationY = (middle - avatar.height / 2 - avatar.top).toFloat()
+        val shifted = (middle - avatar.height / 2 - avatar.top).toFloat()
+        if (avatar.translationY != shifted) {
+            avatar.translationY = shifted
+            // Device status's ring around it is drawn by the row.
+            row.invalidate()
+        }
         decoration?.let { it.translationY = (middle - it.height / 2 - it.top).toFloat() }
     }
 
@@ -300,9 +336,6 @@ internal class CompactRow private constructor(
     }
 
     companion object {
-        private const val AVATAR_DP = 16
-        private const val AVATAR_GAP_DP = 4
-
         /** How far a picture's frame reaches past it. */
         private const val FRAME_DP = 2
 
@@ -324,16 +357,17 @@ internal class CompactRow private constructor(
         private val spineId by lazy { Utils.getResId("chat_list_adapter_item_thread_embed_spine", "id") }
         private val replyId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
         private val replyAvatarId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator_avatar", "id") }
+        private val replyLeadingId by lazy { Utils.getResId("chat_list_adapter_item_reply_leading_views", "id") }
         private val replyTextId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
         private val guidelineId by lazy { Utils.getResId("uikit_chat_guideline", "id") }
         private val guidelineSizeId by lazy { Utils.getResId("uikit_guideline_chat", "dimen") }
 
         fun of(row: View): CompactRow? = if (tagKey == 0) null else row.getTag(tagKey) as? CompactRow
 
-        fun make(row: ConstraintLayout, showAvatars: Boolean, showRoleIcons: Boolean) {
+        fun make(row: ConstraintLayout, style: CompactStyle) {
             if (tagKey == 0) return
             for (id in intArrayOf(headerId, nameId, textId, timeId, avatarId)) if (row.findViewById<View>(id) == null) return
-            val compact = CompactRow(row, showAvatars, showRoleIcons)
+            val compact = CompactRow(row, style)
             compact.convert()
             row.setTag(tagKey, compact)
             row.addOnLayoutChangeListener(compact)

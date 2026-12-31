@@ -34,6 +34,15 @@ class AutoModRuleTest {
     }
 
     @Test
+    fun suggestedRulesDontExistYet() {
+        assertTrue(rule().copy().exists)
+        val suggested = AutoModRule.read(JSONObject(saved).put("id", "1030554520465440818")).copy()
+        assertFalse(suggested.exists)
+        assertEquals(1030554520465440818L, suggested.id)
+        assertFalse(AutoModRule.new(AutoModKind.SPAM, 0, false).exists)
+    }
+
+    @Test
     fun copiesDontShareAnything() {
         val rule = rule()
         val copy = rule.copy()

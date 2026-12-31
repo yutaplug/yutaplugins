@@ -42,6 +42,7 @@ import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.embedplayer.VideoViewer
 import com.github.yutaplug.fixes.mediadownload.DownloadButton
 import com.github.yutaplug.fixes.mediadownload.MediaKind
+import com.github.yutaplug.fixes.newerfont.ChatText
 import com.github.yutaplug.fixes.tabletlayout.DockedPanels
 import org.json.JSONArray
 import org.json.JSONObject
@@ -99,6 +100,7 @@ internal class V2Views(
         detach(view)
         view.visibility = View.VISIBLE
         view.setPadding(0, 0, 0, 0)
+        ChatText.active?.dressText(view)
         view.setDraweeSpanStringBuilder(parse(content))
         view.layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         return view

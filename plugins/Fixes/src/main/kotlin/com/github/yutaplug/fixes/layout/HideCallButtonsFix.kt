@@ -12,6 +12,8 @@ import com.discord.widgets.user.usersheet.WidgetUserSheet
 import com.discord.widgets.user.usersheet.WidgetUserSheetViewModel
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixOption
+import java.util.Collections
+import java.util.WeakHashMap
 
 /**
  * Hides the buttons that start a voice or video call, in each place chosen on the options page. Each is hidden right
@@ -32,11 +34,14 @@ internal class HideCallButtonsFix :
     override val alsoReplaces get() = listOf("LayoutController")
 
     private val inHeader = FixOption("hideCallsDmHeader", "DM top bar", "The call and video buttons at the top of a DM. Also in Hide top bar items.", true)
-    private val inMembers = FixOption("hideCallsDmMembers", "DM member list", "The Call and Video buttons above a DM's member list.", true)
+    private val inMembers = FixOption("hideCallsDmMembers", "DM member list", "The Call and Video buttons above a DM's member list. Also in Hide member list buttons.", true)
     private val inProfile = FixOption("hideCallsProfile", "Profiles", "The Call and Video buttons on someone's profile.", true)
     private val inFriends = FixOption("hideCallsFriends", "Friends list", "The call button next to each friend.", true)
 
     override val fixOptions get() = listOf(inHeader, inMembers, inProfile, inFriends)
+
+    /** The buttons hidden above a DM's member list, which Discord never shows again itself. Weak, they belong to their screens. */
+    private val memberButtons: MutableSet<View> = Collections.newSetFromMap(WeakHashMap())
 
     override fun start(context: Context) {
         if (isOptionOn(inHeader)) hideInHeader()
@@ -45,7 +50,10 @@ internal class HideCallButtonsFix :
         if (isOptionOn(inFriends)) hideInFriends()
     }
 
-    override fun stop(context: Context) {}
+    override fun stop(context: Context) {
+        for (button in ArrayList(memberButtons)) button.visibility = View.VISIBLE
+        memberButtons.clear()
+    }
 
     private fun hideInHeader() {
         val startCall = Utils.getResId("menu_chat_start_call", "id")
@@ -73,8 +81,11 @@ internal class HideCallButtonsFix :
             setUp,
             Hook { call ->
                 val actions = call.thisObject as View
-                actions.findViewById<View>(callButton)?.visibility = View.GONE
-                actions.findViewById<View>(videoButton)?.visibility = View.GONE
+                for (id in intArrayOf(callButton, videoButton)) {
+                    val button = actions.findViewById<View>(id) ?: continue
+                    button.visibility = View.GONE
+                    memberButtons.add(button)
+                }
             },
         )
     }

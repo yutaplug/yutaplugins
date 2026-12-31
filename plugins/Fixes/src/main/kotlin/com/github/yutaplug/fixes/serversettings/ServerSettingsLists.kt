@@ -30,8 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Server settings pages that broke with Discord's newer API:
- * - Bans: Discord's list groups bans by the server ID each ban used to carry, which bans don't have anymore, so
- *   the list stayed empty. Bans are loaded here (all pages) and filed under the server they were loaded for.
+ * - Bans: Discord asks for them without a limit, which its server doesn't accept from users anymore, so the list
+ *   stayed empty. They're loaded here in pages, a small one first so the list shows quickly.
  * - Audit log: entries can now hold objects and lists of objects where Discord 126.21 only reads plain values,
  *   and one such entry made the whole log fail to load. Those values are turned into their names first.
  * - Invite durations: Discord only knows the durations it offered (30 minutes to 7 days) and crashed on others,
@@ -81,35 +81,47 @@ internal class ServerSettingsLists :
     }
 
     private fun loadBans(store: StoreBans, guildId: Long) {
-        val loaded = HashMap<Long, ModelBan>()
+        val storeThread = StoreBans.`access$getDispatcher$p`(store)
+        val loaded = HashSet<Long>()
+        // Bans still listed from the last time. Only used on the store's thread.
+        val listedBefore = HashSet<Long>()
+        var page = 0
         try {
             var after = 0L
-            var page = 0
-            while (page < MAX_BAN_PAGES) {
-                val path = withQuery("/guilds/$guildId/bans", "limit" to BANS_PER_PAGE, "after" to after.takeIf { it != 0L })
+            while (page <= MAX_BAN_PAGES) {
+                val isFirst = page == 0
+                val limit = if (isFirst) FIRST_BANS else BANS_PER_PAGE
+                val path = withQuery("/guilds/$guildId/bans", "limit" to limit, "after" to after.takeIf { it != 0L })
                 val bans = Http.Request.newDiscordRNRequest(path).execute().use { response ->
                     response.assertOk()
                     response.json(GsonUtils.gsonRestApi, Array<ModelBan>::class.java)
                 }
+                val found = HashMap<Long, ModelBan>()
                 for (ban in bans) {
                     val banned = ban.user?.id ?: continue
-                    loaded[banned] = ban
+                    found[banned] = ban
                     // The next page starts after the last user of this one.
                     after = banned
                 }
-                if (bans.size < BANS_PER_PAGE) break
+                loaded.addAll(found.keys)
+                val isLast = bans.size < limit
+                // Each page shows as soon as it's there, as a server with thousands of bans takes a while.
+                storeThread.schedule {
+                    @Suppress("UNCHECKED_CAST")
+                    val servers = StoreBans.`access$getBannedUsers$p`(store) as HashMap<Long, HashMap<Long, ModelBan>>
+                    val listed = servers.getOrPut(guildId) { HashMap() }
+                    if (isFirst) listedBefore.addAll(listed.keys)
+                    listed.putAll(found)
+                    if (isLast) for (user in listedBefore) if (user !in loaded) listed.remove(user)
+                    store.markChanged()
+                }
                 page++
+                if (isLast) break
             }
         } catch (e: Throwable) {
             logger.warn("Could not load the bans of $guildId", e)
-            failed("Could not load the bans list.")
-            loadingBans.remove(guildId)
-            return
-        }
-        val bansThread = StoreBans.`access$getDispatcher$p`(store)
-        bansThread.schedule {
-            StoreBans.`access$getBannedUsers$p`(store)[guildId] = loaded
-            store.markChanged()
+            failed(if (page == 0) "Could not load the bans list." else "Could not load all bans.")
+        } finally {
             loadingBans.remove(guildId)
         }
     }
@@ -320,7 +332,10 @@ internal class ServerSettingsLists :
     private companion object {
         /** StoreAuditLog's note of the last page it asked for, read and set as Discord does. */
         const val LAST_ASKED = "cutoffTimestamp"
+        const val FIRST_BANS = 100
         const val BANS_PER_PAGE = 1000
+
+        /** How many full pages are loaded after the first one. */
         const val MAX_BAN_PAGES = 10
         const val AUDIT_LOG_PAGE = 50
         const val MINUTE = 60

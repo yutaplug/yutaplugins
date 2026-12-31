@@ -214,8 +214,13 @@ internal object ThemeResolver {
         }
 
         val rawById = SparseArray<File>()
+        val fixesSounds = HashMap<String, File>()
         if (ThemeStore.customSounds) {
             c.raws.forEach { (name, url) ->
+                if (name in FIXES_SOUND_NAMES) {
+                    file(url, "sound $name")?.let { fixesSounds[name] = it }
+                    return@forEach
+                }
                 val id = ResourceIds.find(name, "raw")
                 if (id == 0) {
                     warnings += "Unknown sound $name"
@@ -297,6 +302,7 @@ internal object ThemeResolver {
             rawById = rawById,
             iconById = iconById,
             fixesIcons = fixesIcons,
+            fixesSounds = fixesSounds,
             statusBar = c.specials["statusbar"],
             inputBackground = c.specials["input_background"],
             blockedBackground = c.specials["blocked_bg"],

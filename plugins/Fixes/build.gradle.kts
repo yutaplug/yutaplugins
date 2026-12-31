@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.61"
+version = "1.2.62"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,33 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.62
+        **Essential:**
+        * New, Profile picture quality: profile pictures, banners and server icons no longer get blurry or jagged when you crop them
+        * New, Slow member list: members load sooner when you open or scroll the member list, mostly in large servers
+        * Server settings: the bans list shows its first bans right away instead of waiting for all of them
+        * Voice and video calls: the option to set a channel's status only shows where you're allowed to
+        **Backports:**
+        * New, Cropping profile pictures: shows the circle your picture will be in, and "Crop Again" lets you redo it with the same picture
+        * New, Newer call sounds: newer Discord's sounds for your camera, leaving a call, and activities starting, ending or being joined and left. Themes can replace them (Themes 1.0.15)
+        * Media, files and links: new options to hide the button in servers and DMs you pick, and to turn off swiping between the tabs
+        * Media, files and links: the buttons above the member list are evenly spaced again
+        * Newer server settings: saving an AutoMod rule that Discord suggests no longer fails with "404: Not Found"
+        * Newer built-in commands: the cog opens its options, with Scheduled messages in them, instead of going straight to that list
+        **Other:**
+        * New, Expandable chat box: once a message has five lines, a button under the + makes the chat box taller or full screen
+        * Fake stickers: stickers that are locked because their server lost boosts can be used too
+        * Device status: new option to have the rings go around avatars instead of covering their edge
+        **Layout:**
+        * New, Bigger version numbers: version numbers in changelogs have their normal size again, and this makes them bigger
+        * New in Modern layout, Newer font: shows text in gg sans, newer Discord's font, with bolder names and brighter, bigger messages. The size has its own switch
+        * New in Hide elements, Hide chat next to open lists: makes the channel list and member list as wide as the screen on phones
+        * New in Hide elements, Hide member list buttons: pick which buttons to hide above the member list, like Notifications or Pins
+        * Hide top bar items: with the menu button hidden, tapping the unread count opens the channel list
+        * Reactions sheet: new option to always have it cover at least half of the screen, and picking another emoji no longer makes it full screen
+        * Compact messages: new options to hide server tags, put text below the name, group messages, and move profile pictures next to the time
+        * Modern emoji panel: each part of the newer look, the lower row of servers and dragging have their own switches, and you can have only the bar at the top drag it
+
         # 1.2.61
         **Essential:**
         * New, Gap above search results: no more empty space under the search box when you search messages

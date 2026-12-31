@@ -58,6 +58,7 @@ internal class ChannelMediaPage(private val fix: ChannelMediaFix, private val ch
         val titles = LineTabs(context, tabs.map { it.title }, packed = fix.hasLeftTabs)
         val pager = ViewPager2(context)
         pager.adapter = Pages(guildId)
+        pager.isUserInputEnabled = fix.canSwipeTabs
         pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
             override fun onPageSelected(position: Int) = titles.mark(position)
         })

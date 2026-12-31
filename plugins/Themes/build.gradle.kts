@@ -1,8 +1,11 @@
-version = "1.0.14"
+version = "1.0.15"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.15
+        * Themes can replace the sounds of the Fixes plugin's Newer call sounds (Fixes 1.2.62 or later): camera, leaving a call and activities. They're in the Sounds page of the theme editor.
+
         # 1.0.14
         * Fix themes that only have drawable tints (or only a status bar or blocked message color) doing nothing.
         * Fix some of a theme's colors not being applied, and texts turning invisible in other plugins, like in the Fixes plugin's debug log.

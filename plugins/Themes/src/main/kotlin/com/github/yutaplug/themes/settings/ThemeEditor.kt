@@ -21,6 +21,7 @@ import com.aliucord.fragments.SettingsPage
 import com.aliucord.utils.DimenUtils
 import com.discord.utilities.color.ColorCompat
 import com.github.yutaplug.themes.ALLOWED_RESOURCE_DOMAINS
+import com.github.yutaplug.themes.FIXES_SOUND_NAMES
 import com.github.yutaplug.themes.FixesIcons
 import com.github.yutaplug.themes.SIMPLE_KEYS
 import com.github.yutaplug.themes.SIMPLE_SOUND_NAMES
@@ -85,7 +86,8 @@ internal class ThemeEditor(
             FormPage("Fonts", names, json.getJSONObject("fonts"), Validators::url) { ThemeFileKind.FONT }
         }
         entry("Sounds", "ic_sound_24dp") {
-            FormPage("Sounds", SIMPLE_SOUND_NAMES, json.getJSONObject("raws"), Validators::url) { ThemeFileKind.SOUND }
+            val names = SIMPLE_SOUND_NAMES + FIXES_SOUND_NAMES
+            FormPage("Sounds", names, json.getJSONObject("raws"), Validators::url) { ThemeFileKind.SOUND }
         }
         entry("Simple colors", "ic_accessibility_24dp") {
             ColorListPage(ColorListPage.Type.SIMPLE, json.getJSONObject("simple_colors")) { SIMPLE_KEYS.toList() }

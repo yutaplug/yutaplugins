@@ -58,7 +58,7 @@ internal class HideTopBarItemsFix :
         "topBarHideMenu",
         "Menu button",
         "The button that opens the channel list. Swiping right still opens the list, and the back arrow in threads " +
-            "stays. Its unread count stays too, unless you hide it below.",
+            "stays. Its unread count stays too, unless you hide it below, and tapping it opens the list.",
         false,
     )
     private val unread =
@@ -167,7 +167,7 @@ internal class HideTopBarItemsFix :
                         // Forums have a bar of their own, without the count.
                         val inBar = bar.parent?.parent === count.parent
                         if (menuHidden && inBar && count.visibility == View.VISIBLE) {
-                            spot.show(title, count, onIcon)
+                            spot.show(title, count, onIcon) { home.panelLayout.openStartPanel() }
                         } else {
                             spot.release(title)
                         }

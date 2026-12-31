@@ -6,6 +6,7 @@ import com.aliucord.patcher.PreHook
 import com.discord.api.message.reaction.MessageReaction
 import com.discord.widgets.chat.managereactions.WidgetManageReactions
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.channellist.ChannelListParts
 import com.github.yutaplug.fixes.superreactions.BurstLook
 
@@ -20,6 +21,18 @@ internal class ReactionsSheetFix :
         "Shows who reacted to a message in a bottom sheet instead of a full screen: super reactions get tabs of their " +
             "own, and tapping someone opens their profile.",
     ) {
+    private val tallOption = FixOption(
+        "reactionsSheetTall",
+        "Taller sheet",
+        "Like in newer Discord, the sheet always covers at least half of the screen, also when only a few people reacted.",
+        false,
+    )
+
+    override val fixOptions get() = listOf(tallOption)
+
+    /** Read each time the sheet opens. */
+    override fun onOptionChanged(option: FixOption) {}
+
     override fun start(context: Context) {
         patcher.patch(
             WidgetManageReactions.Companion::class.java.getDeclaredMethod(
@@ -38,6 +51,7 @@ internal class ReactionsSheetFix :
                         call.args[1] as Long,
                         reaction?.b()?.c(),
                         BurstLook.isChip(reaction),
+                        isOptionOn(tallOption),
                     ).show(activity.supportFragmentManager, "FixesReactionsSheet")
                     call.result = null
                 } catch (e: Throwable) {

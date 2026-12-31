@@ -101,6 +101,12 @@ internal class DeviceStatusFix :
     private val ringProfiles = ringOption("statusRingProfiles", "On profiles")
     private val ringSettings = ringOption("statusRingSettings", "In User Settings")
     private val ringTab = ringOption("statusRingTab", "On your avatar in the bottom bar")
+    private val ringsOutside = FixOption(
+        "statusRingOutside",
+        "Outside the picture",
+        "Rings go around avatars instead of covering their edge. Avatars with a decoration keep theirs inside.",
+        false,
+    )
 
     private fun ringOption(key: String, title: String, header: String? = null) =
         FixOption(key, title, "Shows a ring in the status's color. Offline people have none.", false, header = header)
@@ -108,7 +114,7 @@ internal class DeviceStatusFix :
     override val fixOptions
         get() = listOf(
             onDot, inMembers, inDms, inFriends, onProfiles, themeColors,
-            ringMembers, ringDms, ringFriends, ringChat, ringProfiles, ringSettings, ringTab,
+            ringMembers, ringDms, ringFriends, ringChat, ringProfiles, ringSettings, ringTab, ringsOutside,
         )
 
     private val ringThickness = FixChoice(
@@ -162,6 +168,7 @@ internal class DeviceStatusFix :
         StatusColors.fromTheme = isOptionOn(themeColors)
         consoles.start(patcher)
         readThickness()
+        rings.outside = isOptionOn(ringsOutside)
         if (isOptionOn(onDot)) {
             patcher.patch(
                 StatusView::class.java.getDeclaredMethod("setPresence", Presence::class.java),

@@ -388,7 +388,7 @@ internal class NewThemesFix :
      * The look whose colors are showing: the picked one, or null while there's no table, or (Android 10 and older) the
      * table loaded is another look's until the app restarts.
      */
-    private fun shown(): Look? {
+    fun shown(): Look? {
         val table = loader ?: return null
         val look = look() ?: return null
         return if (table.key == look.key) look else null

@@ -188,6 +188,17 @@ internal val SIMPLE_SOUND_NAMES = arrayOf(
     "user_moved",
 )
 
+/** Sounds the Fixes plugin's Newer call sounds plays, which 126.21 doesn't have. Fixes asks for them by these names. */
+internal val FIXES_SOUND_NAMES = arrayOf(
+    "camera_on",
+    "camera_off",
+    "disconnect",
+    "activity_launch",
+    "activity_end",
+    "activity_user_join",
+    "activity_user_left",
+)
+
 /** Color name to the theme attributes that use it, as Themer maps them (dark name, light name). */
 private val ATTR_MAPPING_SOURCE: List<Pair<Pair<String, String>, Array<String>>> = listOf(
     ("brand_new" to "brand_new") to arrayOf("color_brand"),

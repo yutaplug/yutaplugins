@@ -19,28 +19,29 @@ import com.google.android.material.appbar.AppBarLayout
 import com.lytefast.flexinput.fragment.FlexInputFragment
 
 /**
- * Newer Discord's look for one emoji, GIF and sticker panel: a [PanelHandle] at its rounded top, rounder tabs, and a
- * search box with a line around it and its icon in front. The views stay Discord's own, where other fixes look for them.
+ * Newer Discord's look for one emoji, GIF and sticker panel, as far as [parts] says: a [PanelHandle] at its top, rounded
+ * corners there, rounder tabs, and a search box with a line around it and its icon in front. The views stay Discord's
+ * own, where other fixes look for them.
  */
 internal class PanelLook private constructor(
     private val fragment: WidgetExpressionTray,
     private val root: ViewGroup,
     private val tray: ViewGroup,
-    normalHeight: () -> Int,
+    private val parts: Parts,
+    private val normalHeight: () -> Int,
 ) {
+    /** What a panel gets: rounded corners, rounder tabs, the newer search box, and dragging, by its bar only or also anywhere else. */
+    class Parts(val corners: Boolean, val tabs: Boolean, val search: Boolean, val drag: Boolean, val dragAnywhere: Boolean) {
+        val any: Boolean get() = corners || tabs || search || drag
+    }
+
     private val context = root.context
     private val undos = ArrayList<() -> Unit>()
-    private val handle = PanelHandle(
-        tray,
-        normalHeight,
-        { taller -> find<ViewGroup>("expression_tray_landing_page")?.let { fit(it, taller) } },
-        // Its view model.
-        { (fragment.parentFragment as? FlexInputFragment)?.s?.hideExpressionTray() },
-    )
 
     init {
-        // The fix only has this weakly: the panel's own handle keeps it.
-        handle.setTag(ThemeUi.resourceId("expression_tray_toolbar", "id"), this)
+        // The fix only has this weakly: the panel's own view keeps it.
+        root.setTag(tagKey, this)
+        undos.add { root.setTag(tagKey, null) }
     }
 
     private fun dp(value: Int) = ThemeUi.dp(context, value)
@@ -49,11 +50,11 @@ internal class PanelLook private constructor(
 
     private fun apply() {
         val landing = find<ViewGroup>("expression_tray_landing_page")
-        addHandle(landing, find("expression_tray_detail_page"))
+        if (parts.drag) addHandle(landing, find("expression_tray_detail_page"))
         landing?.let { fillHeight(it) }
-        roundTop()
-        restyleTabs()
-        restyleSearch()
+        if (parts.corners) roundTop()
+        if (parts.tabs) restyleTabs()
+        if (parts.search) restyleSearch()
     }
 
     private fun addHandle(vararg pages: View?) {
@@ -67,8 +68,15 @@ internal class PanelLook private constructor(
                 page.layoutParams = params
             }
         }
+        val handle = PanelHandle(
+            tray,
+            normalHeight,
+            { taller -> find<ViewGroup>("expression_tray_landing_page")?.let { fit(it, taller) } },
+            // Its view model.
+            { (fragment.parentFragment as? FlexInputFragment)?.s?.hideExpressionTray() },
+        )
         // Reaches into the empty space above the tabs, to be easier to grab.
-        val touches = PanelTouches(handle)
+        val touches = PanelTouches(handle, parts.dragAnywhere)
         moveAll(root, touches)
         touches.addView(handle, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(HANDLE_TOUCH), Gravity.TOP))
         root.addView(touches, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -205,13 +213,15 @@ internal class PanelLook private constructor(
         private const val HANDLE_TOUCH = 24
 
         /** Null when the panel has it already, or isn't in the chat box. */
-        fun make(fragment: WidgetExpressionTray, normalHeight: () -> Int): PanelLook? {
+        fun make(fragment: WidgetExpressionTray, parts: Parts, normalHeight: () -> Int): PanelLook? {
             val root = fragment.view as? ViewGroup ?: return null
             val tray = root.parent as? ViewGroup ?: return null
-            var i = 0
-            while (i < root.childCount) if (root.getChildAt(i++) is PanelTouches) return null
-            return PanelLook(fragment, root, tray, normalHeight).also { it.apply() }
+            if (root.getTag(tagKey) != null) return null
+            return PanelLook(fragment, root, tray, parts, normalHeight).also { it.apply() }
         }
+
+        /** Where a panel's view keeps its look. */
+        private val tagKey by lazy { ThemeUi.resourceId("expression_tray_toolbar", "id") }
 
         /**
          * Makes the row of categories at the bottom of an emoji or sticker picker as low as newer Discord's, 40dp.

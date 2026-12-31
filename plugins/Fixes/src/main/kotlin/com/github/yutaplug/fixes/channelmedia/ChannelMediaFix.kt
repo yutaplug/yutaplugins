@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.TextView
 import com.aliucord.Utils
@@ -14,11 +13,13 @@ import com.discord.views.channelsidebar.PrivateChannelSideBarActionsView
 import com.discord.widgets.channels.WidgetChannelSidebarActionsViewModel
 import com.discord.widgets.media.WidgetMedia
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.mediagroups.MediaViewer
 import com.github.yutaplug.fixes.onboarding.PickRow
+import de.robv.android.xposed.XC_MethodHook
 import java.util.WeakHashMap
 
 /**
@@ -48,15 +49,46 @@ internal class ChannelMediaFix :
         false,
     )
 
-    override val fixChoices get() = listOf(look)
-    override val fixOptions get() = listOf(leftTabs)
+    private val stillTabs = FixOption(
+        "channelMediaNoSwipe",
+        "No swiping between tabs",
+        "Media, Files and Links only change when you tap them.",
+        false,
+    )
 
-    /** Both are read each time the page opens. */
+    override val fixChoices get() = listOf(look)
+    override val fixOptions get() = listOf(leftTabs, stillTabs)
+    override val fixActions = listOf(
+        FixAction(
+            "Hide the button in",
+            "Pick servers and DMs that don't get the Media button.",
+            shows = { hiddenPlaces().size.let { if (it == 0) "None" else "$it picked" } },
+            isPage = true,
+        ) { Utils.openPageWithProxy(it, HiddenPlacesPage(this)) },
+    )
+
+    /** They're all read each time the page opens. */
     override fun onChoiceChanged(choice: FixChoice) {}
 
     override fun onOptionChanged(option: FixOption) {}
 
     val hasLeftTabs get() = isOptionOn(leftTabs)
+
+    val canSwipeTabs get() = !isOptionOn(stillTabs)
+
+    /**
+     * The ids of the servers and DM channels without the button. The row is set up again each time the chat's screen
+     * comes back, so a change shows once the settings are closed.
+     */
+    fun hiddenPlaces(): Set<Long> {
+        val saved = settings.getString(HIDDEN_KEY, "")
+        if (saved.isEmpty()) return emptySet()
+        val places = LinkedHashSet<Long>()
+        for (id in saved.split(',')) id.toLongOrNull()?.let { places.add(it) }
+        return places
+    }
+
+    fun saveHiddenPlaces(places: Set<Long>) = settings.setString(HIDDEN_KEY, places.joinToString(","))
 
     var isGrid: Boolean
         get() = choiceOf(look) == GRID
@@ -64,6 +96,13 @@ internal class ChannelMediaFix :
 
     /** The added buttons, by the row they're in. A button knows its row, so it's looked up by its tag. */
     private val rows = WeakHashMap<LinearLayout, Boolean>()
+
+    /** Places a row's buttons once it has a width, and again when that changes. One for all rows: it holds none. */
+    private val onRowLayout = View.OnLayoutChangeListener { row, left, _, right, _, oldLeft, _, oldRight, _ ->
+        if (right - left == oldRight - oldLeft) return@OnLayoutChangeListener
+        // Changing the buttons during the layout itself would be lost.
+        row.post { if (rows.containsKey(row)) EvenButtons.place(row as LinearLayout) }
+    }
 
     override fun start(context: Context) {
         patchServers()
@@ -96,13 +135,18 @@ internal class ChannelMediaFix :
         val viewState = searchTap.getDeclaredField("\$viewState").apply { isAccessible = true }
         patcher.patch(
             GuildChannelSideBarActionsView::class.java.declaredMethods.single { it.name == "a" && it.parameterTypes.size == 9 },
-            Hook { call ->
-                if (!searchTap.isInstance(call.args[0])) return@Hook
+            afterOthers { call ->
+                if (!searchTap.isInstance(call.args[0])) return@afterOthers
                 try {
-                    val state = viewState.get(call.args[0]) as? WidgetChannelSidebarActionsViewModel.ViewState.Guild ?: return@Hook
+                    val state = viewState.get(call.args[0]) as? WidgetChannelSidebarActionsViewModel.ViewState.Guild
+                        ?: return@afterOthers
                     val row = call.thisObject as LinearLayout
                     // A forum has no messages of its own, only its posts do.
-                    if (state.isGuildForumChannel) remove(row) else show(row, state.channelId, "channel_sidebar_actions_pins")
+                    if (state.isGuildForumChannel || state.guildId in hiddenPlaces()) {
+                        remove(row)
+                    } else {
+                        show(row, state.channelId, "channel_sidebar_actions_pins")
+                    }
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the Media button", e)
                 }
@@ -115,10 +159,12 @@ internal class ChannelMediaFix :
         val channelOf = notificationsTap.getDeclaredField("\$channelId").apply { isAccessible = true }
         patcher.patch(
             PrivateChannelSideBarActionsView::class.java.declaredMethods.single { it.name == "a" && it.parameterTypes.size == 5 },
-            Hook { call ->
-                if (!notificationsTap.isInstance(call.args[2])) return@Hook
+            afterOthers { call ->
+                if (!notificationsTap.isInstance(call.args[2])) return@afterOthers
                 try {
-                    show(call.thisObject as LinearLayout, channelOf.getLong(call.args[2]), "private_channel_sidebar_actions_search")
+                    val row = call.thisObject as LinearLayout
+                    val channelId = channelOf.getLong(call.args[2])
+                    if (channelId in hiddenPlaces()) remove(row) else show(row, channelId, "private_channel_sidebar_actions_search")
                 } catch (e: Throwable) {
                     logger.error("Couldn't add the Media button", e)
                 }
@@ -126,11 +172,18 @@ internal class ChannelMediaFix :
         )
     }
 
+    /** The highest priority's after-hook runs last: once the fixes that hide buttons in the row have. */
+    private fun afterOthers(run: (XC_MethodHook.MethodHookParam) -> Unit) = object : XC_MethodHook(PRIORITY_HIGHEST) {
+        override fun afterHookedMethod(param: MethodHookParam) = run(param)
+    }
+
     // region the button
 
     private fun show(row: LinearLayout, channelId: Long, after: String) {
         val button = row.findViewWithTag(TAG) ?: add(row, after) ?: return
         button.setOnClickListener { Utils.openPageWithProxy(it.context, ChannelMediaPage(this, channelId)) }
+        // Each time: the texts and which buttons are hidden can have changed.
+        EvenButtons.place(row)
     }
 
     private fun add(row: LinearLayout, after: String): View? {
@@ -150,36 +203,23 @@ internal class ChannelMediaFix :
         val before = row.findViewById<View>(Utils.getResId(after, "id"))
         row.addView(button, row.indexOfChild(before) + 1)
         rows[row] = true
-        // Five of the same width are too narrow for "Notifications": each gets what it needs and a bit of the rest.
-        setWidths(row, ViewGroup.LayoutParams.WRAP_CONTENT)
+        row.addOnLayoutChangeListener(onRowLayout)
         return button
     }
 
     private fun remove(row: LinearLayout) {
         val button = row.findViewWithTag<View>(TAG) ?: return
-        row.removeView(button)
-        setWidths(row, ViewGroup.LayoutParams.MATCH_PARENT)
         rows.remove(row)
-    }
-
-    private fun setWidths(row: LinearLayout, width: Int) {
-        var i = 0
-        while (i < row.childCount) {
-            val button = row.getChildAt(i++)
-            if (width == ViewGroup.LayoutParams.WRAP_CONTENT) {
-                (button as? TextView)?.minWidth = 0
-                button.minimumWidth = 0
-            }
-            val params = button.layoutParams ?: continue
-            params.width = width
-            button.layoutParams = params
-        }
+        row.removeOnLayoutChangeListener(onRowLayout)
+        row.removeView(button)
+        EvenButtons.reset(row)
     }
 
     // endregion
 
     private companion object {
         const val TAG = "fixesChannelMedia"
+        const val HIDDEN_KEY = "channelMediaHiddenIn"
         const val GRID = "grid"
         const val LIST = "list"
     }

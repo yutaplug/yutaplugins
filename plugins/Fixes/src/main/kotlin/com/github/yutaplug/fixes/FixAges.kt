@@ -273,6 +273,8 @@ internal object FixAges {
         listOf("CardColors"),
         // 1.2.61
         listOf("SearchGap", "DeletedStatus", "DeleteStatusButton", "PingCorners", "ChannelTabs", "SearchScrollSaver"),
+        // 1.2.62
+        listOf("PictureQuality", "RoundCrop", "BigChangelogVersions", "TallChatBox", "HideChatStrip", "MemberListSpeed", "NewerFont", "CallSounds", "HideMemberListButtons"),
     )
 
     private val places = HashMap<String, Int>().apply {

@@ -23,6 +23,7 @@ import com.github.yutaplug.themes.settings.ReopenablePage
 import com.github.yutaplug.themes.settings.ThemesSettings
 import com.jaredrummler.android.colorpicker.ColorPickerDialog
 import rx.Subscription
+import java.io.File
 import java.util.WeakHashMap
 
 @AliucordPlugin
@@ -169,6 +170,13 @@ class Themes : Plugin() {
         val state = if (started) ColorEngine.state else loadInitial()
         return Icons.replaceOwn(state.fixesIcons[name] ?: return null, original)
     }
+
+    /**
+     * For Fixes' Newer call sounds (called by name, on any thread): the theme's file for its sound [name], or null to
+     * play its own.
+     */
+    @Suppress("unused")
+    fun themedSound(name: String): File? = if (stopped || !started) null else ColorEngine.state.fixesSounds[name]
 
     /** Tells Fixes' New themes (1.2.26 and later) to ask [themedParts] again. */
     private fun tellFixes() {

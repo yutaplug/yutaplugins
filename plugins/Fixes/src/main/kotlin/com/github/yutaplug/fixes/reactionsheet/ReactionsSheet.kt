@@ -37,6 +37,7 @@ import com.github.yutaplug.fixes.squareavatars.AvatarShape
 import com.github.yutaplug.fixes.superreactions.BurstCounts
 import com.github.yutaplug.fixes.superreactions.BurstLook
 import com.github.yutaplug.fixes.superreactions.BurstTally
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.lytefast.flexinput.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -53,6 +54,7 @@ internal class ReactionsSheet(
     private val messageId: Long = 0L,
     private val startKey: String? = null,
     private val startSuper: Boolean = false,
+    private val tall: Boolean = false,
 ) : BottomSheet() {
     private val logger = Logger("Fixes/ReactionsSheet")
 
@@ -93,6 +95,7 @@ internal class ReactionsSheet(
         }
         open = true
         val context = requireContext()
+        if (tall) linearLayout.minimumHeight = tallHeight()
         readTabs()
         addView(tabStrip(context))
         status = TextView(context, null, 0, R.i.UiKit_Settings_Item_SubText).apply { background = null }
@@ -103,6 +106,53 @@ internal class ReactionsSheet(
             ?: tabs.firstOrNull { it.emoji.c() == startKey }
             ?: tabs.firstOrNull()
         if (first == null) status.text = "No reactions" else pick(first)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!tall || channelId == 0L) return
+        // A sheet opens at most this high (Material's 16:9 rule). In wide windows, like a phone on its side, that's
+        // less than the taller size, so there it opens fully.
+        val window = resources.displayMetrics
+        if (window.heightPixels - window.widthPixels * 9 / 16 < tallHeight()) {
+            setBottomSheetState(BottomSheetBehavior.STATE_EXPANDED)
+        }
+    }
+
+    /** The least height of the taller sheet: newer Discord's covers a bit over half of the screen. */
+    private fun tallHeight(): Int = (resources.displayMetrics.heightPixels * TALL_SHARE).toInt()
+
+    /** Whether the sheet was pulled up all the way, so it stays like that when another emoji is picked. */
+    private var pulledUp = false
+
+    /** The sheet itself, around this fragment's view. */
+    private fun sheetView(): View? = view?.parent as? View
+
+    /** Whether all of [sheet] shows without pulling it up. Material's rule for how high a sheet opens. */
+    private fun fits(sheet: View): Boolean {
+        val window = sheet.parent as? View ?: return false
+        return sheet.height <= Math.max(ThemeUi.dp(sheet.context, 64), window.height - window.width * 9 / 16)
+    }
+
+    /** Before the people shown change: remembers how the sheet was left, which only a list too long for it tells. */
+    private fun rememberPulledUp() {
+        val sheet = sheetView() ?: return
+        if (sheet.height == 0 || fits(sheet)) return
+        pulledUp = BottomSheetBehavior.from(sheet).state == BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    /**
+     * Before people are added: any touch on a sheet that fits makes Material count it as expanded, so it filled the
+     * screen once a long list came. It's set back to collapsed, unless it was pulled up or sheets always open fully
+     * (Open menus fully).
+     */
+    private fun keepFromFilling() {
+        val sheet = sheetView() ?: return
+        if (pulledUp || !fits(sheet)) return
+        val behavior = BottomSheetBehavior.from(sheet)
+        if (behavior.state == BottomSheetBehavior.STATE_EXPANDED && !behavior.skipCollapsed) {
+            behavior.state = BottomSheetBehavior.STATE_COLLAPSED
+        }
     }
 
     override fun onDestroyView() {
@@ -190,6 +240,7 @@ internal class ReactionsSheet(
         picked = tab
         for (each in tabs) draw(each)
         generation++
+        rememberPulledUp()
         list.removeAllViews()
         unstyled.clear()
         status.visibility = View.VISIBLE
@@ -266,6 +317,7 @@ internal class ReactionsSheet(
     }
 
     private fun show(tab: Tab, people: List<JSONObject>, last: Boolean) {
+        keepFromFilling()
         val before = unstyled.size
         for (person in people) row(tab, person)?.let { list.addView(it) }
         if (unstyled.size > before) askForMembers()
@@ -492,6 +544,7 @@ internal class ReactionsSheet(
         if (emoji.e()) "${emoji.d() ?: "_"}:${emoji.b()}" else emoji.d() ?: ""
 
     private companion object {
+        const val TALL_SHARE = 0.55f
         const val PAGE = 100
         const val AVATAR_SIZE = 64
         const val MAX_PEOPLE = 1000

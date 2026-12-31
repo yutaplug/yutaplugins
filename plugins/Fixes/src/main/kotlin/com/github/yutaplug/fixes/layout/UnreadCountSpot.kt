@@ -1,5 +1,7 @@
 package com.github.yutaplug.fixes.layout
 
+import android.graphics.Rect
+import android.view.TouchDelegate
 import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
@@ -9,19 +11,21 @@ import java.util.WeakHashMap
 
 /**
  * Places the unread count of the bar above a chat once its menu button, which Discord draws it on, is hidden: before
- * the channel's icon, with the title moved to make room, or on the icon's corner like it sat on the button.
+ * the channel's icon, with the title moved to make room, or on the icon's corner like it sat on the button. Tapping it
+ * does what the button did.
  */
 internal class UnreadCountSpot(private val iconId: Int) {
     /** Each title's placer. The title itself keeps it alive, as its listener: it holds views of the same screen. */
     private val placers = WeakHashMap<ViewGroup, WeakReference<Placer>>()
 
-    /** Puts [count] next to [title]'s icon, now and each time the title is laid out again. */
-    fun show(title: ViewGroup, count: TextView, onIcon: Boolean) {
+    /** Puts [count] next to [title]'s icon, now and each time the title is laid out again. Tapping it runs [onTap]. */
+    fun show(title: ViewGroup, count: TextView, onIcon: Boolean, onTap: () -> Unit) {
         val placer = placers[title]?.get() ?: Placer(title, iconId).also {
             placers[title] = WeakReference(it)
             title.addOnLayoutChangeListener(it)
         }
         placer.show(count, onIcon)
+        count.setOnClickListener { onTap() }
     }
 
     /** Leaves the count to Discord again, and takes back the room made for it. */
@@ -46,6 +50,13 @@ internal class UnreadCountSpot(private val iconId: Int) {
         private var width = 0
         private var height = 0
 
+        /** The parts of the title, and of the bar before it, where a tap is one on the count: it's small. */
+        private val titleArea = Rect()
+        private val barArea = Rect()
+
+        /** The bar whose taps before the title go to the count. */
+        private var bar: View? = null
+
         fun show(count: TextView, onIcon: Boolean) {
             this.count = count
             // With no icon to sit on, it goes where the icon would be.
@@ -60,8 +71,33 @@ internal class UnreadCountSpot(private val iconId: Int) {
         }
 
         fun release() {
-            count = null
+            val count = count ?: return
+            // Taps go through it to the menu button again, which it's drawn on.
+            count.setOnClickListener(null)
+            count.isClickable = false
+            title.touchDelegate = null
+            bar?.touchDelegate = null
+            bar = null
+            titleArea.setEmpty()
+            barArea.setEmpty()
+            this.count = null
             makeRoom(0)
+        }
+
+        /** Gives the count the taps from the start of the bar up to [end], which is in the title, over the bar's height. */
+        private fun takeTaps(count: View, end: Int, rtl: Boolean) {
+            val parent = title.parent as? View ?: return
+            val inTitle = if (rtl) Rect(end, 0, title.width, title.height) else Rect(0, 0, end, title.height)
+            if (inTitle != titleArea) {
+                titleArea.set(inTitle)
+                title.touchDelegate = TouchDelegate(inTitle, count)
+            }
+            val before = if (rtl) Rect(title.right, 0, parent.width, parent.height) else Rect(0, 0, title.left, parent.height)
+            if (before != barArea || bar !== parent) {
+                barArea.set(before)
+                bar = parent
+                parent.touchDelegate = TouchDelegate(before, count)
+            }
         }
 
         private fun makeRoom(room: Int) {
@@ -80,6 +116,8 @@ internal class UnreadCountSpot(private val iconId: Int) {
                 val x = if (rtl) title.right - startPadding - width else title.left + startPadding
                 count.x = x.toFloat()
                 count.y = title.top + (title.height - height) / 2f
+                val room = title.paddingStart
+                takeTaps(count, if (rtl) title.width - room else room, rtl)
                 return
             }
             val icon = title.findViewById<View>(iconId) ?: return
@@ -88,6 +126,8 @@ internal class UnreadCountSpot(private val iconId: Int) {
             val middle = title.left + (icon.left + icon.right) / 2f
             count.x = if (rtl) middle - offset - width else middle + offset
             count.y = title.top + (icon.top + icon.bottom) / 2f + offset
+            val end = count.x.toInt() - title.left
+            takeTaps(count, if (rtl) end else end + width, rtl)
         }
     }
 

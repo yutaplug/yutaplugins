@@ -122,6 +122,9 @@ internal enum class AutoModKind(
  */
 internal class AutoModRule private constructor(val id: Long, val trigger: Int, private val sent: JSONObject) {
     val kind: AutoModKind? = AutoModKind.of(trigger)
+
+    /** Whether the server has it. Discord also lists rules it suggests, which have to be made before they can be changed. */
+    val exists: Boolean get() = id != 0L && id !in SUGGESTED
     var name = ""
     var enabled = true
     var words: List<String> = emptyList()
@@ -223,6 +226,9 @@ internal class AutoModRule private constructor(val id: Long, val trigger: Int, p
         const val MOST_ROLES = 20
         const val MOST_CHANNELS = 50
         const val MESSAGE_LENGTH = 300
+
+        /** The ids of the rules Discord suggests, the same in every server (from the web client's code). */
+        private val SUGGESTED = setOf(1030554520465440818L, 1582570202103681206L)
 
         private val BETWEEN_WORDS = Pattern.compile("[\\t\\r\\n,]")
         private val BETWEEN_LINES = Pattern.compile("[\\r\\n]")

@@ -42,8 +42,9 @@ internal object AvatarShape : ViewOutlineProvider() {
                 undo(avatar)
             } else {
                 avatar.invalidateOutline()
-                // What's drawn over it, like a status ring.
+                // What's drawn over or around it, like a status ring.
                 avatar.invalidate()
+                (avatar.parent as? View)?.invalidate()
             }
         }
         for (circle in ArrayList(circles)) circle.reshape()
@@ -90,6 +91,7 @@ internal object AvatarShape : ViewOutlineProvider() {
         }
         hierarchyOf(view)?.s(before.rounding)
         view.invalidate()
+        (view.parent as? View)?.invalidate()
     }
 
     /** [circle], or one that follows the avatars' shape while that's square. */

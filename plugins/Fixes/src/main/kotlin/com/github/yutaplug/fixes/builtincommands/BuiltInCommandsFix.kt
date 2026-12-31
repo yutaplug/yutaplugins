@@ -41,9 +41,10 @@ internal class BuiltInCommandsFix :
         listOf(appending(-2L, "tableflip", "(╯°□°)╯︵ ┻━┻"), appending(-3L, "unflip", "┬─┬ノ( º _ ºノ)")).associateBy { it.id }
     }
 
+    // Not isPage: the cog would open the list right away, which nobody expects behind this fix's settings.
     override val fixActions
         get() = listOf(
-            FixAction("Scheduled messages", "See, change or cancel the messages you made with /schedule.", isPage = true) {
+            FixAction("Scheduled messages", "See, change or cancel the messages you made with /schedule.") {
                 Utils.openPageWithProxy(it, ScheduledMessagesPage())
             },
         )

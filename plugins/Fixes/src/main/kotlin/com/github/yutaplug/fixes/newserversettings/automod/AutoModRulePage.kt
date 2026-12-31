@@ -48,7 +48,7 @@ internal class AutoModRulePage(
 ) : SettingsPage() {
     private val logger = Logger("Fixes/NewServerSettings")
     private val kind = rule.kind!!
-    private val isNew = rule.id == 0L
+    private val isNew = !rule.exists
     private val targets = CommandTargets(guildId)
     private val canTimeOut = ((StoreStream.getPermissions().guildPermissions[guildId] ?: 0L) and (ADMINISTRATOR or TIME_OUT)) != 0L
     private var open = false

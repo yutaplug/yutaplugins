@@ -17,7 +17,11 @@ import com.google.android.material.appbar.AppBarLayout
  * then, which only covers intercepting. That's how one drag can go from the list to the panel and back.
  */
 @SuppressLint("ViewConstructor")
-internal class PanelTouches(private val handle: PanelHandle) : FrameLayout(handle.context) {
+internal class PanelTouches(
+    private val handle: PanelHandle,
+    /** Or only the bar at the top drags the panel, and the lists just scroll. */
+    private val anywhere: Boolean,
+) : FrameLayout(handle.context) {
     private enum class Owner { CONTENT, PANEL, CONTENT_ONLY }
 
     private val slop = ViewConfiguration.get(context).scaledTouchSlop
@@ -36,6 +40,7 @@ internal class PanelTouches(private val handle: PanelHandle) : FrameLayout(handl
     private var canGrow: Boolean? = null
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (!anywhere) return super.dispatchTouchEvent(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 startX = event.rawX

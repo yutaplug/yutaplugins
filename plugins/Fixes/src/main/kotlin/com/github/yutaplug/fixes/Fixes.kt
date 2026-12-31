@@ -18,6 +18,8 @@ import com.github.yutaplug.fixes.attachmentpreview.AttachmentPreviewFix
 import com.github.yutaplug.fixes.biolength.BioLengthFix
 import com.github.yutaplug.fixes.builtincommands.BuiltInCommandsFix
 import com.github.yutaplug.fixes.callmutebadges.CallMuteBadgesFix
+import com.github.yutaplug.fixes.callsounds.CallSoundsFix
+import com.github.yutaplug.fixes.changelogs.BigVersionsFix
 import com.github.yutaplug.fixes.changelogs.ChangelogColorsFix
 import com.github.yutaplug.fixes.changelogs.ChangelogScreen
 import com.github.yutaplug.fixes.christmas.ChristmasFix
@@ -94,12 +96,14 @@ import com.github.yutaplug.fixes.layout.HideCallButtonsFix
 import com.github.yutaplug.fixes.layout.HideCallLogsFix
 import com.github.yutaplug.fixes.layout.FolderLineFix
 import com.github.yutaplug.fixes.layout.HideChatScrollbarFix
+import com.github.yutaplug.fixes.layout.HideChatStripFix
 import com.github.yutaplug.fixes.layout.HideDmSearchFix
 import com.github.yutaplug.fixes.layout.HideChannelBannerFix
 import com.github.yutaplug.fixes.layout.HideEditButtonsFix
 import com.github.yutaplug.fixes.layout.HideFindFriendsFix
 import com.github.yutaplug.fixes.layout.HideGiftButtonFix
 import com.github.yutaplug.fixes.layout.HideInviteButtonFix
+import com.github.yutaplug.fixes.layout.HideMemberButtonsFix
 import com.github.yutaplug.fixes.layout.HideMemberListInviteFix
 import com.github.yutaplug.fixes.layout.HideCreateGroupDmFix
 import com.github.yutaplug.fixes.layout.HideMutedMentionsFix
@@ -129,6 +133,7 @@ import com.github.yutaplug.fixes.statusbubble.StatusBubbleFix
 import com.github.yutaplug.fixes.statusline.StatusLineFix
 import com.github.yutaplug.fixes.stayconnected.StayConnectedFix
 import com.github.yutaplug.fixes.tabletlayout.TabletLayoutFix
+import com.github.yutaplug.fixes.tallchatbox.TallChatBoxFix
 import com.github.yutaplug.fixes.reactionsheet.ReactionsSheetFix
 import com.github.yutaplug.fixes.layout.SkipLinkWarningFix
 import com.github.yutaplug.fixes.largergroups.LargerGroupsFix
@@ -167,6 +172,7 @@ import com.github.yutaplug.fixes.screenshare.ScreenShareResizeFix
 import com.github.yutaplug.fixes.archivedthreads.ArchivedThreadsFix
 import com.github.yutaplug.fixes.messagewidth.FullWidthRows
 import com.github.yutaplug.fixes.newbadges.NewBadgesFix
+import com.github.yutaplug.fixes.newerfont.NewerFontFix
 import com.github.yutaplug.fixes.newemojis.NewEmojisFix
 import com.github.yutaplug.fixes.newicons.NewIconsFix
 import com.github.yutaplug.fixes.nsfwflash.NsfwFlashFix
@@ -181,6 +187,8 @@ import com.github.yutaplug.fixes.newlinks.DiscordLinkMentions
 import com.github.yutaplug.fixes.notificationtext.NotificationTextFix
 import com.github.yutaplug.fixes.notifications.NotificationSettings
 import com.github.yutaplug.fixes.pasteimages.PasteImagesFix
+import com.github.yutaplug.fixes.pictureupload.PictureQualityFix
+import com.github.yutaplug.fixes.pictureupload.RoundCropFix
 import com.github.yutaplug.fixes.pingcorners.PingCornersFix
 import com.github.yutaplug.fixes.profilecaptcha.ProfileCaptchaFix
 import com.github.yutaplug.fixes.profilestyles.ProfileStylesFix
@@ -241,6 +249,7 @@ import com.github.yutaplug.fixes.recentavatars.RecentAvatarsFix
 import com.github.yutaplug.fixes.frecents.FrecentsFix
 import com.github.yutaplug.fixes.nocopyembeds.NoCopyEmbedsFix
 import com.github.yutaplug.fixes.memberlistroles.RoleHeaderNames
+import com.github.yutaplug.fixes.memberlistspeed.MemberListSpeedFix
 import com.github.yutaplug.fixes.messagegestures.SwipeToReplyFix
 import com.github.yutaplug.fixes.messagegrouping.MessageGroupingFix
 import com.github.yutaplug.fixes.messagegestures.TapTapFix
@@ -371,6 +380,7 @@ class Fixes : Plugin() {
         ProfileCaptchaFix(),
         ServerHoldFix(),
         ServerIconQualityFix(),
+        PictureQualityFix(),
         ServerRulesFix(),
         QrLoginFix(),
         SafeLoginFix(),
@@ -416,6 +426,7 @@ class Fixes : Plugin() {
         TapTargetsFix(),
         DebugPageSwapFix(),
         RoleHeaderNames(),
+        MemberListSpeedFix(),
         OlderMessagesScrollFix(),
         MainProfileFix(),
         MediaCopyLinkFix(),
@@ -466,6 +477,7 @@ class Fixes : Plugin() {
         SuperReactionsFix(),
         ActivitiesFix(),
         RecentAvatarsFix(),
+        RoundCropFix(),
         FrecentsFix(),
         BookmarksFix(),
         RemindersFix(),
@@ -483,6 +495,7 @@ class Fixes : Plugin() {
         MediaGroupsFix(),
         ChannelMediaFix(),
         CallTimeFix(),
+        CallSoundsFix(),
         VoiceActivitiesFix(),
         ProfileStylesFix(),
         EnhancedRoleColorsFix(),
@@ -552,6 +565,7 @@ class Fixes : Plugin() {
         QuickBarFix(),
         SwipeToReplyFix(),
         ReplyKeyboardFix(),
+        TallChatBoxFix(),
         ReverseImageSearchFix(),
         MarkAllReadFix(),
         UnreadMessagesFix(),
@@ -588,7 +602,9 @@ class Fixes : Plugin() {
         HideReactionsFix(),
         HideWelcomeButtonFix(),
         HideTopBarItemsFix(),
+        HideMemberButtonsFix(),
         HideChatScrollbarFix(),
+        HideChatStripFix(),
         ChannelThreadIconsFix(),
     )
 
@@ -603,6 +619,7 @@ class Fixes : Plugin() {
         ProfileBarFix(),
         ActivityCardsFix(),
         ModernProfileFix(),
+        NewerFontFix(),
     )
 
     /** Settings on rounded cards: behind one "Cards" row on the Layout tab, with the parts of [modern] that are cards. */
@@ -616,6 +633,7 @@ class Fixes : Plugin() {
         ReactionsSheetFix(),
         FixesShortcutFix(),
         ChangelogColorsFix(),
+        BigVersionsFix(),
         BiggerMediaPickerFix(),
         ChannelMenuFix(),
         ThreadMenuFix(),
@@ -713,6 +731,7 @@ class Fixes : Plugin() {
             threadIconsSplitOff()
             typingLineSplitOff()
             UnreadMessagesFix.mergeOldSwitches(settings)
+            EmojiPanelFix.splitOldOption(settings)
         }
         ImageLoadLog.patch(patcher)
         HomeScreenLog.start(patcher)

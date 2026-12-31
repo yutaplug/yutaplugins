@@ -10,6 +10,7 @@ import androidx.fragment.app.FragmentActivity
 import androidx.fragment.app.FragmentManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aliucord.Utils
+import com.aliucord.api.SettingsAPI
 import com.aliucord.patcher.Hook
 import com.discord.utilities.display.DisplayUtils
 import com.discord.widgets.chat.input.emoji.EmojiCategoryAdapter
@@ -63,16 +64,75 @@ internal class EmojiPanelFix :
         AUTO,
     )
 
-    private val newerLook = FixOption(
-        "emojiPanelNewerLook",
+    private val rounder = FixOption(
+        ROUNDER,
         "Newer look",
-        "Drag the panel anywhere, or the bar at its top, to make it taller, smaller or close it. Also rounder tabs and " +
-            "search box, and a lower row of categories and servers, which leaves more room for emojis.",
+        "Makes the panel look like newer Discord's. Choose which parts of it below.",
+        true,
+    )
+    private val corners = FixOption(
+        "emojiPanelCorners",
+        "Rounded corners",
+        "Rounds the panel's top corners.",
+        true,
+    )
+    private val tabs = FixOption(
+        "emojiPanelTabs",
+        "Rounder tabs",
+        "Makes the Emoji, GIFs and Stickers tabs rounder.",
+        true,
+    )
+    private val searchBox = FixOption(
+        "emojiPanelSearchBox",
+        "Newer search box",
+        "Makes the search box rounder, with a line around it and its icon in front.",
+        true,
+    )
+    private val names = FixOption(
+        "emojiPanelNames",
+        "Bigger section names",
+        "Makes the names above emojis and stickers bigger, and not in capitals. Also in the emoji picker for reactions.",
+        true,
+    )
+    private val lowerRow = FixOption(
+        LOWER_ROW,
+        "Lower row of servers",
+        "Makes the row of categories and servers at the bottom lower, which leaves more room for emojis. The picked one " +
+            "has a circle behind it.",
+        true,
+    )
+    private val drag = FixOption(
+        DRAG,
+        "Drag to resize",
+        "Adds a bar at the top of the panel. Drag it up to make the panel as tall as the chat, and down to make it " +
+            "smaller or close it.",
+        true,
+    )
+    private val dragAnywhere = FixOption(
+        "emojiPanelDragAnywhere",
+        "Drag from anywhere",
+        "Dragging the emojis, GIFs and stickers resizes the panel too. Turn this off to only scroll them, and resize the " +
+            "panel with the bar at its top.",
         true,
     )
 
-    override val fixOptions get() = listOf(newerLook)
+    override val fixOptions get() = listOf(rounder, corners, tabs, searchBox, names, lowerRow, drag, dragAnywhere)
     override val fixChoices get() = listOf(height, perRow)
+
+    override fun blockedReason(option: FixOption): String? = when (option) {
+        corners, tabs, searchBox, names -> if (isOptionOn(rounder)) null else "Turn on Newer look first."
+        dragAnywhere -> if (isOptionOn(drag)) null else "Turn on Drag to resize first."
+        else -> null
+    }
+
+    /** Whether [option] is on and so is the one it belongs to. */
+    private fun counts(option: FixOption) = isOptionOn(option) && blockedReason(option) == null
+
+    /** What open panels get, or null while there's nothing to change about them (main thread). */
+    private var parts: PanelLook.Parts? = null
+
+    /** Whether the row of categories is lower now. */
+    private var isRowLower = false
 
     /** Weak: each panel keeps its own. */
     private val looks = ArrayList<WeakReference<PanelLook>>()
@@ -103,7 +163,10 @@ internal class EmojiPanelFix :
         )
         resizeOpen(picked)
 
-        if (isOptionOn(newerLook)) startLook(picked)
+        if (counts(names)) startNames()
+        val wanted = PanelLook.Parts(counts(corners), counts(tabs), counts(searchBox), isOptionOn(drag), counts(dragAnywhere))
+        if (wanted.any) startPanels(wanted, picked)
+        if (isOptionOn(lowerRow)) startLowerRow()
         val count = choiceOf(perRow).toIntOrNull() ?: return remakeOpen()
         PickerColumns.emojisPerRow = count
         // Once per picker.
@@ -128,9 +191,20 @@ internal class EmojiPanelFix :
 
     // region newer look
 
-    private fun startLook(picked: String) {
+    // Each of these hooks runs once per picker or per view, not each time something is shown.
+
+    private fun startNames() {
         PanelLook.plainNames = true
-        // Each of these runs once per picker or per view, not each time something is shown.
+        for (header in arrayOf(WidgetEmojiAdapter.HeaderViewHolder::class.java, OwnedHeaderViewHolder::class.java)) {
+            patcher.patch(
+                header.declaredConstructors.first { it.parameterTypes.size == 1 },
+                Hook { call -> PanelLook.restyleHeader((call.thisObject as RecyclerView.ViewHolder).itemView) },
+            )
+        }
+    }
+
+    private fun startPanels(wanted: PanelLook.Parts, picked: String) {
+        parts = wanted
         patcher.patch(
             WidgetExpressionTray::class.java.getDeclaredMethod("onViewBound", View::class.java),
             Hook { call ->
@@ -139,12 +213,21 @@ internal class EmojiPanelFix :
                 Utils.mainThread.post { restyle(fragment, picked) }
             },
         )
+        Utils.mainThread.post {
+            for (screen in OpenActivities.all()) {
+                for (tray in traysIn((screen as? FragmentActivity)?.supportFragmentManager ?: continue)) restyle(tray, picked)
+            }
+        }
+    }
+
+    private fun startLowerRow() {
+        isRowLower = true
         for (picker in arrayOf<Class<out Fragment>>(WidgetEmojiPicker::class.java, WidgetStickerPicker::class.java)) {
             patcher.patch(
                 picker.getDeclaredMethod("onViewBound", View::class.java),
                 Hook { call ->
                     val view = call.args[0] as View
-                    Utils.mainThread.post { if (PanelLook.plainNames && isInPanel(view)) PanelLook.lowerBar(view, true) }
+                    Utils.mainThread.post { if (isRowLower && isInPanel(view)) PanelLook.lowerBar(view, true) }
                 },
             )
         }
@@ -154,26 +237,15 @@ internal class EmojiPanelFix :
                 Hook { call -> (call.result as? RecyclerView.ViewHolder)?.let { PanelLook.restyleCategory(it.itemView) } },
             )
         }
-        for (header in arrayOf(WidgetEmojiAdapter.HeaderViewHolder::class.java, OwnedHeaderViewHolder::class.java)) {
-            patcher.patch(
-                header.declaredConstructors.first { it.parameterTypes.size == 1 },
-                Hook { call -> PanelLook.restyleHeader((call.thisObject as RecyclerView.ViewHolder).itemView) },
-            )
-        }
-        Utils.mainThread.post {
-            for (screen in OpenActivities.all()) {
-                for (tray in traysIn((screen as? FragmentActivity)?.supportFragmentManager ?: continue)) restyle(tray, picked)
-            }
-        }
         restylePickers(true)
     }
 
     private fun restyle(fragment: WidgetExpressionTray, picked: String) {
-        // Turned off meanwhile.
-        if (!PanelLook.plainNames) return
+        // Null when it was turned off meanwhile.
+        val wanted = parts ?: return
         try {
             val panel = fragment.view?.parent as? View ?: return
-            val look = PanelLook.make(fragment) { heightFor(panel, picked) } ?: return
+            val look = PanelLook.make(fragment, wanted) { heightFor(panel, picked) } ?: return
             looks.removeAll { it.get() == null }
             looks.add(WeakReference(look))
         } catch (e: Throwable) {
@@ -205,8 +277,8 @@ internal class EmojiPanelFix :
     }
 
     private fun stopLook() {
-        if (!PanelLook.plainNames) return
         PanelLook.plainNames = false
+        parts = null
         for (look in looks) {
             try {
                 look.get()?.undo()
@@ -215,7 +287,8 @@ internal class EmojiPanelFix :
             }
         }
         looks.clear()
-        restylePickers(false)
+        if (isRowLower) restylePickers(false)
+        isRowLower = false
     }
 
     // endregion
@@ -269,13 +342,27 @@ internal class EmojiPanelFix :
     private fun navigationBar(panel: View): Int =
         if (Build.VERSION.SDK_INT >= 23) panel.rootWindowInsets?.stableInsetBottom ?: 0 else 0
 
-    private companion object {
-        const val NEWER = "newer"
-        const val DISCORDS = "50"
-        const val AUTO = "auto"
+    companion object {
+        private const val NEWER = "newer"
+        private const val DISCORDS = "50"
+        private const val AUTO = "auto"
+
+        private const val ROUNDER = "emojiPanelRounder"
+        private const val LOWER_ROW = "emojiPanelLowerRow"
+        private const val DRAG = "emojiPanelDrag"
+
+        /** Up to 1.2.61, one option for all three. */
+        private const val ALL_IN_ONE = "emojiPanelNewerLook"
 
         /** Measured in a screenshot of newer Discord's Android app, and Discord's own `default_keyboard_height`. */
-        const val NEWER_DP = 280
-        const val LOWEST_DP = 200
+        private const val NEWER_DP = 280
+        private const val LOWEST_DP = 200
+
+        /** Whoever had turned the old option off, to only change the panel's size, keeps all of its parts off. Once. */
+        fun splitOldOption(settings: SettingsAPI) {
+            if (!settings.exists(ALL_IN_ONE)) return
+            if (!settings.getBool(ALL_IN_ONE, true)) for (key in listOf(ROUNDER, LOWER_ROW, DRAG)) settings.setBool(key, false)
+            settings.remove(ALL_IN_ONE)
+        }
     }
 }

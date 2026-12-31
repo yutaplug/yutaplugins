@@ -8,6 +8,7 @@ import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.discord.models.message.Message
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.newerfont.ChatText
 
 /** A system message (someone joined, a pin, a boost) as a compact row: the time, a small icon and the text on one line. */
 internal class CompactSystemRow private constructor(
@@ -29,15 +30,9 @@ internal class CompactSystemRow private constructor(
     }
 
     companion object {
-        private const val ICON_DP = 16
-        private const val GAP_DP = 4
-
-        /** The size of a message's text in Discord's layout. */
-        private const val TEXT_SP = 13.75f
-
         fun of(row: View): CompactSystemRow? = row.getTag(CompactRow.tagKey) as? CompactSystemRow
 
-        fun make(row: View) {
+        fun make(row: View, style: CompactStyle) {
             if (row !is ConstraintLayout || CompactRow.tagKey == 0) return
             val text = row.findViewById<TextView>(id("system_text")) ?: return
             val time = row.findViewById<TextView>(id("system_timestamp")) ?: return
@@ -48,25 +43,33 @@ internal class CompactSystemRow private constructor(
             val context = row.context
 
             row.setPaddingRelative(row.paddingStart, ThemeUi.dp(context, 2), row.paddingEnd, 0)
-            val timeParams = CompactTime.move(time, row)
+            // Where the pictures of messages are.
+            val iconLeft = style.avatarsLeft && CompactTime.leavesRoom(time)
+            val timeParams = CompactTime.move(time, row, iconLeft)
             timeParams.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
             time.layoutParams = timeParams
 
             for (picture in arrayOf(icon, autoModIcon)) {
                 val params = picture.layoutParams as ConstraintLayout.LayoutParams
-                params.width = ThemeUi.dp(context, ICON_DP)
+                params.width = ThemeUi.dp(context, CompactTime.PICTURE_DP)
                 params.height = params.width
-                params.startToStart = id("uikit_chat_guideline")
+                if (iconLeft) {
+                    params.startToStart = ConstraintLayout.LayoutParams.UNSET
+                    params.endToStart = id("uikit_chat_guideline")
+                } else {
+                    params.startToStart = id("uikit_chat_guideline")
+                }
                 params.marginStart = 0
-                params.marginEnd = 0
+                params.marginEnd = if (iconLeft) ThemeUi.dp(context, CompactTime.PICTURE_GAP_DP) else 0
                 params.topMargin = ThemeUi.dp(context, 1)
                 picture.layoutParams = params
             }
             val contentParams = content.layoutParams as ConstraintLayout.LayoutParams
-            contentParams.marginStart = ThemeUi.dp(context, ICON_DP + GAP_DP)
+            contentParams.marginStart =
+                if (iconLeft) 0 else ThemeUi.dp(context, CompactTime.PICTURE_DP + CompactTime.PICTURE_GAP_DP)
             contentParams.bottomMargin = ThemeUi.dp(context, 2)
             content.layoutParams = contentParams
-            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, TEXT_SP)
+            text.setTextSize(TypedValue.COMPLEX_UNIT_SP, ChatText.messageSp)
 
             val compact = CompactSystemRow(text, time, icon, autoModIcon)
             row.setTag(CompactRow.tagKey, compact)

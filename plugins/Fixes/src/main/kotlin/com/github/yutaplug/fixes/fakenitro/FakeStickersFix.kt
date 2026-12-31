@@ -39,10 +39,11 @@ internal class FakeStickersFix :
     Fix(
         "FakeStickers",
         "Fake stickers",
-        "Use stickers from other servers, and Discord's own, without Nitro. They're sent as a link to the " +
-            "sticker's picture. With this on, such links are shown as normal stickers, and people without it see a " +
-            "picture if you can embed links in the channel. Most of Discord's own stickers have no picture, so they're " +
-            "sent as a GIF file, which everyone sees as a GIF and which takes a moment to make the first time.",
+        "Use stickers from other servers, and Discord's own, without Nitro, and ones that are locked because their " +
+            "server lost boosts. They're sent as a link to the sticker's picture. With this on, such links are shown " +
+            "as normal stickers, and people without it see a picture if you can embed links in the channel. Most of " +
+            "Discord's own stickers have no picture, so they're sent as a GIF file, which everyone sees as a GIF and " +
+            "which takes a moment to make the first time.",
         warning = "Getting around Nitro is against Discord's terms.",
     ) {
     private val size = FixChoice(
@@ -246,12 +247,16 @@ internal class FakeStickersFix :
         )
     }
 
-    /** Whether Discord's servers would refuse the real sticker. Not for one that's locked for everyone (lost boosts). */
+    /**
+     * Whether Discord's servers would refuse the real sticker. One that's locked because its server lost boosts is
+     * refused for everyone, also with Nitro and in its own server, but its picture is still there.
+     */
     private fun needsLink(sticker: Sticker, me: User, channel: Channel?, permissions: Long?): Boolean {
         val tier = me.premiumTier
         val nitro = tier != null && PremiumUtilsKt.grantsAccessToPremiumStickers(tier)
         if (sticker.k() == StickerType.STANDARD) return !nitro
-        if (sticker.k() != StickerType.GUILD || sticker.e() == false) return false
+        if (sticker.k() != StickerType.GUILD) return false
+        if (sticker.e() == false) return true
         val server = channel?.i() ?: 0L
         if (server != 0L && sticker.g() == server) return false
         return !nitro || (server != 0L && !PermissionUtils.can(Permission.USE_EXTERNAL_STICKERS, permissions))

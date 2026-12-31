@@ -29,6 +29,8 @@ internal class ThemeState(
     val iconById: SparseArray<ThemeIcon>,
     /** The theme icons that replace icons of the Fixes plugin, by name ([FixesIcons]). */
     val fixesIcons: Map<String, ThemeIcon>,
+    /** The theme sounds that replace sounds of the Fixes plugin, by name ([FIXES_SOUND_NAMES]). */
+    val fixesSounds: Map<String, File>,
     val statusBar: Int?,
     val inputBackground: Int?,
     val blockedBackground: Int?,
@@ -49,6 +51,7 @@ internal class ThemeState(
             rawById.size() == 0 &&
             iconById.size() == 0 &&
             fixesIcons.isEmpty() &&
+            fixesSounds.isEmpty() &&
             statusBar == null &&
             inputBackground == null &&
             blockedBackground == null &&
@@ -96,6 +99,7 @@ internal class ThemeState(
             null,
             SparseArray(),
             SparseArray(),
+            emptyMap(),
             emptyMap(),
             null,
             null,

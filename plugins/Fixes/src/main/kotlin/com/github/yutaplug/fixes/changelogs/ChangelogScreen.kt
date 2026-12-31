@@ -92,11 +92,6 @@ internal object ChangelogScreen {
                 Hook { call ->
                     val text = call.result as? Spannable ?: return@Hook
                     try {
-                        ChangelogVersions.enlarge(text)
-                    } catch (e: Throwable) {
-                        logger.error("Couldn't make a changelog's versions bigger", e)
-                    }
-                    try {
                         ChangelogGaps.add(call.args[0] as Context, text, ChangelogVersions.placesIn(text))
                     } catch (e: Throwable) {
                         logger.error("Couldn't add space to a changelog", e)

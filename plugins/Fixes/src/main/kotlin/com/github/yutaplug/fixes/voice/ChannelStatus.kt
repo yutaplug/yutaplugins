@@ -29,8 +29,10 @@ import com.aliucord.api.GatewayAPI
 import com.aliucord.Logger
 import com.aliucord.fragments.InputDialog
 import com.aliucord.patcher.Hook
+import com.aliucord.utils.RxUtils.subscribe
 import com.aliucord.utils.SerializedName
 import com.discord.api.channel.Channel
+import com.discord.api.channel.ChannelUtils
 import com.discord.app.AppFragment
 import com.discord.models.domain.emoji.ModelEmojiCustom
 import com.discord.stores.StoreStream
@@ -41,6 +43,7 @@ import com.discord.widgets.voice.fullscreen.WidgetCallFullscreen
 import com.discord.widgets.voice.fullscreen.WidgetCallPreviewFullscreen
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheet
 import com.discord.widgets.voice.sheet.WidgetVoiceBottomSheetViewModel
+import rx.Subscription
 import rx.functions.Action1
 import rx.functions.Action2
 import org.json.JSONObject
@@ -83,9 +86,15 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
     private var sheetState: WidgetVoiceBottomSheetViewModel.ViewState? = null
     private var fullscreen: WeakReference<AppFragment>? = null
 
+    /** Joining or leaving the channel can change whether you may set its status ([canSetStatus]). */
+    private var joined: Subscription? = null
+
     fun start() {
         running = true
         registerEvents()
+        joined = StoreStream.getVoiceChannelSelected().observeSelectedVoiceChannelId().subscribe {
+            Utils.mainThread.post { refreshOpenCall() }
+        }
 
         // Channel list: the status goes in the row's second line, which Discord only uses for an event's topic.
         patcher.patch(
@@ -157,6 +166,8 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
 
     fun stop() {
         running = false
+        joined?.unsubscribe()
+        joined = null
         unregisterEvents()
         statuses.clear()
         requestedGuilds.clear()
@@ -250,13 +261,18 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
     private fun refresh() {
         Utils.mainThread.post {
             channelList?.get()?.notifyDataSetChanged()
-            val s = sheet?.get()
-            val state = sheetState
-            if (s != null && state != null && s.isAdded && running) configureHeader(s, state)
-            val f = fullscreen?.get()
-            if (f != null && f.isAdded) configureToolbar(f)
+            refreshOpenCall()
             editing?.get()?.let { showEmojis(it.text, it.textSize) }
         }
+    }
+
+    /** The voice panel or call screen that's open. Main thread. */
+    private fun refreshOpenCall() {
+        val s = sheet?.get()
+        val state = sheetState
+        if (s != null && state != null && s.isAdded && running) configureHeader(s, state)
+        val f = fullscreen?.get()
+        if (f != null && f.isAdded) configureToolbar(f)
     }
 
     private fun configureToolbar(fragment: AppFragment) {
@@ -308,12 +324,19 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
     }
 
     /**
+     * Only voice channels have a status, not stages. Besides its own permission it needs View Channel and Connect, and
+     * Manage Channels while you aren't in the channel.
+     *
      * Server owners and Administrators get Discord 126.21's Permission.ALL, a fixed mask of the permissions it
      * knew about, which predates Set Voice Channel Status (bit 48). So Administrator counts as having it too.
      */
     private fun canSetStatus(channel: Channel): Boolean {
+        if (!ChannelUtils.J(channel)) return false
         val permissions = StoreStream.getPermissions().permissionsByChannel[channel.k()] ?: return false
-        return permissions and (SET_VOICE_CHANNEL_STATUS or ADMINISTRATOR) != 0L
+        if (permissions and ADMINISTRATOR != 0L) return true
+        val joined = StoreStream.getVoiceChannelSelected().selectedVoiceChannelId == channel.k()
+        val needed = SET_VOICE_CHANNEL_STATUS or VIEW_CHANNEL or CONNECT or (if (joined) 0L else MANAGE_CHANNELS)
+        return permissions and needed == needed
     }
 
     private fun editStatus(sheet: Fragment, channel: Channel) {
@@ -441,6 +464,9 @@ internal class ChannelStatus(private val patcher: FixPatcher, private val logger
         const val REQUEST_CHANNEL_INFO = 43
         const val SET_VOICE_CHANNEL_STATUS = 1L shl 48
         const val ADMINISTRATOR = 8L
+        const val MANAGE_CHANNELS = 1L shl 4
+        const val VIEW_CHANNEL = 1L shl 10
+        const val CONNECT = 1L shl 20
         const val MAX_LENGTH = 500
         val EMOJI: Pattern = Pattern.compile("<a?:([^:>]+):([0-9]+)>")
     }
