@@ -1,8 +1,11 @@
-version = "1.0.15"
+version = "1.0.16"
 description = "Aliucord theme engine compatible with Themer themes, that keeps working on modern Android."
 aliucord {
     changelog.set(
         """
+        # 1.0.16
+        * Theme editor: fix the descriptions of background and background_secondary. The channel list belongs to background.
+
         # 1.0.15
         * Themes can replace the sounds of the Fixes plugin's Newer call sounds (Fixes 1.2.62 or later): camera, leaving a call and activities. They're in the Sounds page of the theme editor.
 

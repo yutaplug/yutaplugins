@@ -15,8 +15,8 @@ import com.github.yutaplug.themes.ResourceIds
 /** What each `simple_colors` key changes, shown in the name picker. */
 internal val SIMPLE_DESCRIPTIONS = mapOf(
     "accent" to "Buttons, links, mentions and other brand colors",
-    "background" to "Main chat and panel background",
-    "background_secondary" to "Channel list, input box and secondary panels",
+    "background" to "Chat, channel list, member list and most pages",
+    "background_secondary" to "Server list, chat box, text fields and embeds",
     "mention_highlight" to "Messages that mention you",
     "active_channel" to "Highlight of the selected channel",
     "statusbar" to "Status bar",
@@ -28,7 +28,7 @@ internal val SIMPLE_DESCRIPTIONS = mapOf(
 private val SIMPLE_SAMPLES = mapOf(
     "accent" to "brand_new_500",
     "background" to "primary_dark_600",
-    "background_secondary" to "primary_dark_630",
+    "background_secondary" to "primary_dark_700",
     "mention_highlight" to "status_yellow_500",
     "active_channel" to "primary_dark_660",
     "statusbar" to "primary_dark_800",
