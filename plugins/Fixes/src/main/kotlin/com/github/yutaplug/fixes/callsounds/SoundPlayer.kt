@@ -47,7 +47,7 @@ internal class SoundPlayer(private val context: Context, private val resources: 
             player.setAudioAttributes(
                 AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setUsage(if (sound.asMedia) AudioAttributes.USAGE_MEDIA else AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
                     .build(),
             )
             player.setDataSource((theirs ?: fileOf(sound)).path)

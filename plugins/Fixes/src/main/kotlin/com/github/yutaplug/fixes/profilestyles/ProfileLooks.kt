@@ -3,7 +3,9 @@ package com.github.yutaplug.fixes.profilestyles
 import com.aliucord.Http
 import com.aliucord.Logger
 import com.aliucord.Utils
+import com.github.yutaplug.fixes.datasaver.DataSaver
 import com.github.yutaplug.fixes.fakenitro.HiddenColors
+import com.github.yutaplug.fixes.fakenitro.ProfileSources
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -11,12 +13,20 @@ import java.security.MessageDigest
 import java.util.Collections
 import java.util.concurrent.CopyOnWriteArrayList
 
-/** A profile's looks that 126.21 drops: its two profile colors and the SKUs of its equipped effect and frame. */
-internal class ProfileLook(val themeColors: IntArray?, val effectSku: Long, val frameSku: Long) {
+/**
+ * A profile's looks that 126.21 drops: its two profile colors and the SKUs of its equipped effect and frame.
+ * [hiddenColors] are the ones hidden in its bio, shown when it has no real ones.
+ */
+internal class ProfileLook(val themeColors: IntArray?, val hiddenColors: IntArray?, val effectSku: Long, val frameSku: Long) {
     fun over(base: ProfileLook?) = if (base == null) {
         this
     } else {
-        ProfileLook(themeColors ?: base.themeColors, if (effectSku != 0L) effectSku else base.effectSku, if (frameSku != 0L) frameSku else base.frameSku)
+        ProfileLook(
+            themeColors ?: base.themeColors,
+            hiddenColors ?: base.hiddenColors,
+            if (effectSku != 0L) effectSku else base.effectSku,
+            if (frameSku != 0L) frameSku else base.frameSku,
+        )
     }
 }
 
@@ -36,6 +46,9 @@ internal object ProfileLooks {
 
     /** Whether colors hidden in a bio count for profiles without real ones. Set by the Fake profile colors fix. */
     @Volatile var hiddenColors = false
+
+    /** Whether profiles are shown in their colors. Set by the Profile effects fix. */
+    var paintsColors = false
 
     /** Told on the main thread with a user id whose looks just arrived. */
     val listeners = CopyOnWriteArrayList<(Long) -> Unit>()
@@ -72,25 +85,34 @@ internal object ProfileLooks {
             logger.error("Couldn't read a profile's looks", e)
             return
         }
-        Utils.mainThread.post { for (listener in listeners) listener(userId) }
+        Utils.mainThread.post {
+            tell(userId)
+            ProfileSources.arrived(userId)
+        }
+    }
+
+    /** Has the open profiles of [userId] show their looks again (main thread). */
+    fun tell(userId: Long) {
+        for (listener in listeners) listener(userId)
     }
 
     /** Your account's profile has another effect and frame now (0 for none). Only matters once it was opened. */
     fun wear(userId: Long, effectSku: Long, frameSku: Long) {
         val before = looks["$userId:0"] ?: return
-        looks["$userId:0"] = ProfileLook(before.themeColors, effectSku, frameSku)
-        Utils.mainThread.post { for (listener in listeners) listener(userId) }
+        looks["$userId:0"] = ProfileLook(before.themeColors, before.hiddenColors, effectSku, frameSku)
+        Utils.mainThread.post { tell(userId) }
     }
 
     private fun describe(look: ProfileLook) =
-        "colors ${look.themeColors != null}, effect ${look.effectSku != 0L}, frame ${look.frameSku != 0L}"
+        "colors ${look.themeColors != null}, hidden colors ${look.hiddenColors != null}, effect ${look.effectSku != 0L}, frame ${look.frameSku != 0L}"
 
     private fun read(profile: JSONObject?): ProfileLook {
-        if (profile == null) return ProfileLook(null, 0, 0)
+        if (profile == null) return ProfileLook(null, null, 0, 0)
         val theme = profile.optJSONArray("theme_colors")?.let { list ->
             if (list.length() < 2 || list.isNull(0) || list.isNull(1)) null
             else intArrayOf(list.optInt(0) or OPAQUE, list.optInt(1) or OPAQUE)
-        } ?: if (hiddenColors && !profile.isNull("bio")) {
+        }
+        val hidden = if (hiddenColors && !profile.isNull("bio")) {
             HiddenColors.read(profile.optString("bio"))?.let { intArrayOf(it[0] or OPAQUE, it[1] or OPAQUE) }
         } else {
             null
@@ -108,7 +130,7 @@ internal object ProfileLooks {
             }
         }
         if (effect == 0L) effect = profile.optJSONObject("profile_effect")?.optString("id")?.toLongOrNull() ?: 0L
-        return ProfileLook(theme, effect, frame)
+        return ProfileLook(theme, hidden, effect, frame)
     }
 
     fun clear() {
@@ -193,6 +215,7 @@ internal object AssetFiles {
             file.setLastModified(System.currentTimeMillis())
             return file
         }
+        if (DataSaver.holds(url)) return null
         return try {
             val part = File(dir, file.name + ".part")
             Http.simpleDownload(url, part)

@@ -79,7 +79,7 @@ internal class NewPermissions private constructor(private val rows: List<Row>, p
             Added(
                 43,
                 "Create Expressions",
-                "Allows members to add custom emojis, stickers and sounds in this server.",
+                "Allows members to add custom emoji, stickers, and sounds in this server.",
                 EXPRESSIONS,
                 above = true,
             ),
@@ -154,7 +154,7 @@ internal class NewPermissions private constructor(private val rows: List<Row>, p
                     root,
                     EXPRESSIONS,
                     "Manage Expressions",
-                    "Allows members to edit or remove custom emojis, stickers and sounds in this server.",
+                    "Allows members to edit or remove custom emoji, stickers, and sounds in this server.",
                 ),
                 rename(root, EVENTS, "Manage Events", "Allows members to edit and cancel events."),
             )

@@ -140,7 +140,7 @@ internal abstract class Fix(
             "SearchPreview", "QuickDownload", "HideMessageChatActions", "EditMessagesLocally", "LetMeRead", "IRC",
             "CopyLinks", "NitroSpoof", "FakeStickers", "UserPFP", "UserBG", "FakeDecor", "Glance", "ReactionNotifier",
             "FixBluetoothAudioQuality", "FriendCodes", "QuickMessageActions", "PlayEmbeds", "SquareAvatars", "NoReactions",
-            "ChannelTabs", "SearchScrollSaver",
+            "ChannelTabs", "SearchScrollSaver", "ShowPerms",
         )
     }
 

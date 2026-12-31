@@ -8,6 +8,8 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
+import com.aliucord.wrappers.ChannelWrapper
+import com.discord.stores.StoreStream
 import com.discord.views.channelsidebar.GuildChannelSideBarActionsView
 import com.discord.views.channelsidebar.PrivateChannelSideBarActionsView
 import com.discord.widgets.channels.WidgetChannelSidebarActionsViewModel
@@ -61,8 +63,8 @@ internal class ChannelMediaFix :
     override val fixActions = listOf(
         FixAction(
             "Hide the button in",
-            "Pick servers and DMs that don't get the Media button.",
-            shows = { hiddenPlaces().size.let { if (it == 0) "None" else "$it picked" } },
+            "Pick servers, channels and DMs that don't get the Media button.",
+            shows = { (hiddenPlaces().size + hiddenChannels().size).let { if (it == 0) "None" else "$it picked" } },
             isPage = true,
         ) { Utils.openPageWithProxy(it, HiddenPlacesPage(this)) },
     )
@@ -80,15 +82,34 @@ internal class ChannelMediaFix :
      * The ids of the servers and DM channels without the button. The row is set up again each time the chat's screen
      * comes back, so a change shows once the settings are closed.
      */
-    fun hiddenPlaces(): Set<Long> {
-        val saved = settings.getString(HIDDEN_KEY, "")
-        if (saved.isEmpty()) return emptySet()
-        val places = LinkedHashSet<Long>()
-        for (id in saved.split(',')) id.toLongOrNull()?.let { places.add(it) }
-        return places
-    }
+    fun hiddenPlaces(): Set<Long> = savedIds(HIDDEN_KEY)
 
     fun saveHiddenPlaces(places: Set<Long>) = settings.setString(HIDDEN_KEY, places.joinToString(","))
+
+    /**
+     * The ids of single server channels without the button. Kept apart from [hiddenPlaces], since an old server's first
+     * channel has the same id as the server.
+     */
+    fun hiddenChannels(): Set<Long> = savedIds(HIDDEN_CHANNELS_KEY)
+
+    fun saveHiddenChannels(channels: Set<Long>) = settings.setString(HIDDEN_CHANNELS_KEY, channels.joinToString(","))
+
+    private fun savedIds(key: String): Set<Long> {
+        val saved = settings.getString(key, "")
+        if (saved.isEmpty()) return emptySet()
+        val ids = LinkedHashSet<Long>()
+        for (id in saved.split(',')) id.toLongOrNull()?.let { ids.add(it) }
+        return ids
+    }
+
+    /** Whether [channelId], or the channel a thread or post is in, is one of [hiddenChannels]. */
+    private fun isHiddenChannel(channelId: Long): Boolean {
+        val hidden = hiddenChannels()
+        if (hidden.isEmpty()) return false
+        if (channelId in hidden) return true
+        val channel = StoreStream.getChannels().getChannel(channelId) ?: return false
+        return ChannelWrapper(channel).parentId in hidden
+    }
 
     var isGrid: Boolean
         get() = choiceOf(look) == GRID
@@ -142,7 +163,7 @@ internal class ChannelMediaFix :
                         ?: return@afterOthers
                     val row = call.thisObject as LinearLayout
                     // A forum has no messages of its own, only its posts do.
-                    if (state.isGuildForumChannel || state.guildId in hiddenPlaces()) {
+                    if (state.isGuildForumChannel || state.guildId in hiddenPlaces() || isHiddenChannel(state.channelId)) {
                         remove(row)
                     } else {
                         show(row, state.channelId, "channel_sidebar_actions_pins")
@@ -220,6 +241,7 @@ internal class ChannelMediaFix :
     private companion object {
         const val TAG = "fixesChannelMedia"
         const val HIDDEN_KEY = "channelMediaHiddenIn"
+        const val HIDDEN_CHANNELS_KEY = "channelMediaHiddenChannels"
         const val GRID = "grid"
         const val LIST = "list"
     }

@@ -15,6 +15,7 @@ import com.discord.widgets.chat.input.expression.WidgetExpressionTray
 import com.github.yutaplug.fixes.ThemeUi
 import com.github.yutaplug.fixes.modernlayout.ModernColors
 import com.github.yutaplug.fixes.modernlayout.ModernShapes
+import com.github.yutaplug.fixes.skintones.SkinTonesFix
 import com.google.android.material.appbar.AppBarLayout
 import com.lytefast.flexinput.fragment.FlexInputFragment
 
@@ -30,9 +31,19 @@ internal class PanelLook private constructor(
     private val parts: Parts,
     private val normalHeight: () -> Int,
 ) {
-    /** What a panel gets: rounded corners, rounder tabs, the newer search box, and dragging, by its bar only or also anywhere else. */
-    class Parts(val corners: Boolean, val tabs: Boolean, val search: Boolean, val drag: Boolean, val dragAnywhere: Boolean) {
-        val any: Boolean get() = corners || tabs || search || drag
+    /**
+     * What a panel gets: rounded corners, rounder tabs, the newer search box, a lower search box and tabs, and dragging,
+     * by its bar only or also anywhere else.
+     */
+    class Parts(
+        val corners: Boolean,
+        val tabs: Boolean,
+        val search: Boolean,
+        val lowerTop: Boolean,
+        val drag: Boolean,
+        val dragAnywhere: Boolean,
+    ) {
+        val any: Boolean get() = corners || tabs || search || lowerTop || drag
     }
 
     private val context = root.context
@@ -55,6 +66,8 @@ internal class PanelLook private constructor(
         if (parts.corners) roundTop()
         if (parts.tabs) restyleTabs()
         if (parts.search) restyleSearch()
+        // Last: it counts with the space around the rounder tabs.
+        if (parts.lowerTop) lowerTop()
     }
 
     private fun addHandle(vararg pages: View?) {
@@ -192,6 +205,51 @@ internal class PanelLook private constructor(
         }
     }
 
+    /**
+     * The tabs and the search box as low as newer Discord's, instead of about 35 and 40dp. As least heights, so a big
+     * font size still fits.
+     */
+    private fun lowerTop() {
+        val tabs = find<ViewGroup>("expression_tray_segmented_control")
+        if (tabs != null) {
+            val height = dp(TABS_HEIGHT) - tabs.paddingTop - tabs.paddingBottom
+            var i = 0
+            while (i < tabs.childCount) {
+                val name = tabs.getChildAt(i++).findViewById<TextView>(ThemeUi.resourceId("card_segment_text", "id")) ?: continue
+                lower(name, 0, height)
+            }
+        }
+        val box = find<ViewGroup>("expression_tray_search_bar") ?: return
+        find<TextView>("expression_tray_search_button")?.let { lower(it, dp(4), dp(SEARCH_HEIGHT)) }
+        find<View>("expression_tray_search_icon")?.let { lower(it, dp(6)) }
+        // Next to the box, and otherwise taller than it.
+        val hand = (box.parent as? View)?.findViewWithTag<View>(SkinTonesFix.BUTTON_TAG) ?: return
+        val params = hand.layoutParams
+        val before = params.height
+        params.height = dp(SEARCH_HEIGHT)
+        hand.layoutParams = params
+        lower(hand, dp(6))
+        undos.add {
+            params.height = before
+            hand.layoutParams = params
+        }
+    }
+
+    /** Gives [view] [padding] above and below, and a text also [height] at least. */
+    private fun lower(view: View, padding: Int, height: Int = 0) {
+        val top = view.paddingTop
+        val bottom = view.paddingBottom
+        val text = view as? TextView
+        val least = text?.minHeight ?: 0
+        view.setPaddingRelative(view.paddingStart, padding, view.paddingEnd, padding)
+        text?.minHeight = height
+        undos.add {
+            view.setPaddingRelative(view.paddingStart, top, view.paddingEnd, bottom)
+            // -1 when it's counted in lines.
+            text?.minHeight = Math.max(0, least)
+        }
+    }
+
     private fun round(box: RoundedRelativeLayout, radius: Float) {
         box.updateTopLeftRadius(radius)
         box.updateTopRightRadius(radius)
@@ -209,8 +267,12 @@ internal class PanelLook private constructor(
         @Volatile var plainNames = false
 
         /** In dp: what the handle adds to the panel, and how far down it can be grabbed. */
-        private const val HANDLE_SPACE = 12
+        const val HANDLE_SPACE = 12
         private const val HANDLE_TOUCH = 24
+
+        /** In dp, measured in a screenshot of Discord 205's Android app. */
+        private const val TABS_HEIGHT = 32
+        private const val SEARCH_HEIGHT = 36
 
         /** Null when the panel has it already, or isn't in the chat box. */
         fun make(fragment: WidgetExpressionTray, parts: Parts, normalHeight: () -> Int): PanelLook? {

@@ -1,6 +1,7 @@
 package com.github.yutaplug.fixes.fakenitro
 
 import android.content.Context
+import android.os.Looper
 import android.util.JsonReader
 import android.util.JsonToken
 import android.view.View
@@ -14,6 +15,7 @@ import com.discord.api.channel.ChannelUtils
 import com.discord.models.member.GuildMember
 import com.discord.models.user.User
 import com.discord.stores.StoreStream
+import com.discord.utilities.accessibility.AccessibilityUtils
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.discord.views.user.UserAvatarPresenceView
@@ -24,6 +26,7 @@ import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixAction
 import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.RoundAnimated
+import de.robv.android.xposed.XC_MethodHook
 import java.io.File
 import java.util.WeakHashMap
 
@@ -115,10 +118,36 @@ internal class UserPfpFix :
                 Boolean::class.javaPrimitiveType,
                 Int::class.javaObjectType,
             ),
-            PreHook { call -> pictures[call.args[0] as Long?]?.let { call.result = it } },
+            PreHook { call ->
+                val userId = call.args[0] as Long?
+                val picture = pictures[userId] ?: return@PreHook
+                if (userId != ownFor || Looper.myLooper() != Looper.getMainLooper()) call.result = picture
+            },
+        )
+        patcher.patch(
+            UserAvatarPresenceView::class.java.getDeclaredMethod("a", UserAvatarPresenceView.a::class.java),
+            object : XC_MethodHook() {
+                override fun beforeHookedMethod(call: MethodHookParam) {
+                    val userId = (call.args[0] as UserAvatarPresenceView.a).a.id
+                    if (showsOwn(call.thisObject as View, userId)) ownFor = userId
+                }
+
+                override fun afterHookedMethod(call: MethodHookParam) {
+                    ownFor = null
+                }
+            },
         )
         keepRound()
     }
+
+    /** Whose avatar is being set up with the one from Discord, on the main thread. */
+    @Volatile private var ownFor: Long? = null
+
+    /** Whether [view] is the avatar of a profile that was switched to the one from Discord ([ProfileSources]). */
+    private fun showsOwn(view: View, userId: Long) =
+        ProfileSources.isSwitched(ProfilePart.AVATAR, userId) && view.id == profileAvatarId
+
+    private val profileAvatarId by lazy { Utils.getResId("large_avatar", "id") }
 
     /** Most of the pictures are GIFs, which Discord can't round where it expects still ones: people, DMs and members. */
     private fun keepRound() {
@@ -166,6 +195,17 @@ internal class UserPfpFix :
                 // A picture for this server only, or one just picked in the profile editor, stays.
                 if (picture == null || state.e?.hasAvatar() == true || user.avatar?.startsWith("data:") == true) {
                     shown.remove(view)
+                    return@Hook
+                }
+                if (showsOwn(view, user.id)) {
+                    // Discord thinks its picture is still there, so it doesn't load it again.
+                    if (shown.remove(view) == null) return@Hook
+                    try {
+                        val own = IconUtils.getForUser(user, !AccessibilityUtils.INSTANCE.isReducedMotionEnabled, null)
+                        load(view.findViewById(Utils.getResId("avatar", "id")), own, onAvatar.newInstance(view, own))
+                    } catch (e: Throwable) {
+                        logger.error("Couldn't show the picture from Discord", e)
+                    }
                     return@Hook
                 }
                 val key = "${user.id} ${user.avatar} $picture"

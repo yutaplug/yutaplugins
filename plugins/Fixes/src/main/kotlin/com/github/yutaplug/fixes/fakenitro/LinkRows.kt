@@ -27,6 +27,9 @@ internal class LinkRows(private val marker: String, private val logger: Logger, 
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Done>?) = size > MOST_KEPT
     }
 
+    /** Leaves the messages as they were sent, so their links and pictures show like for people without the option. */
+    @Volatile var asSent = false
+
     fun start(patcher: FixPatcher) {
         val build = WidgetChatListModelMessages.Companion::class.java.declaredMethods.first { it.name == "getMessageItems" }
         val at = build.parameterTypes.indexOf(Message::class.java)
@@ -35,6 +38,7 @@ internal class LinkRows(private val marker: String, private val logger: Logger, 
             // Last: Edit messages locally looks for the text as it was sent.
             object : XC_MethodHook(PRIORITY_LOWEST) {
                 override fun beforeHookedMethod(call: MethodHookParam) {
+                    if (asSent) return
                     val message = call.args[at] as? Message ?: return
                     if (message.content?.contains(marker) != true) return
                     try {

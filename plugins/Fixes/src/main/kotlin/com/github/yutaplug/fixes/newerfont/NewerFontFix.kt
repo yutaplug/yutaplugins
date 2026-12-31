@@ -12,10 +12,15 @@ import androidx.core.graphics.TypefaceCompat
 import com.aliucord.Utils
 import com.aliucord.patcher.Hook
 import com.aliucord.patcher.PreHook
+import com.discord.databinding.WidgetHomeBinding
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapter
 import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
+import com.discord.widgets.home.WidgetHome
+import com.discord.widgets.home.WidgetHomeHeaderManager
+import com.discord.widgets.home.WidgetHomeModel
 import com.github.yutaplug.fixes.ChatRows
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
 
 /**
@@ -34,19 +39,43 @@ internal class NewerFontFix :
             "Fonts from the Themes, FallbackFont and ForceSystemFont plugins are used instead of it when you have those.",
         requiresRestart = true,
     ) {
-    private val textSize = FixOption(
-        "newerFontTextSize",
-        "Newer message text size",
-        "Makes messages as big as in newer Discord, a little bigger than here. Your font scaling still applies on top.",
-        true,
+    private val channelName = FixOption(
+        "newerFontChannelName",
+        "Smaller channel name",
+        "Shows the name above a chat in the same font and a little smaller, like Discord 205, so more of it fits.",
+        false,
     )
 
-    override val fixOptions = listOf(textSize)
+    private val messageLook = FixChoice(
+        "newerFontMessages",
+        "Message text",
+        "Newer is as big as in newer Discord. Classic is Discord 205's \"classic chat text size\", smaller and less bright. " +
+            "Unchanged keeps the size from here. Your font scaling still applies on top.",
+        MessageLook.values().map { it.label to it.saved },
+        MessageLook.NEWER.saved,
+    )
 
-    /** Applied right away, without the restart the font needs. */
-    override fun onOptionChanged(option: FixOption) = ChatRows.remake()
+    override val fixOptions = listOf(channelName)
+    override val fixChoices = listOf(messageLook)
+
+    // Both applied right away, without the restart the font needs.
+    override fun onOptionChanged(option: FixOption) {
+        channelTitle?.refresh()
+    }
+
+    override fun onChoiceChanged(choice: FixChoice) = ChatRows.remake()
 
     private val fonts by lazy { GgSans(resources, logger) }
+    private var channelTitle: ChannelTitle? = null
+
+    /** Up to 1.2.62 there was only a switch for the newer size. Whoever turned it off keeps the size from here. */
+    private fun keepOldChoice() {
+        if (!settings.exists(OLD_SIZE_SWITCH)) return
+        if (!settings.getBool(OLD_SIZE_SWITCH, true) && !settings.exists(messageLook.key)) {
+            settings.setString(messageLook.key, MessageLook.UNCHANGED.saved)
+        }
+        settings.remove(OLD_SIZE_SWITCH)
+    }
 
     /** Whitney's three fonts by their id, and by the path of their file in Discord's APK. */
     private val byId = HashMap<Int, GgSans.Weight>()
@@ -72,7 +101,8 @@ internal class NewerFontFix :
         }
         forgetFonts()
 
-        val chat = ChatText(fonts) { isOptionOn(textSize) }
+        keepOldChoice()
+        val chat = ChatText(fonts) { MessageLook.of(choiceOf(messageLook)) }
         ChatText.active = chat
         patcher.patch(
             WidgetChatListAdapterItemMessage::class.java.getDeclaredConstructor(Integer.TYPE, WidgetChatListAdapter::class.java),
@@ -84,9 +114,29 @@ internal class NewerFontFix :
                 }
             },
         )
+
+        val name = ChannelTitle(fonts) { isOptionOn(channelName) }
+        channelTitle = name
+        patcher.patch(
+            WidgetHomeHeaderManager::class.java.getDeclaredMethod(
+                "configure",
+                WidgetHome::class.java,
+                WidgetHomeModel::class.java,
+                WidgetHomeBinding::class.java,
+            ),
+            Hook { call ->
+                try {
+                    (call.args[0] as WidgetHome).actionBarTitleLayout?.title?.let(name::dress)
+                } catch (e: Throwable) {
+                    logger.error("Couldn't change the channel's name", e)
+                }
+            },
+        )
     }
 
     override fun stop(context: Context) {
+        channelTitle?.stop()
+        channelTitle = null
         ChatText.active = null
         forgetFonts()
         byId.clear()
@@ -165,5 +215,9 @@ internal class NewerFontFix :
         if (Build.VERSION.SDK_INT < 26) return
         val cache = androidCache ?: return
         for (key in cache.snapshot().keys) if (byPath.keys.any { key.contains(it) }) cache.remove(key)
+    }
+
+    private companion object {
+        const val OLD_SIZE_SWITCH = "newerFontTextSize"
     }
 }

@@ -81,10 +81,6 @@ internal object CoreBuilds {
         "# Aliucord $to\n* Couldn't load the changelog. Tap the icon below to open it in your browser."
     }
 
-    /** The date next to [version] in a [changelog] made here, or null if it has none. */
-    fun dateIn(changelog: String, version: String): String? = NEWLINE.split(changelog)
-        .firstOrNull { it.startsWith("# $version · ") }?.substringAfter(" · ")
-
     private fun buildChangelog(from: String?, to: String, page: String): String {
         val dates = HashMap<String, String>()
         // version -> its bullet points, newest first, as listed on the page.

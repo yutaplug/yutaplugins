@@ -344,20 +344,17 @@ internal object Updater {
                 val from = update.from.takeIf { !single && it.isNotEmpty() }
                 if (online) CoreBuilds.changelog(from, update.to, logger) else CoreBuilds.knownChangelog(from, update.to) ?: "Loading…"
             } else {
-                update.changelog ?: "* No changelog was published for this version."
+                update.changelog ?: Changelogs.NONE
             }
+            // Aliucord's already has its dates.
+            val dated = if (update.isCore) text else ReleaseDates.dated(update.name, text, online) ?: text
             if (single) {
-                body.append(if (update.isCore) text else ReleaseDates.dated(update.name, text, online) ?: text)
+                body.append(dated)
             } else {
-                body.append("# ").append(update.name).append(' ').append(update.to)
-                val date = if (update.isCore) {
-                    CoreBuilds.dateIn(text, update.to)
-                } else {
-                    ReleaseDates.dateOf(update.name, update.to, online)
+                val named = Changelogs.named(update.name, update.to, dated) {
+                    if (update.isCore) null else ReleaseDates.dateOf(update.name, update.to, online)
                 }
-                date?.let { body.append(" · ").append(it) }
-                body.append('\n')
-                body.append(bulletsOnly(text)).append("\n\n")
+                body.append(named).append("\n\n")
             }
         }
         return body.toString().trim()
@@ -368,9 +365,6 @@ internal object Updater {
     } else {
         null
     }
-
-    private fun bulletsOnly(text: String): String =
-        java.util.regex.Pattern.compile("\\r?\\n").split(text).filter { line -> line.trim().let { it.isNotEmpty() && !it.startsWith("#") } }.joinToString("\n")
 
     /**
      * After a restart: says which updates were installed, with a button for their changelogs.

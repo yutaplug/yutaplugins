@@ -32,6 +32,11 @@ class StickerRulesTest {
     }
 
     @Test
+    fun countsTheSlotsOfALevel() {
+        assertEquals(listOf(5, 15, 30, 60), listOf(0, 1, 2, 3).map { StickerRules.slotsAt(it) })
+    }
+
+    @Test
     fun saysWhatIsMissing() {
         assertNull(StickerRules.problem("cat", "", "1"))
         assertNull(StickerRules.problem("cat", "a cat", "1"))

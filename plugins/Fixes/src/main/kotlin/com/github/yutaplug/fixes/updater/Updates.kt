@@ -176,6 +176,44 @@ internal object Changelogs {
         return if (!sawHeader || result.isEmpty()) changelog.trim() else result
     }
 
+    /**
+     * [changelog] for a list of several updates: each version's header starts with [name], and other headers are left
+     * out. When it doesn't start with [to], the version that was installed, a header for that goes first, with [date].
+     */
+    fun named(name: String, to: String, changelog: String, date: () -> String?): String {
+        val out = StringBuilder()
+        for (raw in NEWLINE.split(changelog)) {
+            val line = raw.trim()
+            if (line.isEmpty()) continue
+            val m = VERSION_HEADER.matcher(line)
+            val version = if (m.matches()) m.group(1)!! else null
+            if (version == null && line.startsWith("#")) continue
+            if (out.length == 0 && (version == null || short(version) != short(to))) {
+                out.append("# ").append(name).append(' ').append(to)
+                date()?.let { out.append(" · ").append(it) }
+                out.append('\n')
+                if (version != null) out.append(NONE).append('\n')
+            }
+            if (version == null) {
+                out.append(raw).append('\n')
+            } else {
+                if (out.length > 0) out.append('\n')
+                out.append("# ").append(name).append(' ').append(line, m.start(1), line.length).append('\n')
+            }
+        }
+        return out.toString().trim()
+    }
+
+    /** "1.0", "v1.0" and "1.0.0" are the same version. */
+    private fun short(version: String): String {
+        var result = version.trim().removePrefix("v")
+        while (result.endsWith(".0")) result = result.removeSuffix(".0")
+        return result
+    }
+
+    /** Shown for a version without a changelog. */
+    const val NONE = "* No changelog was published for this version."
+
     /** The first few bullet points of [changelog], for a short preview. */
     fun preview(changelog: String?, max: Int): List<String> {
         if (changelog == null) return emptyList()

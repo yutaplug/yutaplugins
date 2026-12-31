@@ -60,7 +60,7 @@ internal object VoiceFormat {
 }
 
 /** Encodes mono 16-bit PCM at 48 kHz into [file], in [VoiceFormat]. */
-internal class ClipEncoder(private val file: File) {
+internal class ClipEncoder(private val file: File, bitRate: Int = VoiceFormat.bitRate) {
     private val codec: MediaCodec
 
     /** Opus goes into Fixes' own Ogg writer, AAC into Android's MP4 muxer. */
@@ -75,7 +75,7 @@ internal class ClipEncoder(private val file: File) {
         val opus = VoiceFormat.opus
         val type = if (opus) MediaFormat.MIMETYPE_AUDIO_OPUS else MediaFormat.MIMETYPE_AUDIO_AAC
         val format = MediaFormat.createAudioFormat(type, VoiceFormat.SAMPLE_RATE, 1)
-        format.setInteger(MediaFormat.KEY_BIT_RATE, VoiceFormat.bitRate)
+        format.setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
         format.setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16 * 1024)
         if (!opus) format.setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
         codec = MediaCodec.createEncoderByType(type)
@@ -398,35 +398,74 @@ internal class VoiceRecorder(private val file: File) {
     }
 }
 
-/** Decodes any audio file Android can play and encodes it as a voice message. Blocking. */
+/** Decodes any audio file Android can play, and encodes it as a voice message. Blocking. */
 internal object AudioFileConverter {
     fun convert(context: Context, uri: Uri, file: File): VoiceClip {
-        val extractor = MediaExtractor()
-        var decoder: MediaCodec? = null
         var encoder: ClipEncoder? = null
         try {
-            try {
-                extractor.setDataSource(context, uri, null)
-            } catch (_: Throwable) {
-                throw VoiceError("Couldn't read that file")
+            if ((millisOf(context, uri) ?: 0) / 1000.0 > VoiceFormat.maxSeconds) throw tooLong()
+            val clip = ClipEncoder(file)
+            encoder = clip
+            val meter = WaveformMeter()
+            decode(context, uri) { samples, count ->
+                meter.add(samples, count)
+                clip.write(samples, count)
+                if (clip.seconds > VoiceFormat.maxSeconds) throw tooLong()
+                true
             }
-            var trackIndex = -1
-            var format: MediaFormat? = null
-            var t = 0
-            while (t < extractor.trackCount) {
-                val candidate = extractor.getTrackFormat(t)
-                if (candidate.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) {
-                    trackIndex = t
-                    format = candidate
-                    break
-                }
-                t++
-            }
-            if (format == null) throw VoiceError("That file has no audio")
-            if (format.containsKey(MediaFormat.KEY_DURATION) && format.getLong(MediaFormat.KEY_DURATION) > VoiceFormat.maxSeconds * 1_000_000L) {
-                throw VoiceError("Voice messages can be up to ${VoiceFormat.maxSeconds / 60} minutes long")
-            }
+            if (clip.seconds < 0.5) throw VoiceError("That file is too short to send")
+            val seconds = clip.seconds
+            encoder = null
+            clip.finish()
+            return VoiceClip(file, VoiceFormat.mime, VoiceFormat.fileName, seconds, meter.bytes())
+        } catch (e: Throwable) {
+            encoder?.abort()
+            file.delete()
+            throw e as? VoiceError ?: VoiceError("Couldn't convert that file: ${e.message ?: e.javaClass.simpleName}")
+        }
+    }
+
+    private fun tooLong() = VoiceError("Voice messages can be up to ${VoiceFormat.maxSeconds / 60} minutes long")
+
+    /** How long a file is, or null when it doesn't say. */
+    fun millisOf(context: Context, uri: Uri): Int? {
+        val extractor = MediaExtractor()
+        try {
+            val (_, format) = open(extractor, context, uri)
+            if (!format.containsKey(MediaFormat.KEY_DURATION)) return null
+            return (format.getLong(MediaFormat.KEY_DURATION) / 1000).toInt()
+        } finally {
+            extractor.release()
+        }
+    }
+
+    /** Gives [extractor] the file, and returns the number and format of its sound. */
+    private fun open(extractor: MediaExtractor, context: Context, uri: Uri): Pair<Int, MediaFormat> {
+        try {
+            extractor.setDataSource(context, uri, null)
+        } catch (_: Throwable) {
+            throw VoiceError("Couldn't read that file")
+        }
+        var t = 0
+        while (t < extractor.trackCount) {
+            val format = extractor.getTrackFormat(t)
+            if (format.getString(MediaFormat.KEY_MIME)?.startsWith("audio/") == true) return t to format
+            t++
+        }
+        throw VoiceError("That file has no audio")
+    }
+
+    /**
+     * Gives [output] the file's sound as one channel at 48 kHz, from [start] seconds on, until its end or until
+     * [output] returns false.
+     */
+    fun decode(context: Context, uri: Uri, start: Double = 0.0, output: (ShortArray, Int) -> Boolean) {
+        val extractor = MediaExtractor()
+        var decoder: MediaCodec? = null
+        try {
+            val (trackIndex, format) = open(extractor, context, uri)
             extractor.selectTrack(trackIndex)
+            if (start > 0) extractor.seekTo((start * 1_000_000).toLong(), MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
             val type = format.getString(MediaFormat.KEY_MIME)!!
             val codec = try {
                 MediaCodec.createDecoderByType(type).also { it.configure(format, null, null, 0) }
@@ -436,19 +475,18 @@ internal object AudioFileConverter {
             decoder = codec
             codec.start()
 
-            val clip = ClipEncoder(file)
-            encoder = clip
-            val meter = WaveformMeter()
             var resampler: MonoResampler? = null
             var floats = false
+            var rate = 0
+            var channels = 1
+            var wanted = true
             fun outputFormat(changed: MediaFormat) {
-                val rate = changed.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                val channels = Math.max(1, changed.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
+                rate = changed.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                channels = Math.max(1, changed.getInteger(MediaFormat.KEY_CHANNEL_COUNT))
                 floats = Build.VERSION.SDK_INT >= 24 && changed.containsKey(MediaFormat.KEY_PCM_ENCODING) &&
                     changed.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
                 resampler = MonoResampler(rate, channels) { samples, count ->
-                    meter.add(samples, count)
-                    clip.write(samples, count)
+                    if (wanted) wanted = output(samples, count)
                 }
             }
 
@@ -494,24 +532,16 @@ internal object AudioFileConverter {
                             if (pcm.size < count) pcm = ShortArray(count)
                             source.get(pcm, 0, count)
                         }
-                        resampler?.write(pcm, count)
+                        // Seeking goes to a place before the start, so what's before it is still left out here.
+                        val early = Math.round((start - info.presentationTimeUs / 1_000_000.0) * rate)
+                        val skipped = if (start > 0 && early > 0) Math.min(count.toLong(), early * channels).toInt() else 0
+                        if (skipped > 0) System.arraycopy(pcm, skipped, pcm, 0, count - skipped)
+                        resampler?.write(pcm, count - skipped)
                     }
                     codec.releaseOutputBuffer(index, false)
-                    if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
-                    if (clip.seconds > VoiceFormat.maxSeconds) {
-                        throw VoiceError("Voice messages can be up to ${VoiceFormat.maxSeconds / 60} minutes long")
-                    }
+                    if (!wanted || info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 }
             }
-            if (clip.seconds < 0.5) throw VoiceError("That file is too short to send")
-            val seconds = clip.seconds
-            encoder = null
-            clip.finish()
-            return VoiceClip(file, VoiceFormat.mime, VoiceFormat.fileName, seconds, meter.bytes())
-        } catch (e: Throwable) {
-            encoder?.abort()
-            file.delete()
-            throw e as? VoiceError ?: VoiceError("Couldn't convert that file: ${e.message ?: e.javaClass.simpleName}")
         } finally {
             try {
                 decoder?.stop()

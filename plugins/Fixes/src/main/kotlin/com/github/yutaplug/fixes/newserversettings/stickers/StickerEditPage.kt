@@ -39,22 +39,25 @@ import org.json.JSONObject
 import rx.functions.Func0
 
 /**
- * Makes a sticker of [file], or changes [sticker], whose picture can't be. [onDone] gets it as Discord saved it, or null
- * when it was deleted.
+ * Makes a sticker of [file], or changes [sticker], whose picture can't be. A new one starts with the name and the rest of
+ * [draft]. [onDone] gets it as Discord saved it, or null when it was deleted.
  */
 internal class StickerEditPage(
     private val guildId: Long,
     private val sticker: ServerSticker?,
     private val file: StickerFile?,
+    draft: ServerSticker? = null,
     private val onDone: (ServerSticker?) -> Unit,
 ) : SettingsPage() {
     private val logger = Logger("Fixes/NewServerSettings")
     private var open = false
     private var sending = false
 
-    private var name = sticker?.name ?: ""
-    private var description = sticker?.description ?: ""
-    private var tags = sticker?.tags ?: ""
+    /** What the page starts with. */
+    private val before = sticker ?: draft
+    private var name = before?.name ?: ""
+    private var description = before?.description ?: ""
+    private var tags = before?.tags ?: ""
 
     private var nameBox: EditText? = null
     private var descriptionBox: EditText? = null
@@ -158,7 +161,7 @@ internal class StickerEditPage(
     }
 
     private fun isChanged() =
-        name != (sticker?.name ?: "").trim() || description != (sticker?.description ?: "").trim() || tags != (sticker?.tags ?: "")
+        name != (before?.name ?: "").trim() || description != (before?.description ?: "").trim() || tags != (before?.tags ?: "")
 
     // region the related emoji
 

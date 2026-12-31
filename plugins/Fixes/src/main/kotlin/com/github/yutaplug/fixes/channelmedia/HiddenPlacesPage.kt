@@ -3,16 +3,20 @@ package com.github.yutaplug.fixes.channelmedia
 import android.graphics.Color
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.constraintlayout.widget.ConstraintLayout
 import com.aliucord.Utils
 import com.aliucord.fragments.SettingsPage
+import com.aliucord.wrappers.ChannelWrapper
 import com.discord.api.channel.ChannelUtils
 import com.discord.stores.StoreStream
 import com.discord.utilities.icon.IconUtils
 import com.discord.utilities.images.MGImages
 import com.github.yutaplug.fixes.RoundPicture
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.newserversettings.roles.RoleCards
 import com.github.yutaplug.fixes.onboarding.PickRow
 import com.github.yutaplug.fixes.serverlinks.ServerPages
 import com.github.yutaplug.fixes.serversettings.commandSearchBox
@@ -22,7 +26,7 @@ import java.util.Locale
 
 /**
  * Picks the servers and DMs without a Media button. The ones already picked come first, then your servers in their own
- * order and your DMs by their latest message. A tap is saved at once.
+ * order and your DMs by their latest message. A tap is saved at once. A server's arrow opens [HiddenChannelsPage].
  *
  * Run by Aliucord's page proxy: never checks whether it's added (see CLAUDE.md).
  */
@@ -36,6 +40,12 @@ internal class HiddenPlacesPage(private val fix: ChannelMediaFix) : SettingsPage
     private class Section(val header: View, val card: LinearLayout)
 
     private val picked = LinkedHashSet<Long>()
+
+    /** How many single channels are picked, by server. */
+    private var channelCounts: Map<Long, Int> = emptyMap()
+
+    /** The server whose channels are open on top of this page, with its row. */
+    private var opened: Pair<PickRow, Long>? = null
     private var places: List<Place> = emptyList()
     private var servers: Section? = null
     private var dms: Section? = null
@@ -52,6 +62,7 @@ internal class HiddenPlacesPage(private val fix: ChannelMediaFix) : SettingsPage
         setActionBarSubtitle(fix.title)
         picked.clear()
         picked.addAll(fix.hiddenPlaces())
+        channelCounts = countChannels()
 
         val pinned = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         pinned.setBackgroundColor(ThemeUi.color(context, "colorBackgroundPrimary", Color.DKGRAY))
@@ -60,16 +71,33 @@ internal class HiddenPlacesPage(private val fix: ChannelMediaFix) : SettingsPage
         val params = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
         (headerBar.parent as? AppBarLayout)?.addView(pinned, params) ?: addView(pinned)
 
-        addView(ServerPages.note(context, "The servers and DMs you pick here don't have the Media button above the member list."))
+        addView(
+            ServerPages.note(
+                context,
+                "The servers and DMs you pick here don't have the Media button above the member list. Tap a server's arrow to " +
+                    "pick only some of its channels.",
+            ),
+        )
         servers = section("Servers")
         dms = section("Direct Messages")
         note = ServerPages.note(context, "").also { addView(it) }
-        places = (serverPlaces() + dmPlaces()).sortedBy { if (it.id in picked) 0 else 1 }
+        places = (serverPlaces() + dmPlaces())
+            .sortedBy { if (it.id in picked || (it.isServer && channelCounts.containsKey(it.id))) 0 else 1 }
         show("")
+    }
+
+    /** Back from a server's channels: only its row can have changed, so the others and the scrolling stay. */
+    override fun onResume() {
+        super.onResume()
+        val (row, guildId) = opened ?: return
+        opened = null
+        channelCounts = countChannels()
+        showCount(row, guildId)
     }
 
     override fun onDestroyView() {
         list++
+        opened = null
         places = emptyList()
         servers = null
         dms = null
@@ -149,7 +177,51 @@ internal class HiddenPlacesPage(private val fix: ChannelMediaFix) : SettingsPage
             row.check.isChecked = place.id in picked
             fix.saveHiddenPlaces(picked)
         }
+        if (place.isServer) {
+            showCount(row, place.id)
+            addArrow(row, place)
+        }
         return row
+    }
+
+    /** After the checkbox: opens the server's channels, to pick single ones. */
+    private fun addArrow(row: PickRow, place: Place) {
+        val context = row.view.context
+        val arrow = RoleCards.arrow(context)
+        arrow.scaleType = ImageView.ScaleType.CENTER
+        arrow.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        arrow.contentDescription = "Pick channels in ${place.name}"
+        RoleCards.highlight(arrow)
+        arrow.setOnClickListener {
+            opened = row to place.id
+            Utils.openPageWithProxy(it.context, HiddenChannelsPage(fix, place.id))
+        }
+        val params = ConstraintLayout.LayoutParams(ThemeUi.dp(context, ARROW_WIDTH), 0)
+        params.endToEnd = ConstraintLayout.LayoutParams.PARENT_ID
+        params.topToTop = ConstraintLayout.LayoutParams.PARENT_ID
+        params.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+        (row.view as ConstraintLayout).addView(arrow, params)
+        val check = row.check.layoutParams as ViewGroup.MarginLayoutParams
+        check.marginEnd = ThemeUi.dp(context, ARROW_WIDTH + 4)
+        row.check.layoutParams = check
+    }
+
+    /** How many of the server's channels are picked, under its name. */
+    private fun showCount(row: PickRow, guildId: Long) {
+        val count = channelCounts[guildId] ?: 0
+        row.description.text = if (count == 1) "1 channel picked" else "$count channels picked"
+        row.description.visibility = if (count == 0) View.GONE else View.VISIBLE
+        // The description has the row's bottom padding, so without one the name needs it.
+        row.title.setPadding(0, row.title.paddingTop, 0, if (count == 0) ThemeUi.dp(row.view.context, 16) else 0)
+    }
+
+    private fun countChannels(): Map<Long, Int> {
+        val counts = HashMap<Long, Int>()
+        for (id in fix.hiddenChannels()) {
+            val guildId = StoreStream.getChannels().getChannel(id)?.let { ChannelWrapper(it).guildId } ?: continue
+            counts[guildId] = (counts[guildId] ?: 0) + 1
+        }
+        return counts
     }
 
     private companion object {
@@ -158,5 +230,8 @@ internal class HiddenPlacesPage(private val fix: ChannelMediaFix) : SettingsPage
         /** In each section; the search looks through all of them. */
         const val MOST_SHOWN = 200
         const val ICON_PIXELS = 64
+
+        /** In dp. */
+        const val ARROW_WIDTH = 48
     }
 }

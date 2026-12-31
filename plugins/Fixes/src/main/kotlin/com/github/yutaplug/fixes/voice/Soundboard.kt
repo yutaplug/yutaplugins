@@ -295,7 +295,7 @@ internal class Soundboard(
         val volume = (e.soundVolume ?: 1f).coerceIn(0f, 1f) * volumePercent / 100f
         Utils.threadPool.execute {
             val file = try {
-                soundFile(e.soundId)
+                SoundFiles.get(e.soundId)
             } catch (t: Throwable) {
                 logger.warn("Couldn't download soundboard sound ${e.soundId}: ${t.javaClass.simpleName}")
                 return@execute
@@ -312,34 +312,13 @@ internal class Soundboard(
     private fun play(soundId: Long, volume: Float) {
         Utils.threadPool.execute {
             val file = try {
-                soundFile(soundId)
+                SoundFiles.get(soundId)
             } catch (e: Throwable) {
                 logger.warn("Couldn't download soundboard sound $soundId: ${e.javaClass.simpleName}")
                 return@execute
             }
             playFile(soundId, file, volume)
         }
-    }
-
-    private fun soundFile(soundId: Long): java.io.File {
-        val dir = java.io.File(Utils.appContext.cacheDir, "soundboard").apply { mkdirs() }
-        val file = java.io.File(dir, soundId.toString())
-        if (file.length() > 0) return file
-        val partial = java.io.File(dir, "$soundId.part")
-        Http.Request("$CDN/soundboard-sounds/$soundId").execute().use { response ->
-            response.assertOk()
-            partial.outputStream().use { response.pipe(it) }
-        }
-        if (!partial.renameTo(file)) throw java.io.IOException("rename failed")
-        trimCache(dir)
-        return file
-    }
-
-    /** Keeps the newest sounds; sounds are small (512 KiB at most), so this stays a few MB. */
-    private fun trimCache(dir: java.io.File) {
-        val files = dir.listFiles()?.filter { !it.name.endsWith(".part") } ?: return
-        if (files.size <= MAX_CACHED_SOUNDS) return
-        files.sortedBy { it.lastModified() }.take(files.size - MAX_CACHED_SOUNDS).forEach { it.delete() }
     }
 
     /** Plays on the call's audio stream, so it follows the call's volume and output. */
@@ -790,13 +769,11 @@ internal class Soundboard(
         /** The running instance, for the sheet (which Android may recreate without its arguments). */
         @Volatile var current: Soundboard? = null
 
-        private const val CDN = "https://cdn.discordapp.com"
         private const val REQUEST_SOUNDBOARD_SOUNDS = 31
         private const val ADMINISTRATOR = 8L
         private const val USE_SOUNDBOARD = 1L shl 42
         private const val USE_EXTERNAL_SOUNDS = 1L shl 45
         private const val BUTTON_TAG = "yutaplug.soundboard"
-        private const val MAX_CACHED_SOUNDS = 100
         private const val MAX_PCM_BYTES = 8 * 1024 * 1024
         private const val REFRESH_DELAY_MS = 250L
         private const val VOICE_TAG = "yutaplug.voiceChanger"

@@ -22,6 +22,8 @@ import com.discord.utilities.images.MGImages
 import com.discord.widgets.media.WidgetMedia
 import com.facebook.drawee.view.SimpleDraweeView
 import com.github.yutaplug.fixes.ThemeUi
+import com.github.yutaplug.fixes.datasaver.DataSaver
+import com.github.yutaplug.fixes.datasaver.HeldPicture
 import com.github.yutaplug.fixes.logs.ImageLoadLog
 import com.github.yutaplug.fixes.mediadownload.DownloadButton
 import com.github.yutaplug.fixes.mediadownload.MediaKind
@@ -50,6 +52,16 @@ internal class MediaItem(private val messageId: Long, val attachment: MessageAtt
 
     override fun open(context: Context) {
         (WidgetMedia::class.java.getField("Companion").get(null) as WidgetMedia.Companion).launch(context, attachment)
+    }
+}
+
+/** A tile's picture. [whenShown] runs when its screen comes back, like after closing the viewer. */
+private class TilePicture(context: Context) : SimpleDraweeView(context) {
+    var whenShown: (() -> Unit)? = null
+
+    override fun onVisibilityChanged(changed: View, visibility: Int) {
+        super.onVisibilityChanged(changed, visibility)
+        if (visibility == View.VISIBLE) whenShown?.invoke()
     }
 }
 
@@ -178,7 +190,7 @@ internal object MediaGrid {
         val tile = FrameLayout(context)
         tile.setBackgroundColor(ThemeUi.color(context, "colorBackgroundSecondary", Color.DKGRAY))
 
-        val image = SimpleDraweeView(context)
+        val image = TilePicture(context)
         MGImages.setScaleType(image, CenterCrop.l)
         tile.addView(image, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val hidden = isHidden(item, state)
@@ -189,7 +201,20 @@ internal object MediaGrid {
             val play = !item.isVideo && EmbedResourceUtils.INSTANCE.isAnimated(EmbedType.IMAGE, preview) && autoplayGifs()
             val urls = EmbedResourceUtils.INSTANCE.getPreviewUrls(preview, w, h, play)
             // Watched like Discord's own chat previews, for the image load log.
-            MGImages.setImage(image, urls, w, h, play, null, MGImages.AlwaysUpdateChangeDetector.INSTANCE, ImageLoadLog.watcher("media group tile", urls))
+            val load = {
+                MGImages.setImage(image, urls, w, h, play, null, MGImages.AlwaysUpdateChangeDetector.INSTANCE, ImageLoadLog.watcher("media group tile", urls))
+            }
+            if (DataSaver.holds(preview)) {
+                HeldPicture.prepare(image)
+                // Discord's own previews load again too when the viewer it was opened in closes.
+                image.whenShown = {
+                    if (!DataSaver.holds(preview)) {
+                        image.whenShown = null
+                        load()
+                    }
+                }
+            }
+            load()
         }
 
         if (item.isVideo && !hidden) tile.addView(playBadge(context), FrameLayout.LayoutParams(ThemeUi.dp(context, 40), ThemeUi.dp(context, 40), Gravity.CENTER))

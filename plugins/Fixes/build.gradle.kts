@@ -1,6 +1,6 @@
 import org.gradle.kotlin.dsl.support.serviceOf
 
-version = "1.2.62"
+version = "1.2.63"
 description = "Fixes what's broken in Discord 126.21 and brings back features from newer Discord: slash commands, bot message layouts and forms, voice calls with end-to-end encryption, the soundboard, new Markdown and more. Options are sorted into Essential, Backports, Other and Layout, with a search box, and each can be turned on or off in the plugin settings."
 
 android {
@@ -15,6 +15,27 @@ android {
 aliucord {
     changelog.set(
         """
+        # 1.2.63
+        **Essential:**
+        * New, Downloads without an extension: images and videos downloaded from embeds always get their extension, like .png or .jpg
+        * Updater: after updating several plugins at once, What's new shows which version each change is from
+        * Reply previews: new option to jump to messages from people you blocked or ignored without unblocking them first
+        **Backports:**
+        * Newer server settings: new Soundboard page to add, change and delete a server's sounds. On Android 10+ you can also cut longer ones
+        * Newer call sounds: activity sounds follow the media volume instead of the ringtone volume
+        * Media, files and links: "Hide the button in" can also hide it in single channels, with the arrow next to a server
+        **Other:**
+        * New, Clone stickers: tap a server's sticker to add it to another server, save it or copy its link **(replaces ShittyDownloadStickers)**
+        * New, Show permissions: see someone's permissions on their profile, and who can do what in a channel or category from its menu **(replaces ShowPerms)**
+        * New, Data saver: on mobile data, pictures in servers load when you tap them, and servers' chats when you open them
+        * New, Queue messages in slowmode: text you send during slowmode waits and is sent when it ends. The app has to stay running
+        * New in Fake Nitro, Real or fake on profiles: labels tell if an avatar, banner, decoration or colors are from Discord, and a tap switches
+        * Fake emojis and Fake stickers: "Show as pictures" shows them as pictures and GIFs, like people without Fixes see them
+        * Emoji cache: its size can be unlimited, and low storage no longer deletes the emojis in it
+        **Layout:**
+        * Modern emoji panel: the tabs and search box are lower (can be turned off), and the bar to drag it no longer takes room from the emojis
+        * Newer font: new options for Discord 205's "classic chat text size" and for a smaller channel name above the chat
+
         # 1.2.62
         **Essential:**
         * New, Profile picture quality: profile pictures, banners and server icons no longer get blurry or jagged when you crop them

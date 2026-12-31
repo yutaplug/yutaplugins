@@ -12,7 +12,9 @@ import com.discord.widgets.chat.list.adapter.WidgetChatListAdapterItemMessage
 import com.discord.widgets.chat.list.entries.ChatListEntry
 import com.discord.widgets.chat.list.entries.MessageEntry
 import com.discord.widgets.chat.list.entries.NewMessagesEntry
+import com.github.yutaplug.fixes.ChatRows
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.FixOption
 import com.github.yutaplug.fixes.chatposition.ChatPlacement
 import com.github.yutaplug.fixes.chatposition.UnreadBarJump
 import de.robv.android.xposed.XC_MethodHook
@@ -29,6 +31,8 @@ import de.robv.android.xposed.XC_MethodHook
  * the line took taps meant for the line ([ReplyTaps.freeTag]), and jumping to the message right above the "New messages"
  * divider went to the divider instead ([messageNotDivider]).
  *
+ * [HiddenJumps] is the option to jump to messages from people you blocked.
+ *
  * [KeptReplies] keeps the line from turning into "Message could not be loaded." after a while.
  *
  * Hooked on the public `onConfigure`, after Discord's own preview (its method is private, so ART can inline it).
@@ -43,6 +47,20 @@ internal class ReplyPreviewFix :
             "to the message right above the \"New messages\" line jumps to it. Replies no longer change to \"Message could " +
             "not be loaded\" when the app has been open or connected for long.",
     ) {
+    private val jumpToBlocked = FixOption(
+        "replyJumpToBlocked",
+        "Jump to blocked messages",
+        "Tapping a reply to someone you blocked jumps to their message instead of telling you to unblock them first. " +
+            "Links and other jumps to their messages work too. Also for people you ignored, when Hide blocked messages " +
+            "hides them.",
+        false,
+    )
+
+    override val fixOptions = listOf(jumpToBlocked)
+
+    /** Null while that option is off. */
+    private var hiddenJumps: HiddenJumps? = null
+
     private val keptReplies by lazy { KeptReplies(logger) }
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text_reply_content", "id") }
     private val noTextId by lazy { Utils.getResId("reply_quote_no_text_content_mobile", "string") }
@@ -55,6 +73,7 @@ internal class ReplyPreviewFix :
     }
 
     override fun start(context: Context) {
+        hiddenJumps = if (isOptionOn(jumpToBlocked)) HiddenJumps().also { it.start(patcher) } else null
         val configure = WidgetChatListAdapterItemMessage::class.java
             .getDeclaredMethod("onConfigure", Integer.TYPE, ChatListEntry::class.java)
         patcher.patch(
@@ -64,7 +83,7 @@ internal class ReplyPreviewFix :
                 val isReply = entry.message.type == REPLY && !entry.message.isInteraction
                 val reply = if (isReply) entry.replyData else null
                 try {
-                    ReplyTaps.fix((call.thisObject as WidgetChatListAdapterItemMessage).itemView, reply)
+                    ReplyTaps.fix((call.thisObject as WidgetChatListAdapterItemMessage).itemView, reply, hiddenJumps)
                 } catch (e: Throwable) {
                     logger.error("Couldn't fix a reply's tap", e)
                 }
@@ -113,6 +132,10 @@ internal class ReplyPreviewFix :
         val found = call.result as? Int ?: return
         @Suppress("UNCHECKED_CAST")
         val entries = call.args[0] as List<ChatListEntry>
+        if (hiddenJumps?.waits(scroll, entries) == true) {
+            call.result = -1
+            return
+        }
         if (found < 0 || found >= entries.size || entries[found] !is NewMessagesEntry) return
         val message = ChatPlacement.indexOfMessage(entries, id)
         if (message >= 0) call.result = message
@@ -137,7 +160,16 @@ internal class ReplyPreviewFix :
         return true
     }
 
-    override fun stop(context: Context) {}
+    override fun stop(context: Context) {
+        hiddenJumps?.stop()
+        hiddenJumps = null
+    }
+
+    /** The rows on screen get their taps when they're filled in. */
+    override fun onOptionChanged(option: FixOption) {
+        super.onOptionChanged(option)
+        ChatRows.remake()
+    }
 
     private companion object {
         /** Message type REPLY. */

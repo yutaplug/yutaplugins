@@ -47,8 +47,10 @@ internal class StickerFile private constructor(private val bytes: ByteArray, pri
          * Reads a picked picture. As in the web client, animations and small PNGs stay as they are, and other pictures
          * become a PNG that fits. Blocking; throws with a reason to show.
          */
-        fun read(context: Context, uri: Uri): StickerFile {
-            val bytes = load(context, uri)
+        fun read(context: Context, uri: Uri): StickerFile = of(load(context, uri))
+
+        /** The same for a picture that's already loaded. */
+        fun of(bytes: ByteArray): StickerFile {
             val kind = StickerRules.kindOf(bytes)
             val fits = bytes.size <= StickerRules.MOST_BYTES
             val still = kind == StickerRules.FileKind.PNG || kind == StickerRules.FileKind.OTHER

@@ -64,6 +64,13 @@ internal object StickerRules {
         return levels
     }
 
+    /** All slots of a server with this boost level. */
+    fun slotsAt(tier: Int): Int {
+        var slots = 0
+        for (level in LEVELS) if (level.tier <= tier) slots += level.slots
+        return slots
+    }
+
     /** What Discord wouldn't take, or null. */
     fun problem(name: String, description: String, tags: String): String? = when {
         name.length < SHORTEST -> "The name needs at least $SHORTEST characters"

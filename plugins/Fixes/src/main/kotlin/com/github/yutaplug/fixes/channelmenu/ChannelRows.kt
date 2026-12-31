@@ -28,6 +28,11 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
     const val CLOSE_DM = "text:Close DM"
     const val CLONE = "text:Clone Channel"
     const val COPY_LINK = "text:Copy Link"
+    const val PERMISSIONS_LABEL = "View Permissions"
+    const val PERMISSIONS = "text:$PERMISSIONS_LABEL"
+
+    /** The option of Show permissions that adds its row. */
+    const val PERMISSIONS_OPTION = "showPermsInMenus"
     const val FOLLOW = "text:Unfollow Channel Category"
 
     /** An announcement channel's, which sends its posts to a server of yours. */
@@ -64,6 +69,7 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
         Row(THREADS, "threads", "ic_thread_white_24dp"),
         Row(EDIT, "edit_channel", "ic_settings_white_a60_24dp"),
         added("Clone Channel", "ic_copy_24dp", "CloneChannels"),
+        added(PERMISSIONS_LABEL, "ic_shieldstar_24dp", "ShowPerms", PERMISSIONS_OPTION),
         Row(NOTIFICATIONS, "notification_settings", "ic_notifications_settings_white_a60_24dp"),
         Row(INVITE, "instant_invite", "ic_person_add_white_a60_24dp"),
         added("Follow", "ic_channel_announcements", "FollowAnnouncements"),
@@ -77,7 +83,7 @@ internal object ChannelRows : MenuRows("channelMenu", "ModernChannelMenu") {
             listOf(PROFILE, INVITE, PIN, PIN_DM, FOLLOW, FOLLOW_NEWS, COPY_LINK),
             listOf(MARK_READ, MUTE, "text:Mute Yourself", NOTIFICATIONS),
             listOf(THREADS),
-            listOf(EDIT, CLONE),
+            listOf(EDIT, CLONE, PERMISSIONS),
             listOf(CLOSE_DM),
             listOf(COPY_ID),
         ),

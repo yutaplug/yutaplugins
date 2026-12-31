@@ -16,6 +16,7 @@ import com.facebook.drawee.controller.AbstractDraweeController
 import com.facebook.drawee.controller.ControllerListener
 import com.facebook.drawee.view.DraweeView
 import com.facebook.imagepipeline.image.ImageInfo
+import com.github.yutaplug.fixes.datasaver.PictureHeld
 import java.util.WeakHashMap
 
 /**
@@ -103,6 +104,8 @@ internal object ImageLoadLog {
 
         override fun onFailure(id: String?, throwable: Throwable?) {
             finish()
+            // Not a failure: Data saver didn't let it load.
+            if (throwable === PictureHeld) return
             val took = if (startedAt == 0L) "?" else "${SystemClock.elapsedRealtime() - startedAt}ms"
             log.error("Failed $what after $took, ${memory()}: $urls", throwable)
         }

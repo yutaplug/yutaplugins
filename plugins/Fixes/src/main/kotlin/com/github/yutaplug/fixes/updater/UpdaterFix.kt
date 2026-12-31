@@ -27,6 +27,7 @@ import com.discord.app.AppActivity
 import com.discord.views.CheckedSetting
 import com.discord.widgets.settings.WidgetSettings
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.MobileData
 import com.github.yutaplug.fixes.OpenActivities
 import com.lytefast.flexinput.R
 import java.lang.ref.WeakReference
@@ -236,7 +237,7 @@ internal class UpdaterFix :
     private fun startupCheck(attempt: Int) {
         Utils.mainThread.postDelayed({
             if (!started) return@postDelayed
-            if (Updater.setting(Updater.PAUSE_ON_CELLULAR, false) && onMobileData()) {
+            if (Updater.setting(Updater.PAUSE_ON_CELLULAR, false) && MobileData.isUsed()) {
                 Updater.logger.info("On mobile data: the startup update check waits for another connection")
                 waitForWifi()
                 return@postDelayed
@@ -265,24 +266,6 @@ internal class UpdaterFix :
         }, if (attempt == 0) 3000L else 20_000L)
     }
 
-    /** Whether the phone's connection right now is mobile data (a VPN over mobile data counts too). */
-    @Suppress("DEPRECATION")
-    private fun onMobileData(): Boolean {
-        val manager = Utils.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
-        return try {
-            if (Build.VERSION.SDK_INT >= 23) {
-                val caps = manager.getNetworkCapabilities(manager.activeNetwork ?: return false) ?: return false
-                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-            } else {
-                manager.activeNetworkInfo?.type == ConnectivityManager.TYPE_MOBILE
-            }
-        } catch (e: Throwable) {
-            false
-        }
-    }
-
     /** Listens for the connection changing while the startup check waits for one that isn't mobile data. */
     private var wifiWait: ConnectivityManager.NetworkCallback? = null
 
@@ -292,12 +275,7 @@ internal class UpdaterFix :
         val manager = Utils.appContext.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
-                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                ) {
-                    return
-                }
+                if (MobileData.isMobile(caps)) return
                 Utils.mainThread.post {
                     if (wifiWait !== this) return@post
                     stopWaitingForWifi()

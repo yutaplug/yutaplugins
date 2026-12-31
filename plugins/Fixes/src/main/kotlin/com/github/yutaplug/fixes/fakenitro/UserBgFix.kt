@@ -121,7 +121,9 @@ internal class UserBgFix :
                 Boolean::class.javaPrimitiveType,
             ),
             Hook { call ->
-                if (inProfile && call.result == null) call.result = addressOf(call.args[0] as Long)
+                if (!inProfile) return@Hook
+                val userId = call.args[0] as Long
+                call.result = ProfileSources.pick(ProfilePart.BANNER, userId, call.result as String?, addressOf(userId))
             },
         )
         // It's short enough for ART to compile it into this one, which would skip the hook.

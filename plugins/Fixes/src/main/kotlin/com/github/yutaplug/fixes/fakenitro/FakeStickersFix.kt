@@ -22,8 +22,11 @@ import com.discord.utilities.stickers.StickerUtils
 import com.discord.utilities.user.UserUtils
 import com.discord.widgets.chat.MessageManager
 import com.discord.widgets.chat.input.sticker.StickerPickerViewModel
+import com.github.yutaplug.fixes.ChatRows
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
+import com.github.yutaplug.fixes.FixOption
+import com.github.yutaplug.fixes.slowmodequeue.QueueingNow
 import com.lytefast.flexinput.model.Attachment
 import de.robv.android.xposed.XC_MethodHook
 import de.robv.android.xposed.XposedBridge
@@ -50,8 +53,8 @@ internal class FakeStickersFix :
         "fakeStickerSize",
         "Size",
         "How big the picture is for people who don't have this option or a mod like it, and how big GIF files are " +
-            "for everyone. You see a sticker sent as a link as a normal one either way. Bigger animated ones take " +
-            "longer to load.",
+            "for everyone. You see a sticker sent as a link as a normal one, unless \"Show as pictures\" is on. " +
+            "Bigger animated ones take longer to load.",
         listOf(
             "Tiny (64 pixels)" to "64",
             "Small (96 pixels)" to "96",
@@ -63,10 +66,26 @@ internal class FakeStickersFix :
         MediaLinks.STICKER_SIZE.toString(),
     )
 
+    private val pictures = FixOption(
+        "fakeStickerAsPictures",
+        "Show as pictures",
+        "Shows fake stickers, yours and other people's, like people without this option see them: as the picture or " +
+            "GIF of a link, instead of as a normal sticker.",
+        false,
+    )
+
     override val fixChoices get() = listOf(size)
+
+    override val fixOptions get() = listOf(pictures)
 
     // Read for each sticker that's sent.
     override fun onChoiceChanged(choice: FixChoice) {}
+
+    override fun onOptionChanged(option: FixOption) {
+        if (!started) return
+        rows.asSent = isOptionOn(pictures)
+        ChatRows.rebuild()
+    }
 
     private val rows by lazy {
         LinkRows("/stickers/", logger) { message ->
@@ -112,6 +131,7 @@ internal class FakeStickersFix :
                 }
             },
         )
+        rows.asSent = isOptionOn(pictures)
         rows.start(patcher)
     }
 
@@ -163,6 +183,8 @@ internal class FakeStickersFix :
 
     /** Whether Discord won't send this message, as it's too long or has a file that's too large. */
     private fun isRefused(call: XC_MethodHook.MethodHookParam): Boolean {
+        // Files can't wait for a slowmode, and the queue says so.
+        if (QueueingNow.channelId != 0L) return true
         val most = if (Sending.tier() == PremiumTier.TIER_2) {
             SendUtils.MAX_MESSAGE_CHARACTER_COUNT_PREMIUM
         } else {

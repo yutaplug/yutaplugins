@@ -37,12 +37,18 @@ internal class HideBlockedMessagesFix :
             constructor,
             PreHook { call ->
                 val items = call.args[0] as? List<*> ?: return@PreHook
-                if (items.any { it is BlockedMessagesEntry }) call.args[0] = items.filter { it !is BlockedMessagesEntry }
+                if (items.any(::isHidden)) call.args[0] = items.filterNot(::isHidden)
             },
         )
         ignored.start(isOptionOn(alsoIgnored))
         ignored.refreshChat()
     }
+
+    /**
+     * An opened row stays, since its messages show and only a tap on it hides them again. Without the row, that's one
+     * a jump opened (Reply previews' "Jump to blocked messages").
+     */
+    private fun isHidden(entry: Any?) = entry is BlockedMessagesEntry && !entry.isInExpandedBlockedMessageChunk
 
     override fun stop(context: Context) {
         ignored.stop()

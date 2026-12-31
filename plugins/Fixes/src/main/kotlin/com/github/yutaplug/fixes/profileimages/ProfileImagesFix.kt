@@ -15,6 +15,8 @@ import com.discord.widgets.media.WidgetMedia
 import com.discord.widgets.user.profile.UserProfileHeaderView
 import com.discord.widgets.user.profile.UserProfileHeaderViewModel
 import com.github.yutaplug.fixes.Fix
+import com.github.yutaplug.fixes.fakenitro.ProfilePart
+import com.github.yutaplug.fixes.fakenitro.ProfileSources
 import com.github.yutaplug.fixes.fakenitro.UserBgFix
 import com.github.yutaplug.fixes.fakenitro.UserPfpFix
 import java.lang.reflect.Method
@@ -132,7 +134,7 @@ internal class ProfileImagesFix :
             IconUtils.INSTANCE.getForGuildMember(member.avatarHash, member.guildId, member.userId, LARGEST, true)
                 ?.let { return it }
         }
-        UserPfpFix.pictureOf(user.id)?.let { return it }
+        if (!ProfileSources.isSwitched(ProfilePart.AVATAR, user.id)) UserPfpFix.pictureOf(user.id)?.let { return it }
         val hash = user.avatar
         if (hash != null && !hash.startsWith("data:")) {
             return IconUtils.getForUser(user.id, hash, null, true, LARGEST)
@@ -151,9 +153,9 @@ internal class ProfileImagesFix :
             return IconUtils.INSTANCE.getForGuildMemberBanner(member.bannerHash, member.guildId, user.id, LARGEST, true)
         }
         val hash = state.banner
-        if (hash == null || hash.isEmpty()) return UserBgFix.bannerOf(user.id)
-        if (hash.startsWith("data:")) return null
-        return IconUtils.INSTANCE.getForUserBanner(user.id, hash, LARGEST, true)
+        if (hash != null && hash.startsWith("data:")) return null
+        val own = if (hash == null || hash.isEmpty()) null else IconUtils.INSTANCE.getForUserBanner(user.id, hash, LARGEST, true)
+        return ProfileSources.pick(ProfilePart.BANNER, user.id, own, UserBgFix.bannerOf(user.id))
     }
 
     /** Discord's image viewer. Its public ways in take an attachment or embed, so its inner one is called. */

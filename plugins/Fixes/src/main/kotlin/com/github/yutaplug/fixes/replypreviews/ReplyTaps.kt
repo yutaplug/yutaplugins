@@ -24,14 +24,20 @@ internal object ReplyTaps {
     private val lineId by lazy { Utils.getResId("chat_list_adapter_item_text_decorator", "id") }
     private val leadingId by lazy { Utils.getResId("chat_list_adapter_item_reply_leading_views", "id") }
 
-    /** After Discord filled the row in. [reply] is null for a line that isn't above a reply. */
-    fun fix(row: View, reply: MessageEntry.ReplyData?) {
+    /**
+     * After Discord filled the row in. [reply] is null for a line that isn't above a reply. With [jumps], a reply to
+     * someone you blocked jumps to their message too.
+     */
+    fun fix(row: View, reply: MessageEntry.ReplyData?, jumps: HiddenJumps?) {
         val blocked = reply != null && reply.isRepliedUserBlocked
         val loaded = reply?.messageState is StoreMessageReplies.MessageState.Loaded && reply.messageEntry != null
         if (!blocked && loaded) return
         val line = row.findViewById<View>(lineId) ?: return
-        if (blocked) {
-            val name = nameOf(reply!!)
+        val message = (reply?.messageState as? StoreMessageReplies.MessageState.Loaded)?.message
+        if (blocked && jumps != null && message != null) {
+            line.setOnClickListener { jumps.jumpTo(message) }
+        } else if (blocked) {
+            val name = nameOf(reply)
             val ignored = isOnlyIgnored(reply)
             line.setOnClickListener { explain(it.context, name, ignored) }
         } else if (line.hasOnClickListeners()) {

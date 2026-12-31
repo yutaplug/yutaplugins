@@ -3,7 +3,7 @@ package com.github.yutaplug.fixes.newserversettings
 import com.discord.stores.StoreStream
 
 /**
- * What you may do with a server's emojis and stickers. Discord split its old permission in two: Create Expressions
+ * What you may do with a server's emojis, stickers and sounds. Discord split its old permission in two: Create Expressions
  * (which 126.21 doesn't know) adds new ones and changes your own, Manage Expressions changes everyone's.
  */
 internal class ExpressionRights(permissions: Long?, private val me: Long) {

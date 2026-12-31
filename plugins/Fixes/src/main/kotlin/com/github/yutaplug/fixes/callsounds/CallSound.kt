@@ -1,14 +1,17 @@
 package com.github.yutaplug.fixes.callsounds
 
-/** Newer Discord's sounds that 126.21 lacks, by the name of their file in Fixes' `res/raw` (from its web client). */
-internal enum class CallSound(val file: String) {
+/**
+ * Newer Discord's sounds that 126.21 lacks, by the name of their file in Fixes' `res/raw` (from its web client). Those
+ * with [asMedia] follow the media volume, like the activity itself; the others the ringer's, like Discord's call sounds.
+ */
+internal enum class CallSound(val file: String, val asMedia: Boolean = false) {
     CAMERA_ON("camera_on"),
     CAMERA_OFF("camera_off"),
     DISCONNECT("disconnect"),
-    ACTIVITY_START("activity_launch"),
-    ACTIVITY_END("activity_end"),
-    ACTIVITY_JOIN("activity_user_join"),
-    ACTIVITY_LEAVE("activity_user_left"),
+    ACTIVITY_START("activity_launch", asMedia = true),
+    ACTIVITY_END("activity_end", asMedia = true),
+    ACTIVITY_JOIN("activity_user_join", asMedia = true),
+    ACTIVITY_LEAVE("activity_user_left", asMedia = true),
 }
 
 /** Which sound a change in who's playing makes, by the rules of Discord's web client. */

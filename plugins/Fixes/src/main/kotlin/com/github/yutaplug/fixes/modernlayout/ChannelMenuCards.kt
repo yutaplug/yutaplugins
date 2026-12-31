@@ -48,6 +48,7 @@ internal class ChannelMenuCards(fix: Fix, sheet: AppBottomSheet, list: LinearLay
             ChannelRows.FOLLOW_NEWS -> "announcements"
             ChannelRows.COPY_LINK -> "link"
             ChannelRows.CLONE -> "copy"
+            ChannelRows.PERMISSIONS -> "shielduser"
             ChannelRows.CLOSE_DM -> "xlarge"
             else -> return null
         }

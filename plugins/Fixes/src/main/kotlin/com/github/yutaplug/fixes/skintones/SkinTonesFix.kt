@@ -226,7 +226,8 @@ internal class SkinTonesFix :
         parent.removeView(search)
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            // Not centered: that moves both down by half of what their top margin is bigger than their bottom one.
+            gravity = Gravity.TOP
         }
         // The search bar keeps its margins, except on the right, where the hand now is.
         val searchParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -388,12 +389,14 @@ internal class SkinTonesFix :
 
     // endregion
 
-    private companion object {
-        const val TONE_KEY = "skinTone"
+    companion object {
+        /** Modern emoji panel finds the button by it. */
         const val BUTTON_TAG = "fixes.skinToneButton"
-        const val ROUTE = "/users/@me/settings-proto/1"
-        const val TEXT_AND_IMAGES = 6
-        const val DIVERSITY_SURROGATE = 1
-        val MODIFIERS = listOf("🏻", "🏼", "🏽", "🏾", "🏿")
+
+        private const val TONE_KEY = "skinTone"
+        private const val ROUTE = "/users/@me/settings-proto/1"
+        private const val TEXT_AND_IMAGES = 6
+        private const val DIVERSITY_SURROGATE = 1
+        private val MODIFIERS = listOf("🏻", "🏼", "🏽", "🏾", "🏿")
     }
 }

@@ -14,6 +14,7 @@ import com.discord.widgets.chat.MessageManager
 import com.discord.widgets.chat.input.emoji.EmojiPickerViewModel
 import com.discord.widgets.chat.input.emoji.WidgetEmojiPickerSheet
 import com.discord.widgets.forums.ForumPostCreateManager
+import com.github.yutaplug.fixes.ChatRows
 import com.github.yutaplug.fixes.Fix
 import com.github.yutaplug.fixes.FixChoice
 import com.github.yutaplug.fixes.FixOption
@@ -48,7 +49,8 @@ internal class FakeEmojisFix :
     private val size = FixChoice(
         "fakeEmojiSize",
         "Size",
-        "How big the picture is for people who don't have this option or a mod like it. You see a normal emoji either way.",
+        "How big the picture is for people who don't have this option or a mod like it. You see a normal emoji, " +
+            "unless \"Show as pictures\" is on.",
         listOf(
             "Tiny (32 pixels)" to "32",
             "Small (48 pixels)" to "48",
@@ -75,14 +77,26 @@ internal class FakeEmojisFix :
         false,
     )
 
+    private val pictures = FixOption(
+        "fakeEmojiAsPictures",
+        "Show as pictures",
+        "Shows fake emojis, yours and other people's, like people without this option see them: as a link with its " +
+            "picture or GIF under the message, instead of as a normal emoji.",
+        false,
+    )
+
     override val fixChoices get() = listOf(size)
 
-    override val fixOptions get() = listOf(plain, invisible)
+    override val fixOptions get() = listOf(pictures, plain, invisible)
 
-    // All are read for each message that's sent.
+    // The others are read for each message that's sent.
     override fun onChoiceChanged(choice: FixChoice) {}
 
-    override fun onOptionChanged(option: FixOption) {}
+    override fun onOptionChanged(option: FixOption) {
+        if (option !== pictures || !started) return
+        rows.asSent = isOptionOn(pictures)
+        ChatRows.rebuild()
+    }
 
     private val rows by lazy {
         LinkRows("/emojis/", logger) { message ->
@@ -129,6 +143,7 @@ internal class FakeEmojisFix :
         patchLists()
         patchPickers()
         patchSending()
+        rows.asSent = isOptionOn(pictures)
         rows.start(patcher)
     }
 

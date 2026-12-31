@@ -88,7 +88,7 @@ internal class DecorFix :
         val folder = "com.aliucord.coreplugins.decorations.avatar"
         decorationId = Class.forName("$folder.AvatarDecoratorKt").getDeclaredField("decoId").apply { isAccessible = true }.getInt(null)
         val decorator = Class.forName("$folder.AvatarDecorator")
-        fun after(name: String, userOf: (Any?) -> Long?) {
+        fun after(name: String, inProfile: Boolean = false, userOf: (Any?) -> Long?) {
             patcher.patch(
                 decorator.declaredMethods.first { it.name == name },
                 Hook { call ->
@@ -97,8 +97,10 @@ internal class DecorFix :
                         .findViewById<View>(decorationId) ?: return@Hook
                     waiting.remove(view)
                     // Shown by Aliucord: they have one from Discord.
-                    if (view.visibility == View.VISIBLE) return@Hook
-                    decorate(view, userOf(call.args[1]) ?: return@Hook)
+                    val hasOwn = view.visibility == View.VISIBLE
+                    if (hasOwn && !inProfile) return@Hook
+                    val userId = userOf(call.args[1]) ?: return@Hook
+                    if (inProfile) decorateProfile(view, userId, hasOwn) else decorate(view, userId)
                 },
             )
         }
@@ -108,7 +110,7 @@ internal class DecorFix :
         }
         after("onMembersListConfigure") { (it as ChannelMembersListAdapter.Item.Member).userId }
         after("onDMsListConfigure") { ChannelUtils.getDMRecipient((it as ChannelListItemPrivate).channel)?.id }
-        after("onProfileHeaderConfigure") { (it as UserProfileHeaderViewModel.ViewState.Loaded).user.id }
+        after("onProfileHeaderConfigure", inProfile = true) { (it as UserProfileHeaderViewModel.ViewState.Loaded).user.id }
 
         patcher.patch(
             StickerUtils::class.java.getDeclaredMethod(
@@ -129,13 +131,37 @@ internal class DecorFix :
         answers.clear()
     }
 
+    /** On a profile, the labels ([SourceLabelsFix]) can switch between Discord's decoration and Decor's. */
+    private fun decorateProfile(view: View, userId: Long, hasOwn: Boolean) {
+        val switched = ProfileSources.isSwitched(ProfilePart.DECORATION, userId)
+        if (!hasOwn) {
+            if (!switched) decorate(view, userId)
+            return
+        }
+        // Without the labels nobody needs to know whether they have one from Decor too.
+        if (!ProfileSources.hasLabels) return
+        val answer = known(userId)
+        if (answer == null) {
+            want(userId)
+        } else if (switched && answer.asset != null) {
+            view.visibility = View.INVISIBLE
+            show(view, answer.asset)
+        }
+    }
+
     private fun decorate(view: View, userId: Long) {
-        val answer = answers[userId]
-        if (answer != null && System.currentTimeMillis() - answer.at < KEPT_MS) {
+        val answer = known(userId)
+        if (answer != null) {
             answer.asset?.let { show(view, it) }
             return
         }
         waiting[view] = userId
+        want(userId)
+    }
+
+    private fun known(userId: Long): Answer? = answers[userId]?.takeIf { System.currentTimeMillis() - it.at < KEPT_MS }
+
+    private fun want(userId: Long) {
         if (wanted.add(userId) && wanted.size == 1 && !asking) handler.postDelayed(ask, GATHER_MS)
     }
 
@@ -183,6 +209,7 @@ internal class DecorFix :
             waiting.remove(view)
             answer.asset?.let { show(view, it) }
         }
+        if (found != null) for (id in found.keys) ProfileSources.arrived(id)
         if (wanted.isNotEmpty()) handler.postDelayed(ask, GATHER_MS)
     }
 
@@ -236,6 +263,9 @@ internal class DecorFix :
         fun wear(view: SimpleDraweeView, userId: Long) {
             current?.decorate(view, userId)
         }
+
+        /** [userId]'s decoration from Decor, if they have one, the fix is on and it was asked for already (main thread). */
+        fun decorationOf(userId: Long): String? = current?.known(userId)?.asset
 
         fun addressOf(asset: String) = "https://ugc.decor.fieryflames.dev/$asset.png"
     }

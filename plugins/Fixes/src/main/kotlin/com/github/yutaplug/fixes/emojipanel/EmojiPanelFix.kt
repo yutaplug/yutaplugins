@@ -94,6 +94,12 @@ internal class EmojiPanelFix :
         "Makes the names above emojis and stickers bigger, and not in capitals. Also in the emoji picker for reactions.",
         true,
     )
+    private val lowerTop = FixOption(
+        LOWER_TOP,
+        "Lower tabs and search box",
+        "Makes the tabs and the search box at the top lower, which leaves more room for emojis.",
+        true,
+    )
     private val lowerRow = FixOption(
         LOWER_ROW,
         "Lower row of servers",
@@ -116,7 +122,7 @@ internal class EmojiPanelFix :
         true,
     )
 
-    override val fixOptions get() = listOf(rounder, corners, tabs, searchBox, names, lowerRow, drag, dragAnywhere)
+    override val fixOptions get() = listOf(rounder, corners, tabs, searchBox, names, lowerTop, lowerRow, drag, dragAnywhere)
     override val fixChoices get() = listOf(height, perRow)
 
     override fun blockedReason(option: FixOption): String? = when (option) {
@@ -131,6 +137,9 @@ internal class EmojiPanelFix :
     /** What open panels get, or null while there's nothing to change about them (main thread). */
     private var parts: PanelLook.Parts? = null
 
+    /** Whether panels have the bar to drag them by, which makes them that much taller: it takes no room from the emojis. */
+    @Volatile private var hasHandle = false
+
     /** Whether the row of categories is lower now. */
     private var isRowLower = false
 
@@ -143,6 +152,7 @@ internal class EmojiPanelFix :
 
     override fun start(context: Context) {
         val picked = choiceOf(height)
+        hasHandle = isOptionOn(drag)
         patcher.patch(
             FlexInputFragment::class.java.getDeclaredMethod("onViewCreated", View::class.java, Bundle::class.java),
             Hook { call ->
@@ -164,7 +174,14 @@ internal class EmojiPanelFix :
         resizeOpen(picked)
 
         if (counts(names)) startNames()
-        val wanted = PanelLook.Parts(counts(corners), counts(tabs), counts(searchBox), isOptionOn(drag), counts(dragAnywhere))
+        val wanted = PanelLook.Parts(
+            counts(corners),
+            counts(tabs),
+            counts(searchBox),
+            isOptionOn(lowerTop),
+            isOptionOn(drag),
+            counts(dragAnywhere),
+        )
         if (wanted.any) startPanels(wanted, picked)
         if (isOptionOn(lowerRow)) startLowerRow()
         val count = choiceOf(perRow).toIntOrNull() ?: return remakeOpen()
@@ -294,6 +311,7 @@ internal class EmojiPanelFix :
     // endregion
 
     override fun stop(context: Context) {
+        hasHandle = false
         stopLook()
         resizeOpen(DISCORDS)
         PickerColumns.emojisPerRow = 0
@@ -327,7 +345,10 @@ internal class EmojiPanelFix :
         panel.layoutParams = params
     }
 
-    private fun heightFor(panel: View, picked: String): Int {
+    private fun heightFor(panel: View, picked: String): Int =
+        pickedHeight(panel, picked) + if (hasHandle) ThemeUi.dp(panel.context, PanelLook.HANDLE_SPACE) else 0
+
+    private fun pickedHeight(panel: View, picked: String): Int {
         val screen = DisplayUtils.getScreenSize(panel.context).height()
         val half = (screen * 0.5f).toInt()
         val percent = picked.toIntOrNull()
@@ -348,6 +369,7 @@ internal class EmojiPanelFix :
         private const val AUTO = "auto"
 
         private const val ROUNDER = "emojiPanelRounder"
+        private const val LOWER_TOP = "emojiPanelLowerTop"
         private const val LOWER_ROW = "emojiPanelLowerRow"
         private const val DRAG = "emojiPanelDrag"
 
@@ -361,7 +383,7 @@ internal class EmojiPanelFix :
         /** Whoever had turned the old option off, to only change the panel's size, keeps all of its parts off. Once. */
         fun splitOldOption(settings: SettingsAPI) {
             if (!settings.exists(ALL_IN_ONE)) return
-            if (!settings.getBool(ALL_IN_ONE, true)) for (key in listOf(ROUNDER, LOWER_ROW, DRAG)) settings.setBool(key, false)
+            if (!settings.getBool(ALL_IN_ONE, true)) for (key in listOf(ROUNDER, LOWER_TOP, LOWER_ROW, DRAG)) settings.setBool(key, false)
             settings.remove(ALL_IN_ONE)
         }
     }

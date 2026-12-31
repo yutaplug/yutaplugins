@@ -14,5 +14,6 @@ class FakeNitroCreationTest {
         assertEquals("FakeStickers", FakeStickersFix().id)
         assertEquals("UserPFP", UserPfpFix().id)
         assertEquals("UserBG", UserBgFix().id)
+        assertEquals("NitroSources", SourceLabelsFix().id)
     }
 }

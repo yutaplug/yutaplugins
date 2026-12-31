@@ -11,6 +11,7 @@ import com.aliucord.utils.SerializedName
 import com.discord.models.domain.ModelPayload
 import com.discord.stores.StoreStream
 import com.discord.stores.StoreUserRelationships
+import com.github.yutaplug.fixes.ChatRows
 import com.github.yutaplug.fixes.Fix
 
 /**
@@ -46,7 +47,6 @@ internal class IgnoredPeople(private val fix: Fix) {
     private var hasLoaded = false
 
     @Volatile private var merged: Merged? = null
-    private var refreshes = 0L
 
     private val firstLoad = Runnable {
         if (synchronized(this) { isOn && !hasLoaded && loading == null }) load(myId())
@@ -130,14 +130,7 @@ internal class IgnoredPeople(private val fix: Fix) {
         return all
     }
 
-    /**
-     * Has the open chat make its rows again, which it does when the blocked messages you opened change. No message has
-     * these ids. They take turns, so that two changes shortly after each other don't cancel each other out.
-     */
-    fun refreshChat() {
-        val id = synchronized(this) { 1L + refreshes++ % 3L }
-        StoreStream.getChat().toggleBlockedMessageGroup(id)
-    }
+    fun refreshChat() = ChatRows.rebuild()
 
     // endregion
 

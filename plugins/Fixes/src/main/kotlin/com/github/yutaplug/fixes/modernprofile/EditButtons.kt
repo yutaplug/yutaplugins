@@ -41,9 +41,13 @@ internal class EditButtons(private val resources: Resources?) {
         private val elevation = button.elevation
         private val pressing: StateListAnimator? = button.stateListAnimator
 
-        fun restore(button: MaterialButton) {
+        fun restoreShadow(button: MaterialButton) {
             button.elevation = elevation
             button.stateListAnimator = pressing
+        }
+
+        fun restore(button: MaterialButton) {
+            restoreShadow(button)
             button.text = text
             button.layoutParams = params
             button.backgroundTintList = fill
@@ -84,14 +88,11 @@ internal class EditButtons(private val resources: Resources?) {
         val context = button.context
         // In other languages Discord's own translation stays.
         if (button.text.toString() == kind.oldName) button.text = kind.newName
-        val white = ColorStateList.valueOf(Color.WHITE)
-        button.backgroundTintList = ColorStateList.valueOf(ThemeUi.color(context, "color_brand", BLURPLE))
-        button.setTextColor(white)
+        fill(button)
         button.cornerRadius = ThemeUi.dp(context, 8)
         button.iconGravity = MaterialButton.ICON_GRAVITY_TEXT_START
         button.iconPadding = ThemeUi.dp(context, 6)
         button.iconSize = ThemeUi.dp(context, 18)
-        button.iconTint = white
         button.icon = PickRow.ownIcon(resources, "new_icon_pencil", null)
         button.minHeight = ThemeUi.dp(context, 44)
         // Without the half of the row's width each had.
@@ -113,6 +114,24 @@ internal class EditButtons(private val resources: Resources?) {
         private const val COLUMN = 2
 
         private const val BLURPLE = 0xFF5865F2.toInt()
+
+        /** The buttons' own colors, on a profile without colors of its own. */
+        private fun fill(button: MaterialButton) {
+            val white = ColorStateList.valueOf(Color.WHITE)
+            button.backgroundTintList = ColorStateList.valueOf(ThemeUi.color(button.context, "color_brand", BLURPLE))
+            button.setTextColor(white)
+            button.iconTint = white
+        }
+
+        /** Undoes [blendIn], when a profile's colors are taken away. */
+        fun blendOut(parent: View) {
+            for (kind in kinds) {
+                val button = parent.findViewById<MaterialButton>(kind.id) ?: continue
+                val before = button.tag as? Before ?: continue
+                fill(button)
+                before.restoreShadow(button)
+            }
+        }
 
         /**
          * Fills the buttons in [parent] with [card], the color of the cards on a profile with its own colors. Those

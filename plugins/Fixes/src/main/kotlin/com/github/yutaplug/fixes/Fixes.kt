@@ -33,9 +33,11 @@ import com.github.yutaplug.fixes.connectioninfo.ProfileConnections
 import com.github.yutaplug.fixes.copyraw.CopyRawFix
 import com.github.yutaplug.fixes.copytoast.CopyToastFix
 import com.github.yutaplug.fixes.galleryorder.GalleryOrderFix
+import com.github.yutaplug.fixes.datasaver.DataSaverFix
 import com.github.yutaplug.fixes.deletedstatus.DeleteStatusButtonFix
 import com.github.yutaplug.fixes.deletedstatus.DeletedStatusFix
 import com.github.yutaplug.fixes.deleteserver.DeleteServerFix
+import com.github.yutaplug.fixes.downloadnames.DownloadNamesFix
 import com.github.yutaplug.fixes.embedmentions.EmbedMentionsFix
 import com.github.yutaplug.fixes.embedplayer.PlayEmbedsFix
 import com.github.yutaplug.fixes.missingmessages.MissingMessagesFix
@@ -55,6 +57,7 @@ import com.github.yutaplug.fixes.fakenitro.DecorFix
 import com.github.yutaplug.fixes.fakenitro.FakeColorsFix
 import com.github.yutaplug.fixes.fakenitro.FakeEmojisFix
 import com.github.yutaplug.fixes.fakenitro.FakeStickersFix
+import com.github.yutaplug.fixes.fakenitro.SourceLabelsFix
 import com.github.yutaplug.fixes.fakenitro.UserBgFix
 import com.github.yutaplug.fixes.fakenitro.UserPfpFix
 import com.github.yutaplug.fixes.forward.ForwardFix
@@ -236,6 +239,7 @@ import com.github.yutaplug.fixes.sendscroll.SendScrollFix
 import com.github.yutaplug.fixes.mediagroups.MediaGroupsFix
 import com.github.yutaplug.fixes.pastegifs.PasteGifsFix
 import com.github.yutaplug.fixes.silenttyping.SilentTypingFix
+import com.github.yutaplug.fixes.slowmodequeue.SlowmodeQueueFix
 import com.github.yutaplug.fixes.owntyping.OwnTypingFix
 import com.github.yutaplug.fixes.nodeleteconfirm.NoDeleteConfirmFix
 import com.github.yutaplug.fixes.hideblocked.HideBlockedMessagesFix
@@ -295,6 +299,8 @@ import com.github.yutaplug.fixes.modernlist.ModernListFix
 import com.github.yutaplug.fixes.modernprofile.ModernProfileFix
 import com.github.yutaplug.fixes.discoverable.DiscoverableLabelFix
 import com.github.yutaplug.fixes.clonechannel.CloneChannelFix
+import com.github.yutaplug.fixes.clonesticker.CloneStickerFix
+import com.github.yutaplug.fixes.showperms.ShowPermissionsFix
 import com.github.yutaplug.fixes.emojicache.EmojiCacheFix
 import com.github.yutaplug.fixes.replykeyboard.ReplyKeyboardFix
 import com.github.yutaplug.fixes.plainsymbols.PlainSymbolsFix
@@ -386,6 +392,7 @@ class Fixes : Plugin() {
         SafeLoginFix(),
         FullWidthRows(),
         GifSaving(),
+        DownloadNamesFix(),
         GifStickerFix(),
         TypingMarkdownFix(),
         GifPickerAnimationFix(),
@@ -536,11 +543,13 @@ class Fixes : Plugin() {
         UserBgFix(),
         DecorFix(),
         FakeColorsFix(),
+        SourceLabelsFix(),
     )
 
     /** Optional changes. Off until turned on. */
     private val other: List<Fix> = fakeNitro + listOf(
         AnyEmojiFavoritesFix(fakeEmojis),
+        CloneStickerFix(),
         InstantSend(),
         StickerInChatBox(),
         SearchMessageMenuFix(),
@@ -553,9 +562,11 @@ class Fixes : Plugin() {
         // Was Essential; made optional and off for everyone.
         GifPickerCacheFix(),
         EmojiCacheFix(),
+        DataSaverFix(),
         PasteGifsFix(),
         SilentTypingFix(),
         OwnTypingFix(),
+        SlowmodeQueueFix(),
         NoDeleteConfirmFix(),
         HideBlockedMessagesFix(),
         NoNumberLinksFix(),
@@ -572,6 +583,7 @@ class Fixes : Plugin() {
         SkipLinkWarningFix(),
         HideIncomingCallsFix(),
         CopyUserInfoFix(),
+        ShowPermissionsFix(),
         MemberLookupFix(),
         LocalEditsFix(),
         InstallAnywhereFix(),

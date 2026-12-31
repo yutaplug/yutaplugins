@@ -17,6 +17,7 @@ import com.github.yutaplug.fixes.newserversettings.automod.AutoModPage
 import com.github.yutaplug.fixes.newserversettings.roles.RoleCounts
 import com.github.yutaplug.fixes.newserversettings.roles.RoleList
 import com.github.yutaplug.fixes.newserversettings.roles.RolePage
+import com.github.yutaplug.fixes.newserversettings.sounds.SoundsPage
 import com.github.yutaplug.fixes.newserversettings.stickers.StickersPage
 import de.robv.android.xposed.XC_MethodHook
 import java.util.WeakHashMap
@@ -29,9 +30,10 @@ internal class NewServerSettingsFix(private val cards: DiscordCardsFix) :
     Fix(
         "NewServerSettings",
         "Newer server settings",
-        "Sorts server settings into the groups newer Discord has, and adds two pages. AutoMod: rules that block messages, " +
-            "send alerts or time members out by themselves. Stickers: add, change and delete the server's stickers. The " +
-            "Create Expressions permission works too: with it you can add emojis and stickers and change your own. Roles " +
+        "Sorts server settings into the groups newer Discord has, and adds pages. AutoMod: rules that block messages, " +
+            "send alerts or time members out by themselves. Stickers and Soundboard: add, change and delete the server's " +
+            "stickers and sounds. The Create Expressions permission works too: with it you can add emojis, stickers and " +
+            "sounds and change your own. Roles " +
             "look like in newer Discord, with how many members each has, their icon, and pages for their permissions and " +
             "members. Roles and channels have switches for the newer permissions. More backported settings pages are coming soon.",
     ) {
@@ -141,6 +143,10 @@ internal class NewServerSettingsFix(private val cards: DiscordCardsFix) :
             made.addRow(GroupedList.AUTOMOD, "AutoMod", resources, "ic_search_bot") { row ->
                 Utils.openPageWithProxy(row.context, AutoModPage(guildId, resources))
             }
+            val sounds = StickersPage.words(list.context, "guild_settings_soundboard", "Soundboard")
+            made.addRow(GroupedList.SOUNDS, sounds, resources, "ic_soundboard_24dp") { row ->
+                Utils.openPageWithProxy(row.context, SoundsPage(guildId, resources))
+            }
             val stickers = StickersPage.words(list.context, "guild_settings_stickers", "Stickers")
             made.addRow(GroupedList.STICKERS, stickers, resources, "new_icon_sticker") { row ->
                 Utils.openPageWithProxy(row.context, StickersPage(guildId, resources))
@@ -149,8 +155,10 @@ internal class NewServerSettingsFix(private val cards: DiscordCardsFix) :
             lists[list] = true
         }
         grouped.show(GroupedList.AUTOMOD, rights.canManageServer)
-        // The emojis' permissions are the stickers' too.
-        grouped.show(GroupedList.STICKERS, ExpressionRights.of(guildId).let { it.canCreate || it.canManage })
+        // The emojis' permissions are the stickers' and sounds' too.
+        val expressions = ExpressionRights.of(guildId).let { it.canCreate || it.canManage }
+        grouped.show(GroupedList.STICKERS, expressions)
+        grouped.show(GroupedList.SOUNDS, expressions)
         grouped.showGroups(rights.canManageServer)
         cards.arrangeList(list)
     }

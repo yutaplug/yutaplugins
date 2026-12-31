@@ -190,11 +190,13 @@ internal class GroupedList(private val list: ViewGroup) {
     companion object {
         const val AUTOMOD = "automod"
         const val STICKERS = "stickers"
+        const val SOUNDS = "sounds"
 
-        /** The row each added one comes after. */
+        /** The row each added one comes after. Of those after the same row, the one added last is first. */
         private val PLACES = mapOf(
             AUTOMOD to "server_settings_option_moderation",
             STICKERS to "server_settings_emojis_option",
+            SOUNDS to "server_settings_emojis_option",
         )
 
         private const val COMMUNITY = 4

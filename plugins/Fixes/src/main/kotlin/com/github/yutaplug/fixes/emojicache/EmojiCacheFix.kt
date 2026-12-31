@@ -27,8 +27,16 @@ internal class EmojiCacheFix :
     private val sizeChoice = FixChoice(
         "emojiCacheMaxMb",
         "Cache size",
-        "The most space the cache uses. The emojis you haven't seen for longest are removed first.",
-        listOf("50 MB" to "50", "100 MB" to "100", "250 MB" to "250", "500 MB" to "500", "1 GB" to "1024"),
+        "The most space the cache uses. When it's full, the emojis you haven't seen for longest are removed first. " +
+            "With Unlimited, none are ever removed.",
+        listOf(
+            "50 MB" to "50",
+            "100 MB" to "100",
+            "250 MB" to "250",
+            "500 MB" to "500",
+            "1 GB" to "1024",
+            "Unlimited" to NO_LIMIT,
+        ),
         "100",
     )
 
@@ -55,8 +63,9 @@ internal class EmojiCacheFix :
     override fun start(context: Context) {
         val pipelines = ImagePipelines.a ?: throw IllegalStateException("Discord's image loader isn't ready")
         val folder = File(context.applicationContext.filesDir, FOLDER)
+        val size = choiceOf(sizeChoice)
         // Half for each.
-        val limit = (choiceOf(sizeChoice).toLongOrNull() ?: 100L) * 1024 * 1024 / 2
+        val limit = if (size == NO_LIMIT) EmojiStore.UNLIMITED else (size.toLongOrNull() ?: 100L) * 1024 * 1024 / 2
         putInFront(pipelines.f(), folder, "animated", limit, context)
         putInFront(pipelines.i(), folder, "static", limit, context)
     }
@@ -78,5 +87,8 @@ internal class EmojiCacheFix :
     private companion object {
         /** In the app's files, not its cache folder, which Android empties by itself. */
         const val FOLDER = "fixes_emoji_cache"
+
+        /** What's saved for the size "Unlimited". */
+        const val NO_LIMIT = "unlimited"
     }
 }

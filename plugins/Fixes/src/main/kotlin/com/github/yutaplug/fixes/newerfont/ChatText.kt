@@ -12,11 +12,10 @@ import com.github.yutaplug.fixes.newthemes.BaseTheme
 import com.github.yutaplug.fixes.newthemes.NewThemesFix
 
 /**
- * What newer Discord's chat has besides its font: names in semibold, and messages in a brighter color and, while
- * [biggerText] says so, a bigger size. Discord never sets any of these again once a message row is made, so each row is
- * changed only that once.
+ * What newer Discord's chat has besides its font: names in semibold, and messages in the color and size of the picked
+ * [look]. Discord never sets any of these again once a message row is made, so each row is changed only that once.
  */
-internal class ChatText(private val fonts: GgSans, private val biggerText: () -> Boolean) {
+internal class ChatText(private val fonts: GgSans, private val look: () -> MessageLook) {
     private val textId by lazy { Utils.getResId("chat_list_adapter_item_text", "id") }
     private val nameIds by lazy {
         intArrayOf(
@@ -37,35 +36,29 @@ internal class ChatText(private val fonts: GgSans, private val biggerText: () ->
 
     /** [text] is a message's, or made from its layout. */
     fun dressText(text: TextView) {
+        val look = look()
         // Any other color is a custom theme's, or the red of a message that wasn't sent, and stays.
-        if (text.currentTextColor == DARK || text.currentTextColor == LIGHT) text.setTextColor(color())
-        if (!biggerText()) return
+        if (text.currentTextColor == DARK || text.currentTextColor == LIGHT) text.setTextColor(look.color(theme()))
+        if (look == MessageLook.UNCHANGED) return
         // Another size is another plugin's.
-        val normal = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, DISCORD_SP, text.resources.displayMetrics)
-        if (Math.abs(text.textSize - normal) < 1f) text.setTextSize(TypedValue.COMPLEX_UNIT_SP, NEWER_SP)
+        val normal =
+            TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, MessageLook.UNCHANGED.sp, text.resources.displayMetrics)
+        if (Math.abs(text.textSize - normal) >= 1f) return
+        text.setTextSize(TypedValue.COMPLEX_UNIT_SP, look.sp)
+        look.lineSpacing?.let { text.setLineSpacing(0f, it) }
     }
 
     private fun font(context: Context, name: String) =
         FontUtils.INSTANCE.getThemedFont(context, ThemeUi.resourceId(name, "attr"))
 
-    /**
-     * Newer Discord's `text-strong` for the theme: its Rust app's messages have exactly that color in Dark, not the
-     * web client's slightly darker `text-default`.
-     */
-    private fun color(): Int {
-        val look = NewThemesFix.active?.shown()
-        val theme = when {
-            look == null -> BaseTheme.fromSetting(StoreStream.getUserSettingsSystem().theme)
+    private fun theme(): BaseTheme {
+        val shown = NewThemesFix.active?.shown()
+        return when {
+            shown == null -> BaseTheme.fromSetting(StoreStream.getUserSettingsSystem().theme)
             // A Nitro theme is drawn over newer Discord's Dark or Light.
-            look.nitro != null -> if (look.dark) BaseTheme.DARK else BaseTheme.LIGHT
-            else -> look.base
+            shown.nitro != null -> if (shown.dark) BaseTheme.DARK else BaseTheme.LIGHT
+            else -> shown.base
         }
-        return when (theme) {
-            BaseTheme.LIGHT -> 0xFF28282D
-            BaseTheme.ASH -> 0xFFFFFFFF
-            BaseTheme.DARK -> 0xFFFBFBFB
-            BaseTheme.ONYX -> 0xFFDCDCDF
-        }.toInt()
     }
 
     companion object {
@@ -73,14 +66,10 @@ internal class ChatText(private val fonts: GgSans, private val biggerText: () ->
         private const val DARK = 0xFFDCDDDE.toInt()
         private const val LIGHT = 0xFF2E3338.toInt()
 
-        /** A message's text size in 126.21's layout, and in newer Discord (measured from its Rust app). */
-        private const val DISCORD_SP = 13.75f
-        private const val NEWER_SP = 16f
-
         /** Set while Newer font is on. */
         @Volatile var active: ChatText? = null
 
         /** The size of messages, for other texts in chat that should have the same. */
-        val messageSp: Float get() = if (active?.biggerText?.invoke() == true) NEWER_SP else DISCORD_SP
+        val messageSp: Float get() = (active?.look?.invoke() ?: MessageLook.UNCHANGED).sp
     }
 }

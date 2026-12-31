@@ -14,6 +14,9 @@ internal object OpenActivities : Application.ActivityLifecycleCallbacks {
 
     @Volatile private var resumed: WeakReference<Activity>? = null
 
+    /** False while the app is starting: none of its screens has been in front yet. */
+    val hasResumed: Boolean get() = resumed != null
+
     /** The activity in front, or Aliucord's app activity if none has resumed since [start]. */
     fun front(): Activity? {
         val activity = resumed?.get()?.takeIf { !it.isFinishing && !it.isDestroyed } ?: current()
