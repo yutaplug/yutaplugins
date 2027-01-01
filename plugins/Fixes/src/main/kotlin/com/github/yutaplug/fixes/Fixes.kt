@@ -685,6 +685,7 @@ class Fixes : Plugin() {
     private val waiting = LinkedHashMap<Fix, List<String>>()
 
     init {
+        ResourceIds.install()
         saveSafely()
         for (fix in essential) fix.category = Category.ESSENTIAL
         for (fix in backports) fix.category = Category.BACKPORTS

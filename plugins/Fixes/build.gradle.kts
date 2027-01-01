@@ -18,6 +18,8 @@ aliucord {
         # 1.2.64
         **Other:**
         * Fake stickers: Discord's own stickers are sent as normal stickers instead of GIFs, since they no longer need Nitro
+        **Fixes:**
+        * Fixed a random crash (ConcurrentModificationException) that could happen anywhere in the app
 
         # 1.2.63
         **Essential:**
