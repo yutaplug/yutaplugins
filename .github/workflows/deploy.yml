@@ -12,6 +12,7 @@ on:
     paths-ignore:
       - CLAUDE.md
       - PLAN.md
+      - notes/**
 
 permissions:
   contents: write

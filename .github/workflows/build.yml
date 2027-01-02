@@ -6,12 +6,14 @@ on:
     paths-ignore:
       - CLAUDE.md
       - PLAN.md
+      - notes/**
   push:
     branches-ignore:
       - main
     paths-ignore:
       - CLAUDE.md
       - PLAN.md
+      - notes/**
 
 jobs:
   build:

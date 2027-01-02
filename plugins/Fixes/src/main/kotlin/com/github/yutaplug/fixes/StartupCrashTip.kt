@@ -6,8 +6,8 @@ import com.aliucord.Utils
 import com.aliucord.fragments.ConfirmDialog
 
 /**
- * The settings' tip about Aliucord crashing while it opens, which no plugin can fix (see CLAUDE.md): it points to the
- * patcher website, whose APKs have a fix. Shown in every Aliucord, also one that has it.
+ * The settings' tip about Aliucord crashing while it opens, which no plugin can fix (see notes/crashes.md): it points to
+ * the patcher website, whose APKs have a fix. Shown in every Aliucord, also one that has it.
  */
 internal object StartupCrashTip {
     const val MESSAGE = "Tired of Aliucord crashing several times when you open it? Tap to see how to fix it."
